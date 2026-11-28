@@ -148,10 +148,7 @@ func (s *Service) AdminRetry(ctx context.Context, id uuid.UUID) error {
 		if !retriable(status) {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE recipe_import SET status = 'queued', error = NULL, attempts = 0 WHERE id = $1`, id); err != nil {
-			return err
-		}
-		if err := s.enqueue(ctx, tx, id, false); err != nil {
+		if err := s.requeue(ctx, tx, id); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, "recipe.import.admin_retry", audit.Target{Type: "recipe_import", ID: id.String()},

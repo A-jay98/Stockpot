@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -18,12 +19,30 @@ func loopbackOK(a netip.Addr) error {
 	return PublicOnly(nil)(a)
 }
 
+// testFetcher reaches httptest servers, which listen on random ports.
+func testFetcher(policy AddrPolicy) *Fetcher {
+	f := NewFetcher(policy)
+	f.anyPort = true
+	return f
+}
+
+type ownSet []netip.Addr
+
+func (o ownSet) Has(a netip.Addr) bool {
+	for _, x := range o {
+		if x == a.Unmap() {
+			return true
+		}
+	}
+	return false
+}
+
 func TestPublicOnly(t *testing.T) {
 	own := netip.MustParseAddr("203.0.114.7")
-	p := PublicOnly([]netip.Addr{own})
+	p := PublicOnly(ownSet{own})
 	for _, s := range []string{
 		"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.100.1.1",
-		"0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "224.0.0.1", "203.0.114.7",
+		"0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2001:0:4136:e378::1", "224.0.0.1", "203.0.114.7",
 	} {
 		if err := p(netip.MustParseAddr(s)); !errors.Is(err, ErrBlockedAddress) {
 			t.Errorf("%s allowed", s)
@@ -46,7 +65,7 @@ func page(body string) http.HandlerFunc {
 func TestFetchPage(t *testing.T) {
 	srv := httptest.NewServer(page("<html>hi</html>"))
 	defer srv.Close()
-	p, lg, err := NewFetcher(loopbackOK).FetchPage(t.Context(), srv.URL+"/r#frag")
+	p, lg, err := testFetcher(loopbackOK).FetchPage(t.Context(), srv.URL+"/r#frag")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,13 +77,13 @@ func TestFetchPage(t *testing.T) {
 func TestFetchRefusesLoopbackByDefault(t *testing.T) {
 	srv := httptest.NewServer(page("secret"))
 	defer srv.Close()
-	_, _, err := NewFetcher(PublicOnly(nil)).FetchPage(t.Context(), srv.URL)
+	_, _, err := testFetcher(PublicOnly(nil)).FetchPage(t.Context(), srv.URL)
 	if !errors.Is(err, ErrBlockedAddress) || Retryable(err) {
 		t.Fatalf("err = %v", err)
 	}
 	// A hostname that resolves to loopback is refused the same way: the check
 	// runs on the resolved address at connect time.
-	_, _, err = NewFetcher(PublicOnly(nil)).FetchPage(t.Context(), strings.Replace(srv.URL, "127.0.0.1", "localhost", 1))
+	_, _, err = testFetcher(PublicOnly(nil)).FetchPage(t.Context(), strings.Replace(srv.URL, "127.0.0.1", "localhost", 1))
 	if !errors.Is(err, ErrBlockedAddress) {
 		t.Fatalf("localhost: %v", err)
 	}
@@ -82,7 +101,7 @@ func TestFetchRefusesRedirectToPrivateAddress(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	f := NewFetcher(loopbackOK)
+	f := testFetcher(loopbackOK)
 	for _, path := range []string{"/meta", "/lan"} {
 		_, lg, err := f.FetchPage(t.Context(), srv.URL+path)
 		if !errors.Is(err, ErrBlockedAddress) {
@@ -122,7 +141,7 @@ func TestFetchLimits(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	f := NewFetcher(loopbackOK)
+	f := testFetcher(loopbackOK)
 	if _, _, err := f.FetchPage(t.Context(), srv.URL+"/loop"); !errors.Is(err, ErrTooManyHops) || hops != maxRedirects+1 {
 		t.Errorf("loop: %v after %d hops", err, hops)
 	}
@@ -148,5 +167,42 @@ func TestFetchLimits(t *testing.T) {
 		if _, _, err := f.FetchPage(t.Context(), bad); !errors.Is(err, ErrBadURL) {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+}
+
+func TestFetchOnlyWebPorts(t *testing.T) {
+	srv := httptest.NewServer(page("<html>hi</html>"))
+	defer srv.Close()
+	_, _, err := NewFetcher(loopbackOK).FetchPage(t.Context(), srv.URL)
+	if !errors.Is(err, ErrBlockedAddress) || !strings.Contains(err.Error(), "port") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestOwnAddrsIncludesPublicHostname(t *testing.T) {
+	wan := netip.MustParseAddr("198.51.99.20")
+	answer := []netip.Addr{wan}
+	var fail error
+	o := NewOwnAddrs("stockpot.example")
+	o.lookup = func(context.Context, string) ([]netip.Addr, error) { return answer, fail }
+	o.Refresh(t.Context())
+	p := PublicOnly(o)
+	if err := p(wan); !errors.Is(err, ErrBlockedAddress) {
+		t.Fatalf("WAN IP allowed: %v", err)
+	}
+	if err := p(netip.MustParseAddr("::ffff:198.51.99.20")); !errors.Is(err, ErrBlockedAddress) {
+		t.Fatal("mapped WAN IP allowed")
+	}
+	// The home IP changes: the new one is blocked, the old one released.
+	answer = []netip.Addr{netip.MustParseAddr("198.51.99.21")}
+	o.Refresh(t.Context())
+	if p(netip.MustParseAddr("198.51.99.21")) == nil || p(wan) != nil {
+		t.Fatal("refresh not applied")
+	}
+	// A failed lookup keeps the last answer.
+	answer, fail = nil, errors.New("dns down")
+	o.Refresh(t.Context())
+	if p(netip.MustParseAddr("198.51.99.21")) == nil {
+		t.Fatal("lookup failure forgot the WAN IP")
 	}
 }

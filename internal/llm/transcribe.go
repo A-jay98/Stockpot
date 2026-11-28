@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -88,6 +89,7 @@ func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 	var (
 		reasons   []string
 		attempted bool
+		allBad    = true // every provider tried gave no text or refused the audio
 		deferred  bool
 	)
 	for _, pc := range SettingProviders.Get(r.settings) {
@@ -103,6 +105,10 @@ func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 		}
 		if st.state != stateReady {
 			reasons = append(reasons, pc.ID+": "+st.detail)
+			continue
+		}
+		if why := r.audioBlocked(pc, st.key, now); why != "" {
+			reasons = append(reasons, pc.ID+": "+why)
 			continue
 		}
 		if req.Priority == Background {
@@ -148,15 +154,50 @@ func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 		}
 		slog.WarnContext(ctx, "llm transcription failed", "provider", pc.ID, "feature", req.Feature.Name, "err", err)
 		reasons = append(reasons, pc.ID+": "+err.Error())
-		r.penalize(pc, st.key, err, r.now())
+		allBad = allBad && (errors.Is(err, ErrBadOutput) || audioRefused(err))
+		// Audio limits are separate from chat ones: a transcription 429 or a
+		// wrong transcription_model must not cool down the provider's chat.
+		r.penalizeAs(audioBlockID(pc), pc, st.key, err, r.now())
 	}
 	if len(reasons) == 0 {
 		reasons = append(reasons, "no provider with a transcription model")
+	}
+	// Empty or undecodable audio won't transcribe on a retry either.
+	if attempted && allBad {
+		return Transcription{}, fmt.Errorf("%w: %s", ErrBadOutput, strings.Join(reasons, "; "))
 	}
 	if !attempted && deferred {
 		return Transcription{}, fmt.Errorf("%w: %s", ErrDeferred, strings.Join(reasons, "; "))
 	}
 	return Transcription{}, fmt.Errorf("%w: %s", ErrUnavailable, strings.Join(reasons, "; "))
+}
+
+func audioBlockID(pc ProviderConfig) string { return pc.ID + "/audio" }
+
+// audioBlocked says why pc can't transcribe now after a transcription
+// failure, or "".
+func (r *Router) audioBlocked(pc ProviderConfig, key string, now time.Time) string {
+	r.mu.Lock()
+	b, ok := r.blocked[audioBlockID(pc)]
+	r.mu.Unlock()
+	if !ok || b.key != key || !now.Before(b.until) {
+		return ""
+	}
+	return fmt.Sprintf("transcription %s until %s (%s)", b.reason, b.until.UTC().Format(time.RFC3339), b.detail)
+}
+
+// audioRefused: the provider rejected this audio (undecodable, too long,
+// unsupported), not the key or the model.
+func audioRefused(err error) bool {
+	var pe *ProviderError
+	if !errors.As(err, &pe) || !errors.Is(pe.Err, ErrRejected) {
+		return false
+	}
+	switch pe.Status {
+	case 400, 413, 415, 422:
+		return true
+	}
+	return false
 }
 
 // globalCapCheck enforces llm.global_daily_request_cap and its reserve.
@@ -189,7 +230,7 @@ func (r *Router) TranscriptionAvailable(ctx context.Context) bool {
 		if !pc.CanTranscribe() {
 			continue
 		}
-		if st, err := r.providerState(ctx, pc, now); err == nil && st.state == stateReady {
+		if st, err := r.providerState(ctx, pc, now); err == nil && st.state == stateReady && r.audioBlocked(pc, st.key, now) == "" {
 			return true
 		}
 	}

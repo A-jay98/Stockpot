@@ -157,9 +157,14 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	recipeCmds := recipes.Register(cmdRegistry, resolve.Resolver{})
 	recipeCmds.OnChatVersion = chat.MarkSaved
 	photos := media.New(pool, blobs)
+	// The fetcher must not reach this server, including through the home
+	// router's WAN IP that the public hostname resolves to.
+	ownAddrs := importer.NewOwnAddrs(cfg.PublicURL.Hostname())
+	ownAddrs.Refresh(ctx)
+	go ownAddrs.Run(ctx, 10*time.Minute)
 	imports := importer.New(importer.Deps{
 		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs,
-		Fetcher: importer.NewFetcher(importer.PublicOnly(importer.OwnAddresses())),
+		Fetcher: importer.NewFetcher(importer.PublicOnly(ownAddrs)),
 		Reels:   &importer.YtDLP{},
 		Covers:  importer.MediaCovers{Media: photos}, Owned: importer.MediaOwned,
 		Writer: recipeCmds.W, TranscriptionAvailable: gateway.TranscriptionAvailable,

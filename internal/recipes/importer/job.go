@@ -109,8 +109,9 @@ type row struct {
 	Status    string
 	Deleted   bool
 	Provided  *string
-	Caption   *string
-	Script    *string // transcript
+	Caption   *string // nil: the reel hasn't been read
+	Script    *string // transcript; nil: transcription not settled
+	Tries     int     // transcription attempts that found no provider
 }
 
 // Work runs one attempt of the stage machine.
@@ -224,9 +225,9 @@ func userMessage(err error) string {
 func (s *Service) load(ctx context.Context, id uuid.UUID) (row, error) {
 	var r row
 	err := s.d.Pool.QueryRow(ctx, `SELECT i.id, i.household_id, i.kind, i.input, i.blob_refs, i.status, i.deleted_at IS NOT NULL,
-			d.provided_text, d.caption, d.transcript
+			d.provided_text, d.caption, d.transcript, coalesce(d.transcribe_tries, 0)
 		FROM recipe_import i LEFT JOIN recipe_import_detail d ON d.import_id = i.id WHERE i.id = $1`, id).
-		Scan(&r.ID, &r.Household, &r.Kind, &r.Input, &r.Refs, &r.Status, &r.Deleted, &r.Provided, &r.Caption, &r.Script)
+		Scan(&r.ID, &r.Household, &r.Kind, &r.Input, &r.Refs, &r.Status, &r.Deleted, &r.Provided, &r.Caption, &r.Script, &r.Tries)
 	return r, err
 }
 
@@ -411,42 +412,41 @@ func (s *Service) fromText(ctx context.Context, r row, text string, prio llm.Pri
 	return d, nil
 }
 
+// maxTranscribeTries bounds how often a reel whose only source is speech
+// waits for a transcription provider before asking for the text.
+const maxTranscribeTries = 3
+
 func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draft, error) {
 	caption, transcript := deref0(r.Caption), deref0(r.Script)
-	if r.Provided == nil && caption == "" && transcript == "" {
+	if r.Provided == nil && (r.Caption == nil || r.Script == nil) {
 		if !FlagInstagram.Get(s.d.Settings) {
 			return nil, &needsInput{why: "Paste the reel's caption (and what it shows) to import it."}
 		}
 		if err := s.stage(ctx, r.ID, StatusFetching); err != nil {
 			return nil, err
 		}
-		withAudio := s.d.TranscriptionAvailable == nil || s.d.TranscriptionAvailable(ctx)
-		reel, err := s.d.Reels.Read(ctx, deref0(r.Input), withAudio)
-		switch {
-		case errors.Is(err, ErrReelBlocked), errors.Is(err, ErrToolMissing):
-			slog.InfoContext(ctx, "recipe import: reel unreadable", "import", r.ID, "err", err)
-			return nil, &needsInput{why: "Instagram didn't let us read this reel. Paste its caption (and what it shows) instead."}
-		case errors.Is(err, ErrBadURL):
-			return nil, fail("bad_url", err)
-		case err != nil:
-			return nil, err
-		}
-		caption = reel.Caption
-		if len(reel.Audio) > 0 {
-			t, err := s.d.LLM.Transcribe(ctx, llm.TranscribeRequest{
-				Feature: FeatureTranscribe, Audio: reel.Audio, Filename: "audio.m4a", MIME: "audio/mp4",
-				Prompt: truncate(reel.Title, 200), Priority: prio,
-			})
+		canTranscribe := s.d.TranscriptionAvailable == nil || s.d.TranscriptionAvailable(ctx)
+		var reel Reel
+		if r.Caption == nil || canTranscribe {
+			var err error
+			reel, err = s.d.Reels.Read(ctx, deref0(r.Input), canTranscribe)
 			switch {
-			case err == nil:
-				transcript = t.Text
-			case errors.Is(err, llm.ErrUnavailable) && caption != "":
-				// The caption may be enough; the transcript is a bonus.
-			default:
+			case errors.Is(err, ErrReelBlocked), errors.Is(err, ErrToolMissing):
+				slog.InfoContext(ctx, "recipe import: reel unreadable", "import", r.ID, "err", err)
+				return nil, &needsInput{why: "Instagram didn't let us read this reel. Paste its caption (and what it shows) instead."}
+			case errors.Is(err, ErrBadURL):
+				return nil, fail("bad_url", err)
+			case err != nil:
+				return nil, err
+			}
+			caption = reel.Caption
+			// Kept before transcribing, so a later attempt can skip what's done.
+			if err := s.saveCaption(ctx, r.ID, caption); err != nil {
 				return nil, err
 			}
 		}
-		if err := s.saveDetail(ctx, r.ID, caption, transcript); err != nil {
+		var err error
+		if transcript, err = s.transcribeReel(ctx, r, reel, caption, canTranscribe, prio); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(caption+transcript) == "" {
@@ -478,10 +478,59 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 	return d, nil
 }
 
-func (s *Service) saveDetail(ctx context.Context, id uuid.UUID, caption, transcript string) error {
-	_, err := s.d.Pool.Exec(ctx, `INSERT INTO recipe_import_detail (import_id, caption, transcript) VALUES ($1, $2, $3)
-		ON CONFLICT (import_id) DO UPDATE SET caption = excluded.caption, transcript = excluded.transcript, updated_at = now()`,
-		id, caption, transcript)
+// transcribeReel settles the reel's transcript ("" when there is no speech
+// or the caption is enough without it) and records it. With no caption,
+// transcription is the only source: a missing provider snoozes the job, at
+// most maxTranscribeTries times.
+func (s *Service) transcribeReel(ctx context.Context, r row, reel Reel, caption string, canTranscribe bool, prio llm.Priority) (string, error) {
+	if r.Script != nil {
+		return *r.Script, nil
+	}
+	var err error
+	if canTranscribe && len(reel.Audio) > 0 {
+		var t llm.Transcription
+		t, err = s.d.LLM.Transcribe(ctx, llm.TranscribeRequest{
+			Feature: FeatureTranscribe, Audio: reel.Audio, Filename: "audio.m4a", MIME: "audio/mp4",
+			Prompt: truncate(reel.Title, 200), Priority: prio,
+		})
+		switch {
+		case err == nil:
+			return t.Text, s.saveTranscript(ctx, r.ID, t.Text)
+		case errors.Is(err, llm.ErrBadOutput), errors.Is(err, llm.ErrInvalidRequest):
+			// No speech, or audio the provider can't decode: retrying won't help.
+			slog.InfoContext(ctx, "recipe import: no transcript", "import", r.ID, "err", err)
+			return "", s.saveTranscript(ctx, r.ID, "")
+		case !errors.Is(err, llm.ErrUnavailable):
+			return "", err
+		}
+	} else if canTranscribe || caption != "" {
+		return "", s.saveTranscript(ctx, r.ID, "") // no audio track, or the caption will do
+	}
+	if caption != "" {
+		return "", s.saveTranscript(ctx, r.ID, "") // the caption may be enough
+	}
+	if err == nil {
+		err = fmt.Errorf("%w: no provider can transcribe now", llm.ErrUnavailable)
+	}
+	var tries int
+	if qerr := s.d.Pool.QueryRow(ctx, `UPDATE recipe_import_detail SET transcribe_tries = transcribe_tries + 1, updated_at = now()
+		WHERE import_id = $1 RETURNING transcribe_tries`, r.ID).Scan(&tries); qerr != nil {
+		return "", qerr
+	}
+	if tries >= maxTranscribeTries {
+		return "", &needsInput{why: "We couldn't transcribe this reel and it has no caption. Paste the recipe instead."}
+	}
+	return "", err
+}
+
+func (s *Service) saveCaption(ctx context.Context, id uuid.UUID, caption string) error {
+	_, err := s.d.Pool.Exec(ctx, `INSERT INTO recipe_import_detail (import_id, caption) VALUES ($1, $2)
+		ON CONFLICT (import_id) DO UPDATE SET caption = excluded.caption, updated_at = now()`, id, caption)
+	return err
+}
+
+func (s *Service) saveTranscript(ctx context.Context, id uuid.UUID, transcript string) error {
+	_, err := s.d.Pool.Exec(ctx, `UPDATE recipe_import_detail SET transcript = $2, updated_at = now() WHERE import_id = $1`, id, transcript)
 	return err
 }
 

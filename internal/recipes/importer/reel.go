@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -221,16 +222,27 @@ func (y *YtDLP) run(ctx context.Context, timeout time.Duration, bin string, args
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed tools; the URL is rebuilt from a shortcode and follows "--"
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.TempDir(), "LANG=C.UTF-8"}
 	cmd.WaitDelay = 5 * time.Second
+	// yt-dlp starts ffmpeg for -x: run them as a process group and kill the
+	// whole group on timeout, or ffmpeg outlives yt-dlp.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &limited{w: &stderr, n: 4096}
+	out := &limited{w: &stdout, n: maxToolOutput}
+	cmd.Stdout, cmd.Stderr = out, &limited{w: &stderr, n: 4096}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return nil, &runError{err: fmt.Errorf("timed out after %s: %w", timeout, ctx.Err())}
 		}
 		return nil, &runError{err: err, stderr: strings.TrimSpace(stderr.String())}
 	}
+	if out.cut {
+		return nil, &runError{err: fmt.Errorf("output over %d bytes", maxToolOutput)}
+	}
 	return stdout.Bytes(), nil
 }
+
+// maxToolOutput bounds yt-dlp's --dump-single-json (a reel's is ~100 KB).
+const maxToolOutput = 4 << 20
 
 // blockedHints are yt-dlp messages that mean "needs a login or a human".
 var blockedHints = regexp.MustCompile(`(?i)login required|log in|cookies|rate.?limit|private|not available|empty media response|unable to extract|requested content is not available|401|403|429`)
@@ -256,15 +268,17 @@ func lastLine(s string) string {
 
 // limited keeps the first n bytes written.
 type limited struct {
-	w interface{ Write([]byte) (int, error) }
-	n int
+	w   interface{ Write([]byte) (int, error) }
+	n   int
+	cut bool // more than n bytes were written
 }
 
 func (l *limited) Write(p []byte) (int, error) {
-	if l.n > 0 {
-		k := min(len(p), l.n)
+	k := min(len(p), l.n)
+	if k > 0 {
 		_, _ = l.w.Write(p[:k])
 		l.n -= k
 	}
+	l.cut = l.cut || k < len(p)
 	return len(p), nil
 }

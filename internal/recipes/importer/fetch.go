@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -70,23 +73,23 @@ var extraBlocked = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 (embeds IPv4)
 	netip.MustParsePrefix("64:ff9b:1::/48"),  // local NAT64
 	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("2001::/32"),       // Teredo (embeds IPv4)
 	netip.MustParsePrefix("2002::/16"),       // 6to4 (embeds IPv4)
 	netip.MustParsePrefix("fec0::/10"),       // site-local (deprecated)
 }
 
+// Own reports whether an address is the server itself.
+type Own interface{ Has(netip.Addr) bool }
+
 // PublicOnly refuses private, loopback, link-local, multicast, unspecified
-// and reserved addresses, plus own (the server's interface addresses, so a
-// page can't make it call itself on its public IP).
-func PublicOnly(own []netip.Addr) AddrPolicy {
-	mine := map[netip.Addr]bool{}
-	for _, a := range own {
-		mine[a.Unmap()] = true
-	}
+// and reserved addresses, plus own (so a page can't make the server call
+// itself or, through the home router, its own public IP). own may be nil.
+func PublicOnly(own Own) AddrPolicy {
 	return func(a netip.Addr) error {
 		a = a.Unmap()
 		switch {
 		case !a.IsValid(), a.IsUnspecified(), a.IsLoopback(), a.IsPrivate(), a.IsLinkLocalUnicast(),
-			a.IsLinkLocalMulticast(), a.IsInterfaceLocalMulticast(), a.IsMulticast(), mine[a]:
+			a.IsLinkLocalMulticast(), a.IsInterfaceLocalMulticast(), a.IsMulticast(), own != nil && own.Has(a):
 			return fmt.Errorf("%w: %s", ErrBlockedAddress, a)
 		}
 		for _, p := range extraBlocked {
@@ -98,8 +101,71 @@ func PublicOnly(own []netip.Addr) AddrPolicy {
 	}
 }
 
-// OwnAddresses lists the server's interface addresses.
-func OwnAddresses() []netip.Addr {
+// OwnAddrs is the server's own addresses: its interfaces and what its public
+// hostname resolves to. Behind home NAT the latter is the router's WAN IP,
+// which no interface has; it changes, so Run re-resolves it.
+type OwnAddrs struct {
+	host   string
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	mu     sync.RWMutex
+	ifaces []netip.Addr
+	public []netip.Addr
+}
+
+// NewOwnAddrs returns the set for the app's public hostname (may be empty).
+func NewOwnAddrs(host string) *OwnAddrs {
+	return &OwnAddrs{host: host, lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	}}
+}
+
+// Has implements Own.
+func (o *OwnAddrs) Has(a netip.Addr) bool {
+	a = a.Unmap()
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return slices.Contains(o.ifaces, a) || slices.Contains(o.public, a)
+}
+
+// Refresh re-reads the interfaces and re-resolves the hostname. A failed
+// lookup keeps the last answer: forgetting the WAN IP would reopen it.
+func (o *OwnAddrs) Refresh(ctx context.Context) {
+	ifaces := interfaceAddrs()
+	var public []netip.Addr
+	if o.host != "" {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		addrs, err := o.lookup(ctx, o.host)
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "recipe import: resolve own hostname", "host", o.host, "err", err)
+		}
+		for _, a := range addrs {
+			public = append(public, a.Unmap())
+		}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.ifaces = ifaces
+	if len(public) > 0 {
+		o.public = public
+	}
+}
+
+// Run refreshes every interval until ctx ends.
+func (o *OwnAddrs) Run(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			o.Refresh(ctx)
+		}
+	}
+}
+
+func interfaceAddrs() []netip.Addr {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil
@@ -107,7 +173,7 @@ func OwnAddresses() []netip.Addr {
 	var out []netip.Addr
 	for _, a := range addrs {
 		if p, err := netip.ParsePrefix(a.String()); err == nil {
-			out = append(out, p.Addr())
+			out = append(out, p.Addr().Unmap())
 		}
 	}
 	return out
@@ -130,18 +196,25 @@ type FetchLog struct {
 // every redirect hop and every retry), so DNS rebinding can't slip a private
 // address past it. It never uses an HTTP proxy.
 type Fetcher struct {
-	client *http.Client
-	policy AddrPolicy
+	client  *http.Client
+	policy  AddrPolicy
+	anyPort bool // tests: httptest servers listen on random ports
 }
 
 // NewFetcher returns a fetcher that only connects where policy allows.
 func NewFetcher(policy AddrPolicy) *Fetcher {
+	f := &Fetcher{policy: policy}
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
 			if err != nil {
 				return fmt.Errorf("%w: %s", ErrBlockedAddress, address)
+			}
+			// Recipe sites are on the web ports; anything else is more likely
+			// a service that happens to be public.
+			if p := ap.Port(); p != 80 && p != 443 && !f.anyPort {
+				return fmt.Errorf("%w: port %d", ErrBlockedAddress, p)
 			}
 			return policy(ap.Addr())
 		},
@@ -155,7 +228,6 @@ func NewFetcher(policy AddrPolicy) *Fetcher {
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: fetchTimeout,
 	}
-	f := &Fetcher{policy: policy}
 	f.client = &http.Client{
 		Transport: t,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -287,10 +359,8 @@ func classifyTransport(err error) error {
 // "address not allowed: 10.0.0.1" survives without url.Error's prefix).
 func unwrapTo(err, target error) error {
 	last := target
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if errors.Is(e, target) {
-			last = e
-		}
+	for e := err; e != nil && e != target; e = errors.Unwrap(e) { //nolint:errorlint // walking the chain by identity
+		last = e
 	}
 	return last
 }
