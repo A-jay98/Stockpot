@@ -66,6 +66,11 @@ key from the `RELEASE_SIGNING_KEY` secret). cardea's updater
 restarts, polls `/api/health` and rolls back if it fails. The app is served at
 https://stockpot.jamadi.me.
 
+Without Actions (quota out, outage), publish the same release by hand:
+`RELEASE_SIGNING_KEY_FILE=<key> scripts/release.sh` (needs nix and an
+authenticated `gh`; `CHECK=1` runs `make check` first). It builds `origin/main`
+as the next `r<N>` and skips if the latest release is already that commit.
+
 Bootstrap environment (set by nixConfig):
 
 | Variable | Meaning |

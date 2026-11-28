@@ -25,11 +25,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # create releases
-    env:
-      # cardea's updater accepts nothing but r<number>.
-      TAG: r${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Pick tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          # cardea's updater accepts nothing but r<number>. Releases can also be
+          # published by scripts/release.sh, so never reuse or go below one.
+          latest=$(gh release list --limit 100 --json tagName \
+            --jq '[.[].tagName | select(test("^r[0-9]+$")) | ltrimstr("r") | tonumber] | max // 0')
+          echo "TAG=r$(( RUN > latest ? RUN : latest + 1 ))" >> "$GITHUB_ENV"
 
       - uses: cachix/install-nix-action@v31
 
