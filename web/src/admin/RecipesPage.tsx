@@ -28,6 +28,7 @@ const statusTone: Record<string, BadgeProps['tone']> = {
 const isRecipeSetting = (s: Setting) =>
   s.key === 'flag.recipe_web_import' ||
   s.key === 'flag.recipe_instagram' ||
+  s.key === 'recipes.fetch_block_addrs' ||
   s.key === 'retention.recipe_fetch_days'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

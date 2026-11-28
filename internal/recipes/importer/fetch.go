@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -70,23 +73,23 @@ var extraBlocked = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 (embeds IPv4)
 	netip.MustParsePrefix("64:ff9b:1::/48"),  // local NAT64
 	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("2001::/32"),       // Teredo (embeds IPv4)
 	netip.MustParsePrefix("2002::/16"),       // 6to4 (embeds IPv4)
 	netip.MustParsePrefix("fec0::/10"),       // site-local (deprecated)
 }
 
+// Own reports whether an address is the server itself.
+type Own interface{ Has(netip.Addr) bool }
+
 // PublicOnly refuses private, loopback, link-local, multicast, unspecified
-// and reserved addresses, plus own (the server's interface addresses, so a
-// page can't make it call itself on its public IP).
-func PublicOnly(own []netip.Addr) AddrPolicy {
-	mine := map[netip.Addr]bool{}
-	for _, a := range own {
-		mine[a.Unmap()] = true
-	}
+// and reserved addresses, plus own (so a page can't make the server call
+// itself or, through the home router, its own public IP). own may be nil.
+func PublicOnly(own Own) AddrPolicy {
 	return func(a netip.Addr) error {
 		a = a.Unmap()
 		switch {
 		case !a.IsValid(), a.IsUnspecified(), a.IsLoopback(), a.IsPrivate(), a.IsLinkLocalUnicast(),
-			a.IsLinkLocalMulticast(), a.IsInterfaceLocalMulticast(), a.IsMulticast(), mine[a]:
+			a.IsLinkLocalMulticast(), a.IsInterfaceLocalMulticast(), a.IsMulticast(), own != nil && own.Has(a):
 			return fmt.Errorf("%w: %s", ErrBlockedAddress, a)
 		}
 		for _, p := range extraBlocked {
@@ -98,8 +101,177 @@ func PublicOnly(own []netip.Addr) AddrPolicy {
 	}
 }
 
-// OwnAddresses lists the server's interface addresses.
-func OwnAddresses() []netip.Addr {
+// OwnAddrs is the server's own addresses: its interfaces, its egress
+// (public) IPs, and addresses the admin lists. Behind home NAT the egress IP
+// is the router's WAN address, which no interface has and which changes, so
+// Run looks it up again. (The public hostname is no help: it resolves to the
+// CDN in front of the app.)
+type OwnAddrs struct {
+	egress func(ctx context.Context) ([]netip.Addr, error)
+	extra  func() []netip.Prefix
+	mu     sync.RWMutex
+	ifaces []netip.Addr
+	public []netip.Addr
+}
+
+// NewOwnAddrs returns the set. egress (may be nil) finds the public IPs;
+// extra (may be nil) lists more ranges to refuse.
+func NewOwnAddrs(egress func(ctx context.Context) ([]netip.Addr, error), extra func() []netip.Prefix) *OwnAddrs {
+	return &OwnAddrs{egress: egress, extra: extra}
+}
+
+// Has implements Own.
+func (o *OwnAddrs) Has(a netip.Addr) bool {
+	a = a.Unmap()
+	o.mu.RLock()
+	found := slices.Contains(o.ifaces, a) || slices.Contains(o.public, a)
+	o.mu.RUnlock()
+	if found || o.extra == nil {
+		return found
+	}
+	for _, p := range o.extra() {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// Refresh re-reads the interfaces and looks the egress IPs up again. A
+// failed lookup keeps the last answer: forgetting the WAN IP would reopen it.
+func (o *OwnAddrs) Refresh(ctx context.Context) {
+	ifaces := interfaceAddrs()
+	var public []netip.Addr
+	if o.egress != nil {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		addrs, err := o.egress(ctx)
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "recipe import: egress IP lookup", "err", err)
+		}
+		for _, a := range addrs {
+			public = append(public, a.Unmap())
+		}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.ifaces = ifaces
+	// Per address family: when only the v4 (or v6) lookup failed, keep the
+	// last v4 (or v6) answer rather than dropping it.
+	is4 := func(a netip.Addr) bool { return a.Is4() }
+	is6 := func(a netip.Addr) bool { return !a.Is4() }
+	o.public = append(lastGood(public, o.public, is4), lastGood(public, o.public, is6)...)
+}
+
+// lastGood is fresh's addresses of a family, or old's when fresh has none.
+func lastGood(fresh, old []netip.Addr, family func(netip.Addr) bool) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range fresh {
+		if family(a) {
+			out = append(out, a)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	for _, a := range old {
+		if family(a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Run refreshes every interval until ctx ends.
+func (o *OwnAddrs) Run(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			o.Refresh(ctx)
+		}
+	}
+}
+
+// EgressTraceURLs answer "ip=<the caller's address>" over IPv4 and IPv6
+// (Cloudflare's trace endpoint, by address so DNS isn't needed).
+var EgressTraceURLs = []string{"https://1.1.1.1/cdn-cgi/trace", "https://[2606:4700:4700::1111]/cdn-cgi/trace"}
+
+// EgressIP looks up the server's public IPs at urls (bodies of "ip=…" lines
+// or a bare address). It succeeds when any URL answers.
+func EgressIP(client *http.Client, urls ...string) func(ctx context.Context) ([]netip.Addr, error) {
+	return func(ctx context.Context) ([]netip.Addr, error) {
+		var out []netip.Addr
+		var errs []error
+		for _, u := range urls {
+			a, err := egressOne(ctx, client, u)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			out = append(out, a)
+		}
+		if len(out) == 0 {
+			return nil, errors.Join(errs...)
+		}
+		return out, nil
+	}
+}
+
+func egressOne(ctx context.Context, client *http.Client, u string) (netip.Addr, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	resp, err := client.Do(req) //nolint:gosec // fixed URL from EgressTraceURLs
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return netip.Addr{}, fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
+	}
+	text := strings.TrimSpace(string(body))
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "ip="); ok {
+			text = strings.TrimSpace(v)
+			break
+		}
+	}
+	a, err := netip.ParseAddr(text)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("%s: no IP in the answer", u)
+	}
+	return a, nil
+}
+
+// ParseAddrList reads a comma- or space-separated list of addresses and
+// CIDR ranges (the recipes.fetch_block_addrs setting).
+func ParseAddrList(s string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an IP address or CIDR range", f)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
+}
+
+func interfaceAddrs() []netip.Addr {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil
@@ -107,7 +279,7 @@ func OwnAddresses() []netip.Addr {
 	var out []netip.Addr
 	for _, a := range addrs {
 		if p, err := netip.ParsePrefix(a.String()); err == nil {
-			out = append(out, p.Addr())
+			out = append(out, p.Addr().Unmap())
 		}
 	}
 	return out
@@ -130,18 +302,25 @@ type FetchLog struct {
 // every redirect hop and every retry), so DNS rebinding can't slip a private
 // address past it. It never uses an HTTP proxy.
 type Fetcher struct {
-	client *http.Client
-	policy AddrPolicy
+	client  *http.Client
+	policy  AddrPolicy
+	anyPort bool // tests: httptest servers listen on random ports
 }
 
 // NewFetcher returns a fetcher that only connects where policy allows.
 func NewFetcher(policy AddrPolicy) *Fetcher {
+	f := &Fetcher{policy: policy}
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
 			if err != nil {
 				return fmt.Errorf("%w: %s", ErrBlockedAddress, address)
+			}
+			// Recipe sites are on the web ports; anything else is more likely
+			// a service that happens to be public.
+			if p := ap.Port(); p != 80 && p != 443 && !f.anyPort {
+				return fmt.Errorf("%w: port %d", ErrBlockedAddress, p)
 			}
 			return policy(ap.Addr())
 		},
@@ -155,7 +334,6 @@ func NewFetcher(policy AddrPolicy) *Fetcher {
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: fetchTimeout,
 	}
-	f := &Fetcher{policy: policy}
 	f.client = &http.Client{
 		Transport: t,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -287,10 +465,8 @@ func classifyTransport(err error) error {
 // "address not allowed: 10.0.0.1" survives without url.Error's prefix).
 func unwrapTo(err, target error) error {
 	last := target
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if errors.Is(e, target) {
-			last = e
-		}
+	for e := err; e != nil && e != target; e = errors.Unwrap(e) { //nolint:errorlint // walking the chain by identity
+		last = e
 	}
 	return last
 }

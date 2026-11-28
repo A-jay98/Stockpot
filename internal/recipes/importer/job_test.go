@@ -39,6 +39,7 @@ type fakeLLM struct {
 	requests []llm.Request
 	audio    []llm.TranscribeRequest
 	script   string
+	audioErr error
 }
 
 func (f *fakeLLM) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
@@ -60,6 +61,9 @@ func (f *fakeLLM) Transcribe(_ context.Context, req llm.TranscribeRequest) (llm.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.audio = append(f.audio, req)
+	if f.audioErr != nil {
+		return llm.Transcription{}, f.audioErr
+	}
 	return llm.Transcription{Text: f.script}, nil
 }
 
@@ -150,7 +154,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(e.site.Close)
 
 	e.svc = New(Deps{
-		Pool: pool, Settings: store, LLM: e.llm, Fetcher: NewFetcher(loopbackOK), Reels: e.reels,
+		Pool: pool, Settings: store, LLM: e.llm, Fetcher: testFetcher(loopbackOK), Reels: e.reels,
 		Blobs: blobs, Covers: BlobCovers{Store: blobs}, Writer: recipes.Writer{Res: resolve.Resolver{}},
 	})
 	jc, err := jobs.New(jobs.Deps{Pool: pool, Settings: store, Workers: []func(*river.Workers) error{e.svc.Registrar()}, Queues: Queues()})
@@ -344,7 +348,7 @@ func TestPageWithoutRecipeDataUsesTheLLM(t *testing.T) {
 
 func TestBlockedAddressFailsWithoutRetry(t *testing.T) {
 	e := newEnv(t)
-	e.svc.d.Fetcher = NewFetcher(PublicOnly(nil))
+	e.svc.d.Fetcher = testFetcher(PublicOnly(nil))
 	id := e.create(t, KindURL, e.site.URL+"/bbcgoodfood")
 	if err := e.work(t, id); err != nil {
 		t.Fatal(err)
@@ -372,6 +376,30 @@ func TestQuotaSnoozes(t *testing.T) {
 	}
 	if r := e.row(t, id); r.Status != StatusWaitingQuota || r.Code != "llm_unavailable" {
 		t.Fatalf("import = %+v", r)
+	}
+}
+
+// Retrying an import that waits for quota runs its snoozed job now.
+func TestRetryRunsSnoozedJobNow(t *testing.T) {
+	e := newEnv(t)
+	e.llm.err = fmtErr(llm.ErrUnavailable)
+	id := e.create(t, KindText, "so we had this lovely soup at a friend's and she said just boil some stuff")
+	_ = e.work(t, id)
+	// As River leaves a snoozed job: scheduled hours ahead.
+	if _, err := e.pool.Exec(t.Context(), `UPDATE river_job SET state = 'scheduled', finalized_at = NULL, scheduled_at = now() + interval '6 hours'
+		WHERE kind = 'recipe.import' AND args->>'import_id' = $1`, id.String()); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.do(t, "recipe.import.retry", map[string]any{"id": id}); res.Status != commands.StatusApplied {
+		t.Fatalf("retry %+v", res)
+	}
+	var state string
+	var at time.Time
+	if err := e.pool.QueryRow(t.Context(), `SELECT state, scheduled_at FROM river_job WHERE kind = 'recipe.import' AND args->>'import_id' = $1`, id.String()).Scan(&state, &at); err != nil {
+		t.Fatal(err)
+	}
+	if state != "available" || time.Until(at) > time.Minute {
+		t.Fatalf("job %s at %s", state, at)
 	}
 }
 
@@ -448,6 +476,91 @@ func TestReelCaptionAndTranscript(t *testing.T) {
 	_ = e.pool.QueryRow(t.Context(), `SELECT caption, transcript FROM recipe_import_detail WHERE import_id = $1`, id).Scan(&caption, &transcript)
 	if caption == "" || transcript == "" {
 		t.Fatal("detail not kept")
+	}
+}
+
+// A reel with no caption and no usable speech asks for the text at once
+// instead of waiting for quota (which would re-download and re-bill forever).
+func TestReelWithoutCaptionOrSpeechNeedsInput(t *testing.T) {
+	for name, terr := range map[string]error{
+		"empty transcript": fmtErr(llm.ErrBadOutput),
+		"audio refused":    fmtErr(llm.ErrInvalidRequest),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.reels.reel = Reel{Title: "Dal", Seconds: 40, Audio: []byte("m4a")}
+			e.llm.audioErr = terr
+			id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+			if err := e.work(t, id); err != nil {
+				t.Fatal(err)
+			}
+			if r := e.row(t, id); r.Status != StatusNeedsInput || len(e.llm.audio) != 1 {
+				t.Fatalf("import = %+v, transcribe calls %d", r, len(e.llm.audio))
+			}
+		})
+	}
+}
+
+// With no caption, a missing transcription provider snoozes the job a few
+// times, then asks for the text; the caption read is kept between tries.
+func TestReelWaitingForTranscriptionGivesUp(t *testing.T) {
+	e := newEnv(t)
+	e.reels.reel = Reel{Title: "Dal", Seconds: 40, Audio: []byte("m4a")}
+	e.llm.audioErr = fmtErr(llm.ErrUnavailable)
+	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+	for i := range maxTranscribeTries - 1 {
+		err := e.work(t, id)
+		var snooze *rivertype.JobSnoozeError
+		if !errors.As(err, &snooze) {
+			t.Fatalf("try %d: err = %v", i+1, err)
+		}
+		if r := e.row(t, id); r.Status != StatusWaitingQuota {
+			t.Fatalf("try %d: import = %+v", i+1, r)
+		}
+		if _, err := e.pool.Exec(t.Context(), `UPDATE river_job SET state = 'available', finalized_at = NULL WHERE kind = 'recipe.import'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.work(t, id); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, id); r.Status != StatusNeedsInput {
+		t.Fatalf("import = %+v", r)
+	}
+	var caption *string
+	_ = e.pool.QueryRow(t.Context(), `SELECT caption FROM recipe_import_detail WHERE import_id = $1`, id).Scan(&caption)
+	if caption == nil {
+		t.Fatal("caption not kept")
+	}
+	// Retrying starts a fresh budget.
+	if res := e.do(t, "recipe.import.retry", map[string]any{"id": id}); res.Status != commands.StatusApplied {
+		t.Fatalf("retry %+v", res)
+	}
+	var tries int
+	_ = e.pool.QueryRow(t.Context(), `SELECT transcribe_tries FROM recipe_import_detail WHERE import_id = $1`, id).Scan(&tries)
+	if tries != 0 {
+		t.Fatalf("tries = %d", tries)
+	}
+}
+
+// A caption is enough when transcription is out of quota; the transcript is
+// settled so a later attempt doesn't download the audio again.
+func TestReelCaptionWithoutTranscription(t *testing.T) {
+	e := newEnv(t)
+	e.reels.reel = Reel{Caption: "Dal: 1 cup red lentils, 1 onion, cumin. Rinse, simmer 20 min.", Title: "Dal", Audio: []byte("m4a")}
+	e.llm.audioErr = fmtErr(llm.ErrUnavailable)
+	e.llm.replies[FeatureParse.Name] = []string{parsedDal}
+	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+	if err := e.work(t, id); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, id); r.Status != StatusDone {
+		t.Fatalf("import = %+v", r)
+	}
+	var transcript *string
+	_ = e.pool.QueryRow(t.Context(), `SELECT transcript FROM recipe_import_detail WHERE import_id = $1`, id).Scan(&transcript)
+	if transcript == nil || *transcript != "" {
+		t.Fatalf("transcript = %v", transcript)
 	}
 }
 
@@ -572,7 +685,7 @@ func TestDeletingTheRecipeTombstonesItsImport(t *testing.T) {
 
 func TestAdminStatusAndRetry(t *testing.T) {
 	e := newEnv(t)
-	e.svc.d.Fetcher = NewFetcher(PublicOnly(nil))
+	e.svc.d.Fetcher = testFetcher(PublicOnly(nil))
 	id := e.create(t, KindURL, e.site.URL+"/bbcgoodfood")
 	if err := e.work(t, id); err != nil {
 		t.Fatal(err)
@@ -592,5 +705,18 @@ func TestAdminStatusAndRetry(t *testing.T) {
 	}
 	if err := e.svc.AdminRetry(e.ctx, uuid.New()); !errors.Is(err, ErrImportNotFound) {
 		t.Fatalf("unknown: %v", err)
+	}
+}
+
+// A translation that drops a line is bad output, not a recipe missing an ingredient.
+func TestTranslationMustKeepEveryLine(t *testing.T) {
+	f := &fakeLLM{replies: map[string][]string{FeatureTranslate.Name: {
+		`{"lang":"en","title":"Dal","subtitle":"","servings":0,"total_minutes":0,"ingredients":[{"group":"","items":["1 cup lentils"]}],
+		  "steps":[{"text":"Simmer.","minutes":0}],"notes":"","tags":["lentils"]}`,
+	}}}
+	s := &Service{d: Deps{LLM: f}}
+	d := &Draft{Lang: "fa", Title: "دال", Ingredients: []string{"۱ پیمانه عدس", "۱ پیاز"}, Steps: []recipes.Step{{Text: "بپزید."}}, Tags: []string{"عدس"}}
+	if _, err := s.translate(t.Context(), d, llm.Interactive); !errors.Is(err, llm.ErrBadOutput) {
+		t.Fatalf("err = %v", err)
 	}
 }

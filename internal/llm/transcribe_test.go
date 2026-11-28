@@ -161,3 +161,55 @@ func TestTranscribeRejectsBadRequests(t *testing.T) {
 		}
 	}
 }
+
+// Empty or refused audio is bad output, not missing quota: retrying can't help.
+func TestTranscribeBadAudioIsBadOutput(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		body   string
+	}{
+		"empty transcript": {200, `{"text":"  "}`},
+		"undecodable":      {400, `{"error":{"message":"could not process file"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWhisper(t, c.status, c.body)
+			e := setup(t, audioProvider("groq", w))
+			_, err := e.router.Transcribe(t.Context(), clip())
+			if !errors.Is(err, llm.ErrBadOutput) || errors.Is(err, llm.ErrUnavailable) {
+				t.Fatalf("err = %v", err)
+			}
+			// The provider stays in rotation for the next clip.
+			req := clip()
+			req.Audio = []byte("other clip")
+			if _, err := e.router.Transcribe(t.Context(), req); !errors.Is(err, llm.ErrBadOutput) || w.hits.Load() != 2 {
+				t.Fatalf("second: %v, hits %d", err, w.hits.Load())
+			}
+		})
+	}
+}
+
+// Audio limits are separate from chat limits: an audio 429 leaves chat alone.
+func TestTranscribeQuotaDoesNotBlockChat(t *testing.T) {
+	f := newFake(t, func(w http.ResponseWriter, body map[string]any) {
+		if body == nil { // multipart: the transcription endpoint
+			status(429, `{"error":{"message":"Rate limit reached on audio seconds per hour (ASH)"}}`)(w, body)
+			return
+		}
+		ok("hello", 3, 1)(w, body)
+	})
+	p := provider("groq", f)
+	p.TranscriptionModel = "whisper"
+	e := setup(t, p)
+	if _, err := e.router.Transcribe(t.Context(), clip()); !errors.Is(err, llm.ErrUnavailable) {
+		t.Fatalf("transcribe: %v", err)
+	}
+	if resp, err := e.router.Complete(t.Context(), ask("hi")); err != nil || resp.Text != "hello" {
+		t.Fatalf("chat after audio 429: %+v, %v", resp, err)
+	}
+	hits := f.hits.Load()
+	req := clip()
+	req.Audio = []byte("other clip")
+	if _, err := e.router.Transcribe(t.Context(), req); !errors.Is(err, llm.ErrUnavailable) || f.hits.Load() != hits {
+		t.Fatalf("audio should be cooling down: %v, hits %d→%d", err, hits, f.hits.Load())
+	}
+}

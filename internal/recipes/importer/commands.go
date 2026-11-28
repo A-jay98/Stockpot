@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/riverqueue/river/rivertype"
+
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
 )
@@ -198,10 +200,7 @@ func (s *Service) retry(ctx context.Context, tx pgx.Tx, p ImportRef) error {
 	if !retriable(status) {
 		return nil // already queued, running or done: nothing to do
 	}
-	if _, err := tx.Exec(ctx, `UPDATE recipe_import SET status = 'queued', error = NULL, attempts = 0 WHERE id = $1`, p.ID); err != nil {
-		return err
-	}
-	return s.enqueue(ctx, tx, p.ID, false)
+	return s.requeue(ctx, tx, p.ID)
 }
 
 func (s *Service) cancel(ctx context.Context, tx pgx.Tx, p ImportRef) error {
@@ -237,18 +236,35 @@ func (s *Service) provide(ctx context.Context, tx pgx.Tx, p ImportProvide) error
 		ON CONFLICT (import_id) DO UPDATE SET provided_text = excluded.provided_text, updated_at = now()`, p.ID, text); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE recipe_import SET status = 'queued', error = NULL, attempts = 0 WHERE id = $1`, p.ID); err != nil {
-		return err
-	}
-	return s.enqueue(ctx, tx, p.ID, false)
+	return s.requeue(ctx, tx, p.ID)
 }
 
 func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, id uuid.UUID, background bool) error {
 	if s.client == nil {
 		return ErrNotAttached
 	}
-	if _, err := s.client.InsertTx(ctx, tx, Args{ImportID: id, Background: background}, nil); err != nil {
+	res, err := s.client.InsertTx(ctx, tx, Args{ImportID: id, Background: background}, nil)
+	if err != nil {
 		return fmt.Errorf("queue recipe import: %w", err)
 	}
+	// A job snoozed while waiting for quota (or between retries) is already
+	// there: run it now instead of when its snooze ends.
+	if res.UniqueSkippedAsDuplicate && res.Job != nil && (res.Job.State == rivertype.JobStateScheduled || res.Job.State == rivertype.JobStateRetryable) {
+		if _, err := s.client.JobRetryTx(ctx, tx, res.Job.ID); err != nil {
+			return fmt.Errorf("requeue recipe import: %w", err)
+		}
+	}
 	return nil
+}
+
+// requeue puts a stopped import back in the queue, with a fresh budget of
+// attempts and transcription tries.
+func (s *Service) requeue(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `UPDATE recipe_import SET status = 'queued', error = NULL, attempts = 0 WHERE id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE recipe_import_detail SET transcribe_tries = 0 WHERE import_id = $1`, id); err != nil {
+		return err
+	}
+	return s.enqueue(ctx, tx, id, false)
 }

@@ -494,11 +494,12 @@ type RecipeImport struct {
 }
 
 type RecipeImportDetail struct {
-	ImportID     uuid.UUID
-	ProvidedText *string
-	Caption      *string
-	Transcript   *string
-	UpdatedAt    time.Time
+	ImportID        uuid.UUID
+	ProvidedText    *string
+	Caption         *string
+	Transcript      *string
+	UpdatedAt       time.Time
+	TranscribeTries int32
 }
 
 type RecipePhoto struct {

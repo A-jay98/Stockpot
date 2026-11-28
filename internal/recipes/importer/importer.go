@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -37,6 +38,15 @@ var (
 		Default:     true,
 		Description: "Read Instagram reels with yt-dlp (caption and spoken transcript, no login). Off: the user pastes the caption.",
 	})
+	SettingFetchBlockAddrs = settings.Define(settings.Def[string]{
+		Key:     "recipes.fetch_block_addrs",
+		Default: "",
+		Validate: func(v string) error {
+			_, err := ParseAddrList(v)
+			return err
+		},
+		Description: "More addresses recipe import must never fetch from, comma-separated IPs or CIDR ranges (e.g. the home router's WAN IP if the automatic lookup can't see it).",
+	})
 	SettingFetchRetentionDays = settings.Define(settings.Def[int]{
 		Key:         "retention.recipe_fetch_days",
 		Default:     30,
@@ -44,6 +54,14 @@ var (
 		Description: "Days to keep the recipe fetch log.",
 	})
 )
+
+// BlockedAddrs reads recipes.fetch_block_addrs (for NewOwnAddrs).
+func BlockedAddrs(store *settings.Store) func() []netip.Prefix {
+	return func() []netip.Prefix {
+		ps, _ := ParseAddrList(SettingFetchBlockAddrs.Get(store)) // validated on save
+		return ps
+	}
+}
 
 // Concurrency (architecture-m2 §7).
 const (

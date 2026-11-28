@@ -178,6 +178,11 @@ func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
 		if err == nil && schema != nil {
 			resp.JSON, err = schema.validate(resp.Text)
 		}
+		if err == nil && req.Check != nil {
+			if cerr := req.Check(resp.JSON); cerr != nil {
+				err = &ProviderError{Err: ErrBadOutput, Message: cerr.Error()}
+			}
+		}
 		r.record(ctx, req.Feature, pc.ID, p.Model(), resp, err, false)
 		if err == nil {
 			if ckey != nil {
@@ -292,6 +297,12 @@ func (r *Router) providerState(ctx context.Context, pc ProviderConfig, now time.
 
 // penalize takes a failing provider out of rotation for a while.
 func (r *Router) penalize(pc ProviderConfig, key string, err error, now time.Time) {
+	r.penalizeAs(pc.ID, pc, key, err, now)
+}
+
+// penalizeAs records the block under id: pc.ID for chat, audioBlockID(pc)
+// for transcription, whose limits are separate.
+func (r *Router) penalizeAs(id string, pc ProviderConfig, key string, err error, now time.Time) {
 	var pe *ProviderError
 	if !errors.As(err, &pe) {
 		pe = &ProviderError{Err: ErrUpstream}
@@ -325,10 +336,10 @@ func (r *Router) penalize(pc ProviderConfig, key string, err error, now time.Tim
 	defer r.mu.Unlock()
 	// Concurrent failures: a short block (a 503) must not cut a long one (a
 	// daily quota) short.
-	if old, ok := r.blocked[pc.ID]; ok && old.key == key && old.until.After(b.until) {
+	if old, ok := r.blocked[id]; ok && old.key == key && old.until.After(b.until) {
 		return
 	}
-	r.blocked[pc.ID] = b
+	r.blocked[id] = b
 }
 
 // record writes one llm_call row. Metering failures are logged, not

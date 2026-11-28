@@ -606,3 +606,21 @@ func TestCancelledCallIsMetered(t *testing.T) {
 		t.Fatalf("llm_call = %+v", got)
 	}
 }
+
+// A reply the caller's Check rejects is bad output and is not cached, so a
+// retry asks the provider again.
+func TestCheckRejectsWithoutCaching(t *testing.T) {
+	a := newFake(t, ok("short", 7, 7))
+	e := setup(t, provider("a", a))
+	req := ask("translate this")
+	req.Feature = llm.Feature{Name: "recipes_translate", CacheTTL: time.Hour}
+	req.Check = func(json.RawMessage) error { return errors.New("dropped a line") }
+	if _, err := e.router.Complete(t.Context(), req); !errors.Is(err, llm.ErrBadOutput) {
+		t.Fatalf("err = %v", err)
+	}
+	req.Check = nil
+	resp, err := e.router.Complete(t.Context(), req)
+	if err != nil || resp.Cached || a.hits.Load() != 2 {
+		t.Fatalf("retry %+v %v, hits %d", resp, err, a.hits.Load())
+	}
+}

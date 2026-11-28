@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -73,8 +74,9 @@ var parseSchema = json.RawMessage(`{"type":"object","additionalProperties":false
  "tags":{"type":"array","items":{"type":"string"}}}}`)
 
 var translateSchema = json.RawMessage(`{"type":"object","additionalProperties":false,
- "required":["lang","title","subtitle","servings","total_minutes","ingredients","steps","notes"],
- "properties":{` + recipeProps + `}}`)
+ "required":["lang","title","subtitle","servings","total_minutes","ingredients","steps","notes","tags"],
+ "properties":{` + recipeProps + `,
+ "tags":{"type":"array","items":{"type":"string"}}}}`)
 
 const parseRules = `Rules:
 - is_recipe: false when the content is not a recipe (then leave everything else empty).
@@ -96,6 +98,7 @@ const translateSystem = `You translate a recipe into natural English for a house
 - Translate title, subtitle, every ingredient line, every step and the notes. Keep group names, translated.
 - Keep every quantity, number and unit exactly as given (do not convert units). Keep the same number of ingredient lines and steps, in the same order.
 - For dishes and ingredients known by their original name (khoresh gheymeh, sabzi, sumac, tahdig), keep that name and add a short English gloss in parentheses the first time, e.g. "dried limes (limoo amani)".
+- tags: the given tags in short lower-case English.
 - lang must be "en"; servings, total_minutes and step minutes are unchanged.
 Reply with JSON only.`
 
@@ -251,26 +254,40 @@ type Original struct {
 func (s *Service) translate(ctx context.Context, d *Draft, prio llm.Priority) (*Draft, error) {
 	in := map[string]any{
 		"lang": d.Lang, "title": d.Title, "subtitle": d.Subtitle, "ingredients": toGroups(d.Ingredients),
-		"steps": stepsIn(d.Steps), "notes": d.Notes, "servings": deref(d.Servings), "total_minutes": deref(d.TotalMinutes),
+		"steps": stepsIn(d.Steps), "notes": d.Notes, "tags": d.Tags, "servings": deref(d.Servings), "total_minutes": deref(d.TotalMinutes),
 	}
 	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
+	decode := func(raw json.RawMessage) (*Draft, error) {
+		var p parsed
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		en := p.toDraft(d.Via)
+		if en.Title == "" || len(en.Ingredients)+len(en.Steps) == 0 {
+			return nil, errors.New("empty translation")
+		}
+		// A dropped line would silently lose an ingredient or a step the
+		// original still has. (Group headers may merge, so count items only.)
+		if a, b := countItems(en.Ingredients), countItems(d.Ingredients); a != b || len(en.Steps) != len(d.Steps) {
+			return nil, fmt.Errorf("translation has %d ingredients and %d steps, the original %d and %d", a, len(en.Steps), b, len(d.Steps))
+		}
+		return en, nil
+	}
 	resp, err := s.d.LLM.Complete(ctx, llm.Request{
 		Feature: FeatureTranslate, Schema: translateSchema, SchemaName: "recipe_en", Priority: prio, MaxTokens: 6144,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: translateSystem}, {Role: llm.RoleUser, Text: string(body)}},
+		// Checked inside the router so a reply that drops a line isn't cached.
+		Check: func(raw json.RawMessage) error { _, err := decode(raw); return err },
 	})
 	if err != nil {
 		return nil, err
 	}
-	var p parsed
-	if err := json.Unmarshal(resp.JSON, &p); err != nil {
+	en, err := decode(resp.JSON)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", llm.ErrBadOutput, err)
-	}
-	en := p.toDraft(d.Via)
-	if en.Title == "" || len(en.Ingredients)+len(en.Steps) == 0 {
-		return nil, fmt.Errorf("%w: empty translation", llm.ErrBadOutput)
 	}
 	// What the translation must not change.
 	en.Lang, en.Servings, en.TotalMinutes, en.ImageURL = "en", d.Servings, d.TotalMinutes, d.ImageURL
@@ -278,6 +295,16 @@ func (s *Service) translate(ctx context.Context, d *Draft, prio llm.Priority) (*
 		en.Tags = d.Tags
 	}
 	return en, nil
+}
+
+func countItems(lines []string) int {
+	n := 0
+	for _, l := range lines {
+		if !strings.HasSuffix(l, ":") {
+			n++
+		}
+	}
+	return n
 }
 
 func stepsIn(ss []recipes.Step) []step {
