@@ -203,3 +203,41 @@ test('the cook sheet suggests amounts and sends one recipe.cook', async () => {
   ])
   expect((await db.stock_item.get('s-ch'))?.quantity).toBe('500')
 })
+
+test('two lines sharing an item see what the first one left', async () => {
+  const v = await db.recipe_version.get(V)
+  if (!v) throw new Error('no version')
+  await db.recipe_version.put({
+    ...v,
+    ingredients: [
+      line('11', '600 g chicken', {
+        qty: '600',
+        unit: 'g',
+        name: 'chicken',
+        ingredient_id: 'chicken',
+      }),
+      line('12', '400 g chicken', {
+        qty: '400',
+        unit: 'g',
+        name: 'more chicken',
+        ingredient_id: 'chicken',
+      }),
+    ],
+  })
+  renderApp(`/recipes/${R}/cook`)
+  // 900 g: the first line leaves 300 g, the second takes those 300 g and uses it all.
+  expect((await screen.findAllByText('300 g')).length).toBeGreaterThan(0)
+  expect(screen.getByText('Uses it all.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /^Update stock/ }))
+  await waitFor(async () => {
+    expect((await pendingCommands()).map((c) => c.type)).toContain('recipe.cook')
+  })
+  const cook = (await pendingCommands()).find((c) => c.type === 'recipe.cook')
+  const p = cook?.payload as {
+    uses: { stockItemId: string; quantity?: string; finished?: boolean }[]
+  }
+  expect(p.uses).toEqual([
+    expect.objectContaining({ stockItemId: 's-ch', quantity: '600' }),
+    expect.objectContaining({ stockItemId: 's-ch', finished: true }),
+  ])
+})

@@ -16,6 +16,7 @@ import type {
 } from '../../offline/replica'
 import { type CookUseRecord, leftoverName, undoEventId } from './commands'
 import {
+  applyTake,
   type Catalog,
   leftAfter,
   matchingItems,
@@ -213,6 +214,17 @@ describe('plan', () => {
 
   test('leftover names (shared with Go)', () => {
     for (const c of leftoverNames) expect(leftoverName(c.title)).toBe(c.name)
+  })
+
+  test('applyTake is what the next line sees', () => {
+    const rice = item('r', 'p-rice', { quantity: '500', unit: 'g' })
+    expect(applyTake(rice, { kind: 'exact', quantity: '200' })?.quantity).toBe('300')
+    expect(applyTake(rice, { kind: 'exact', quantity: '500' })).toBeNull()
+    const tort = item('t', 'p-t', { amountKind: 'portions', portions: 4 })
+    expect(applyTake(tort, { kind: 'portions', portions: 1 })?.portions).toBe(3)
+    const oil = item('o', 'p-oil', { amountKind: 'level', level: 'most' })
+    expect(applyTake(oil, { kind: 'level', level: 'half' })?.level).toBe('half')
+    expect(applyTake(oil, { kind: 'level', level: 'finished' })).toBeNull()
   })
 
   test('undo event ids match the server (uuidv5)', () => {

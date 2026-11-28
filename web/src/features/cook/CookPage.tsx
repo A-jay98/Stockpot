@@ -19,6 +19,7 @@ import { PhotoPicker } from '../photos/PhotoPicker'
 import { kitchenQty } from '../recipes/parts'
 import { type CookData, useCookData } from './hooks'
 import {
+  applyTake,
   boughtRegularly,
   leftAfter,
   matchingItems,
@@ -174,10 +175,28 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [overrides, setOverrides] = useState<Record<string, Override>>({})
 
-  const ctx: PlanContext = { recipeId: recipe.id, stock, catalog, substitutions, made, servings }
-  const resolved = Object.fromEntries(
-    lines.map((l) => [l.line_id, resolveLine(l, overrides[l.line_id], ctx)]),
-  )
+  // Lines resolve in order against what earlier lines left, so two lines sharing an item
+  // (garlic in the marinade and the sauce) show the right amount left.
+  const resolved: Record<string, Resolved> = {}
+  let working = stock
+  for (const l of lines) {
+    const r = resolveLine(l, overrides[l.line_id], {
+      recipeId: recipe.id,
+      stock: working,
+      catalog,
+      substitutions,
+      made,
+      servings,
+    })
+    resolved[l.line_id] = r
+    const { item } = r
+    const { take, skip } = r.state
+    if (!item || !take || skip) continue
+    const next = applyTake(item, take)
+    working = next
+      ? working.map((x) => (x.id === item.id ? next : x))
+      : working.filter((x) => x.id !== item.id)
+  }
   const state = Object.fromEntries(lines.map((l) => [l.line_id, resolved[l.line_id]?.state]))
 
   const patch = (lineId: string, p: Override) =>
@@ -186,7 +205,7 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
   const stored = fridgeN + toFreezer
   const uses = lines.flatMap((l) => {
     const s = state[l.line_id]
-    const item = s?.itemId ? stock.find((x) => x.id === s.itemId) : undefined
+    const item = resolved[l.line_id]?.item
     if (!s || !item || !s.take || s.skip) return []
     if (s.take.kind === 'exact' && cmp(s.take.quantity, '0') <= 0) return []
     return [{ line: l, item, s, take: s.take }]

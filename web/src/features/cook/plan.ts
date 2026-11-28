@@ -150,6 +150,14 @@ export function suggest(
   }
 }
 
+/** The item as it is after a take (null when it's all used): what the next line sees. */
+export function applyTake(it: StockItem, t: Take): StockItem | null {
+  if (usesAll(it, t)) return null
+  if (t.kind === 'exact') return { ...it, quantity: sub(it.quantity ?? '0', t.quantity) }
+  if (t.kind === 'portions') return { ...it, portions: (it.portions ?? 0) - t.portions }
+  return t.level === 'finished' ? null : { ...it, level: t.level }
+}
+
 /** Whether a take uses everything the item has. */
 export function usesAll(it: StockItem, t: Take): boolean {
   if (t.kind === 'exact') return !!it.quantity && cmp(t.quantity, it.quantity) >= 0
