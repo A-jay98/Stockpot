@@ -101,43 +101,53 @@ func PublicOnly(own Own) AddrPolicy {
 	}
 }
 
-// OwnAddrs is the server's own addresses: its interfaces and what its public
-// hostname resolves to. Behind home NAT the latter is the router's WAN IP,
-// which no interface has; it changes, so Run re-resolves it.
+// OwnAddrs is the server's own addresses: its interfaces, its egress
+// (public) IPs, and addresses the admin lists. Behind home NAT the egress IP
+// is the router's WAN address, which no interface has and which changes, so
+// Run looks it up again. (The public hostname is no help: it resolves to the
+// CDN in front of the app.)
 type OwnAddrs struct {
-	host   string
-	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	egress func(ctx context.Context) ([]netip.Addr, error)
+	extra  func() []netip.Prefix
 	mu     sync.RWMutex
 	ifaces []netip.Addr
 	public []netip.Addr
 }
 
-// NewOwnAddrs returns the set for the app's public hostname (may be empty).
-func NewOwnAddrs(host string) *OwnAddrs {
-	return &OwnAddrs{host: host, lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
-		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	}}
+// NewOwnAddrs returns the set. egress (may be nil) finds the public IPs;
+// extra (may be nil) lists more ranges to refuse.
+func NewOwnAddrs(egress func(ctx context.Context) ([]netip.Addr, error), extra func() []netip.Prefix) *OwnAddrs {
+	return &OwnAddrs{egress: egress, extra: extra}
 }
 
 // Has implements Own.
 func (o *OwnAddrs) Has(a netip.Addr) bool {
 	a = a.Unmap()
 	o.mu.RLock()
-	defer o.mu.RUnlock()
-	return slices.Contains(o.ifaces, a) || slices.Contains(o.public, a)
+	found := slices.Contains(o.ifaces, a) || slices.Contains(o.public, a)
+	o.mu.RUnlock()
+	if found || o.extra == nil {
+		return found
+	}
+	for _, p := range o.extra() {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
-// Refresh re-reads the interfaces and re-resolves the hostname. A failed
-// lookup keeps the last answer: forgetting the WAN IP would reopen it.
+// Refresh re-reads the interfaces and looks the egress IPs up again. A
+// failed lookup keeps the last answer: forgetting the WAN IP would reopen it.
 func (o *OwnAddrs) Refresh(ctx context.Context) {
 	ifaces := interfaceAddrs()
 	var public []netip.Addr
-	if o.host != "" {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		addrs, err := o.lookup(ctx, o.host)
+	if o.egress != nil {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		addrs, err := o.egress(ctx)
 		cancel()
 		if err != nil {
-			slog.WarnContext(ctx, "recipe import: resolve own hostname", "host", o.host, "err", err)
+			slog.WarnContext(ctx, "recipe import: egress IP lookup", "err", err)
 		}
 		for _, a := range addrs {
 			public = append(public, a.Unmap())
@@ -163,6 +173,81 @@ func (o *OwnAddrs) Run(ctx context.Context, every time.Duration) {
 			o.Refresh(ctx)
 		}
 	}
+}
+
+// EgressTraceURLs answer "ip=<the caller's address>" over IPv4 and IPv6
+// (Cloudflare's trace endpoint, by address so DNS isn't needed).
+var EgressTraceURLs = []string{"https://1.1.1.1/cdn-cgi/trace", "https://[2606:4700:4700::1111]/cdn-cgi/trace"}
+
+// EgressIP looks up the server's public IPs at urls (bodies of "ip=…" lines
+// or a bare address). It succeeds when any URL answers.
+func EgressIP(client *http.Client, urls ...string) func(ctx context.Context) ([]netip.Addr, error) {
+	return func(ctx context.Context) ([]netip.Addr, error) {
+		var out []netip.Addr
+		var errs []error
+		for _, u := range urls {
+			a, err := egressOne(ctx, client, u)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			out = append(out, a)
+		}
+		if len(out) == 0 {
+			return nil, errors.Join(errs...)
+		}
+		return out, nil
+	}
+}
+
+func egressOne(ctx context.Context, client *http.Client, u string) (netip.Addr, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	resp, err := client.Do(req) //nolint:gosec // fixed URL from EgressTraceURLs
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return netip.Addr{}, fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
+	}
+	text := strings.TrimSpace(string(body))
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "ip="); ok {
+			text = strings.TrimSpace(v)
+			break
+		}
+	}
+	a, err := netip.ParseAddr(text)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("%s: no IP in the answer", u)
+	}
+	return a, nil
+}
+
+// ParseAddrList reads a comma- or space-separated list of addresses and
+// CIDR ranges (the recipes.fetch_block_addrs setting).
+func ParseAddrList(s string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an IP address or CIDR range", f)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 func interfaceAddrs() []netip.Addr {

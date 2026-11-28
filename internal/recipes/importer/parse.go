@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -259,26 +260,34 @@ func (s *Service) translate(ctx context.Context, d *Draft, prio llm.Priority) (*
 	if err != nil {
 		return nil, err
 	}
+	decode := func(raw json.RawMessage) (*Draft, error) {
+		var p parsed
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		en := p.toDraft(d.Via)
+		if en.Title == "" || len(en.Ingredients)+len(en.Steps) == 0 {
+			return nil, errors.New("empty translation")
+		}
+		// A dropped line would silently lose an ingredient or a step the
+		// original still has. (Group headers may merge, so count items only.)
+		if a, b := countItems(en.Ingredients), countItems(d.Ingredients); a != b || len(en.Steps) != len(d.Steps) {
+			return nil, fmt.Errorf("translation has %d ingredients and %d steps, the original %d and %d", a, len(en.Steps), b, len(d.Steps))
+		}
+		return en, nil
+	}
 	resp, err := s.d.LLM.Complete(ctx, llm.Request{
 		Feature: FeatureTranslate, Schema: translateSchema, SchemaName: "recipe_en", Priority: prio, MaxTokens: 6144,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: translateSystem}, {Role: llm.RoleUser, Text: string(body)}},
+		// Checked inside the router so a reply that drops a line isn't cached.
+		Check: func(raw json.RawMessage) error { _, err := decode(raw); return err },
 	})
 	if err != nil {
 		return nil, err
 	}
-	var p parsed
-	if err := json.Unmarshal(resp.JSON, &p); err != nil {
+	en, err := decode(resp.JSON)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", llm.ErrBadOutput, err)
-	}
-	en := p.toDraft(d.Via)
-	if en.Title == "" || len(en.Ingredients)+len(en.Steps) == 0 {
-		return nil, fmt.Errorf("%w: empty translation", llm.ErrBadOutput)
-	}
-	// A dropped line would silently lose an ingredient or a step the
-	// original still has. (Group headers may merge, so count items only.)
-	if a, b := countItems(en.Ingredients), countItems(d.Ingredients); a != b || len(en.Steps) != len(d.Steps) {
-		return nil, fmt.Errorf("%w: translation has %d ingredients and %d steps, the original %d and %d",
-			llm.ErrBadOutput, a, len(en.Steps), b, len(d.Steps))
 	}
 	// What the translation must not change.
 	en.Lang, en.Servings, en.TotalMinutes, en.ImageURL = "en", d.Servings, d.TotalMinutes, d.ImageURL

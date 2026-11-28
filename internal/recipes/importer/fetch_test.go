@@ -179,19 +179,22 @@ func TestFetchOnlyWebPorts(t *testing.T) {
 	}
 }
 
-func TestOwnAddrsIncludesPublicHostname(t *testing.T) {
+func TestOwnAddrsEgressAndSetting(t *testing.T) {
 	wan := netip.MustParseAddr("198.51.99.20")
 	answer := []netip.Addr{wan}
 	var fail error
-	o := NewOwnAddrs("stockpot.example")
-	o.lookup = func(context.Context, string) ([]netip.Addr, error) { return answer, fail }
+	extra, _ := ParseAddrList("203.0.200.0/24, 198.51.98.7")
+	o := NewOwnAddrs(func(context.Context) ([]netip.Addr, error) { return answer, fail }, func() []netip.Prefix { return extra })
 	o.Refresh(t.Context())
 	p := PublicOnly(o)
-	if err := p(wan); !errors.Is(err, ErrBlockedAddress) {
-		t.Fatalf("WAN IP allowed: %v", err)
+	for _, s := range []string{"198.51.99.20", "::ffff:198.51.99.20", "203.0.200.9", "198.51.98.7"} {
+		if err := p(netip.MustParseAddr(s)); !errors.Is(err, ErrBlockedAddress) {
+			t.Errorf("%s allowed", s)
+		}
 	}
-	if err := p(netip.MustParseAddr("::ffff:198.51.99.20")); !errors.Is(err, ErrBlockedAddress) {
-		t.Fatal("mapped WAN IP allowed")
+	// A CDN address in front of the app is someone else's too: not blocked.
+	if err := p(netip.MustParseAddr("104.21.70.124")); err != nil {
+		t.Errorf("CDN address refused: %v", err)
 	}
 	// The home IP changes: the new one is blocked, the old one released.
 	answer = []netip.Addr{netip.MustParseAddr("198.51.99.21")}
@@ -200,9 +203,36 @@ func TestOwnAddrsIncludesPublicHostname(t *testing.T) {
 		t.Fatal("refresh not applied")
 	}
 	// A failed lookup keeps the last answer.
-	answer, fail = nil, errors.New("dns down")
+	answer, fail = nil, errors.New("offline")
 	o.Refresh(t.Context())
 	if p(netip.MustParseAddr("198.51.99.21")) == nil {
 		t.Fatal("lookup failure forgot the WAN IP")
+	}
+}
+
+func TestEgressIP(t *testing.T) {
+	trace := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("fl=1\nh=1.1.1.1\nip=198.51.99.20\nts=1\n"))
+	}))
+	defer trace.Close()
+	bare := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("2001:db8::7\n"))
+	}))
+	defer bare.Close()
+	got, err := EgressIP(http.DefaultClient, trace.URL, bare.URL, "http://127.0.0.1:1/")(t.Context())
+	if err != nil || len(got) != 2 || got[0] != netip.MustParseAddr("198.51.99.20") || got[1] != netip.MustParseAddr("2001:db8::7") {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if _, err := EgressIP(http.DefaultClient, "http://127.0.0.1:1/")(t.Context()); err == nil {
+		t.Fatal("no error when every lookup fails")
+	}
+}
+
+func TestParseAddrList(t *testing.T) {
+	if ps, err := ParseAddrList(""); err != nil || len(ps) != 0 {
+		t.Fatalf("empty: %v %v", ps, err)
+	}
+	if _, err := ParseAddrList("1.2.3.4, example.com"); err == nil {
+		t.Fatal("hostname accepted")
 	}
 }

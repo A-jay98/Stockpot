@@ -144,6 +144,10 @@ type Request struct {
 	Priority Priority
 	// Provider pins the request to one provider id (admin test prompt).
 	Provider string
+	// Check, when set, vets a schema-valid reply beyond what the schema can
+	// say (e.g. a translation kept every line). A rejected reply counts as
+	// ErrBadOutput: it is not cached and the next provider is tried.
+	Check func(json.RawMessage) error
 }
 
 // NeedsVision reports whether any message carries an image.

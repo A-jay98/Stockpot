@@ -178,6 +178,11 @@ func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
 		if err == nil && schema != nil {
 			resp.JSON, err = schema.validate(resp.Text)
 		}
+		if err == nil && req.Check != nil {
+			if cerr := req.Check(resp.JSON); cerr != nil {
+				err = &ProviderError{Err: ErrBadOutput, Message: cerr.Error()}
+			}
+		}
 		r.record(ctx, req.Feature, pc.ID, p.Model(), resp, err, false)
 		if err == nil {
 			if ckey != nil {
