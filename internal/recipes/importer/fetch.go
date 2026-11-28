@@ -156,9 +156,30 @@ func (o *OwnAddrs) Refresh(ctx context.Context) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.ifaces = ifaces
-	if len(public) > 0 {
-		o.public = public
+	// Per address family: when only the v4 (or v6) lookup failed, keep the
+	// last v4 (or v6) answer rather than dropping it.
+	is4 := func(a netip.Addr) bool { return a.Is4() }
+	is6 := func(a netip.Addr) bool { return !a.Is4() }
+	o.public = append(lastGood(public, o.public, is4), lastGood(public, o.public, is6)...)
+}
+
+// lastGood is fresh's addresses of a family, or old's when fresh has none.
+func lastGood(fresh, old []netip.Addr, family func(netip.Addr) bool) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range fresh {
+		if family(a) {
+			out = append(out, a)
+		}
 	}
+	if len(out) > 0 {
+		return out
+	}
+	for _, a := range old {
+		if family(a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // Run refreshes every interval until ctx ends.

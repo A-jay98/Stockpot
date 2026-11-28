@@ -208,6 +208,18 @@ func TestOwnAddrsEgressAndSetting(t *testing.T) {
 	if p(netip.MustParseAddr("198.51.99.21")) == nil {
 		t.Fatal("lookup failure forgot the WAN IP")
 	}
+	// Dual stack: only the v6 lookup answers this round; the v4 one stays.
+	answer, fail = []netip.Addr{netip.MustParseAddr("2001:db8:1::5")}, nil
+	o.Refresh(t.Context())
+	if p(netip.MustParseAddr("198.51.99.21")) == nil || p(netip.MustParseAddr("2001:db8:1::5")) == nil {
+		t.Fatal("one family's failure dropped the other's answer")
+	}
+	// And a fresh v4 answer replaces the old v4 while keeping the v6.
+	answer = []netip.Addr{netip.MustParseAddr("198.51.99.22")}
+	o.Refresh(t.Context())
+	if p(netip.MustParseAddr("198.51.99.21")) != nil || p(netip.MustParseAddr("198.51.99.22")) == nil || p(netip.MustParseAddr("2001:db8:1::5")) == nil {
+		t.Fatal("per-family update wrong")
+	}
 }
 
 func TestEgressIP(t *testing.T) {
