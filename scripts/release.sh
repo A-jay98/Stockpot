@@ -26,7 +26,8 @@ sha=$(git rev-parse HEAD)
 # Tags are r<number>; take the next one after the highest published.
 latest=$(gh release list -R "$repo" --limit 100 --json tagName \
 	--jq '[.[].tagName | select(test("^r[0-9]+$")) | ltrimstr("r") | tonumber] | max // 0')
-if gh release view "r$latest" -R "$repo" --json body --jq .body 2>/dev/null | grep -qF "$sha"; then
+body=$(gh release view "r$latest" -R "$repo" --json body --jq .body 2>/dev/null || true)
+if [[ $body == *"$sha"* ]]; then
 	echo "r$latest is already built from $sha; nothing to do."
 	exit 0
 fi
@@ -49,9 +50,10 @@ ssh-keygen -Y verify -q -f "$work/allowed_signers" -I stockpot-release -n stockp
 gh release create "$tag" -R "$repo" dist/stockpot.tar.gz dist/stockpot.tar.gz.sig \
 	--target "$sha" --title "$tag" --notes "Built from $sha." --latest
 
-# Keep the newest 10 releases.
+# Keep the newest 10 releases (best effort: the release is already out).
 gh release list -R "$repo" --limit 100 --json tagName,createdAt \
 	--jq 'sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
-	xargs -r -n1 gh release delete -R "$repo" --yes --cleanup-tag
+	xargs -r -n1 gh release delete -R "$repo" --yes --cleanup-tag ||
+	echo "warning: pruning old releases failed" >&2
 
 echo "Published https://github.com/$repo/releases/tag/$tag"
