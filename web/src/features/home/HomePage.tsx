@@ -1,9 +1,9 @@
-import { Bell, UserRound } from 'lucide-react'
+import { UserRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { AccountSheet } from '../../app/AccountSheet'
 import { Page } from '../../app/Page'
 import { ServerStatus } from '../../app/ServerStatus'
-import { Button, cn, List } from '../../ui'
+import { cn, List } from '../../ui'
 import { today as todayOf } from '../inventory/dates'
 import { useStock } from '../inventory/hooks'
 import { StockListItem } from '../inventory/StockListItem'
@@ -36,27 +36,17 @@ export function HomePage() {
     <Page
       title="Use soon"
       actions={
-        <>
-          <Button
-            variant="secondary"
-            size="icon"
-            aria-label="Alerts"
-            className="bg-surface shadow-card"
-          >
-            <Bell aria-hidden />
-          </Button>
-          <AccountSheet
-            trigger={
-              <button
-                type="button"
-                aria-label="Account"
-                className="grid size-9 place-items-center rounded-full border-0 bg-brand-soft text-[13px] font-bold text-brand md:hidden"
-              >
-                <UserRound className="size-5" aria-hidden />
-              </button>
-            }
-          />
-        </>
+        <AccountSheet
+          trigger={
+            <button
+              type="button"
+              aria-label="Account"
+              className="grid size-9 place-items-center rounded-full border-0 bg-brand-soft text-[13px] font-bold text-brand md:hidden"
+            >
+              <UserRound className="size-5" aria-hidden />
+            </button>
+          }
+        />
       }
     >
       <CookTonightCard />
