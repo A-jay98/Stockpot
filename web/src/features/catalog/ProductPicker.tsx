@@ -20,6 +20,8 @@ export type PickedItem = {
   categoryId?: string
   /** The unit was typed ("2 kg cheese"), i.e. chosen by hand rather than prefilled. */
   unitTyped?: boolean
+  /** A store was typed ("milk @costco"): it beats the list's store filter. */
+  storeTyped?: boolean
 }
 
 /**
@@ -73,7 +75,11 @@ export function ProductPicker({ onPick, autoFocus }: Props) {
   }
 
   const pick = (item: PickedItem) => {
-    onPick(parsed.unit ? { ...item, unitTyped: true } : item)
+    onPick({
+      ...item,
+      ...(parsed.unit ? { unitTyped: true } : {}),
+      ...(parsed.storeId ? { storeTyped: true, storeIds: [parsed.storeId] } : {}),
+    })
     setQuery('')
     setActive(0)
   }

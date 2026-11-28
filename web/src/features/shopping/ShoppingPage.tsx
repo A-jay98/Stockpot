@@ -83,7 +83,8 @@ export function ShoppingPage() {
   const add = (picked: PickedItem) => {
     if (!list) return
     const product = knownProduct(picked)
-    let p = picked
+    // Shopping one store: what's added goes to that store, unless one was typed.
+    let p = storeFilter && !picked.storeTyped ? { ...picked, storeIds: [storeFilter] } : picked
     if (product) {
       const usual = usualPick(product, statsByProduct.get(product.id))
       p = {

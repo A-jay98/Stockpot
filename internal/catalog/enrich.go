@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +28,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/reqctx"
 	"github.com/a-jay98/stockpot/internal/settings"
 	"github.com/a-jay98/stockpot/internal/syncdb"
+	"github.com/a-jay98/stockpot/internal/units"
 )
 
 // EnrichActor is the actor recorded in the audit trail for enrichment.
@@ -301,7 +304,7 @@ var enrichSchema = json.RawMessage(`{
  "type":"object","additionalProperties":false,"required":["items"],
  "properties":{"items":{"type":"array","items":{
   "type":"object","additionalProperties":false,
-  "required":["ref","ingredient_slug","new_ingredient","extra_ingredient_slugs","category_slug","icon","brand","shelf_life","confidence"],
+  "required":["ref","ingredient_slug","new_ingredient","extra_ingredient_slugs","category_slug","icon","brand","shelf_life","portion","confidence"],
   "properties":{
    "ref":{"type":"string"},
    "ingredient_slug":{"type":"string"},
@@ -316,6 +319,8 @@ var enrichSchema = json.RawMessage(`{
    "shelf_life":{"type":"object","additionalProperties":false,
      "required":["fridge","freezer","pantry","opened_fridge"],
      "properties":{"fridge":{"type":"integer"},"freezer":{"type":"integer"},"pantry":{"type":"integer"},"opened_fridge":{"type":"integer"}}},
+   "portion":{"type":"object","additionalProperties":false,"required":["qty","unit"],
+     "properties":{"qty":{"type":"number"},"unit":{"type":"string"}}},
    "confidence":{"type":"number"}}}}}}`)
 
 const enrichSystem = `You match grocery product names, as typed by a household in Canada, to canonical ingredients so recipes can find them.
@@ -326,6 +331,7 @@ For each item return exactly one object with the item's "ref".
 - category_slug and icon must come from the given lists; empty when unsure.
 - brand: the brand named in the text, else empty.
 - shelf_life: typical days (fridge, freezer, pantry, opened_fridge), 0 when unknown.
+- portion: how much a household usually buys of it in one shopping trip, as qty and a unit from allowed_units: milk 4 l, eggs 12 ea, salt 1 bag, chicken thighs 1 kg, bananas 6 ea, yogurt 1 tub. A size in the text wins ("2 lb" is 2 lb). qty 0 and unit empty when unsure.
 - confidence: 0 to 1.
 Use only the text of each item. Reply with JSON only.`
 
@@ -339,6 +345,7 @@ type enrichItem struct {
 	Icon                 string      `json:"icon"`
 	Brand                string      `json:"brand"`
 	ShelfLife            shelfAnswer `json:"shelf_life"`
+	Portion              portion     `json:"portion"`
 	Confidence           float64     `json:"confidence"`
 }
 
@@ -355,6 +362,25 @@ type shelfAnswer struct {
 	Freezer      int `json:"freezer"`
 	Pantry       int `json:"pantry"`
 	OpenedFridge int `json:"opened_fridge"`
+}
+
+// portion is the usual amount bought (qty 0 / unit "": unknown).
+type portion struct {
+	Qty  float64 `json:"qty"`
+	Unit string  `json:"unit"`
+}
+
+// value returns the portion as a quantity string and unit, ok=false when it
+// is missing or out of range (it is then ignored, not held against the answer).
+func (p portion) value() (qty, unit string, ok bool) {
+	if !units.Valid(p.Unit) || p.Qty <= 0 || p.Qty > 10000 {
+		return "", "", false
+	}
+	q := strconv.FormatFloat(math.Round(p.Qty*1000)/1000, 'f', -1, 64)
+	if q == "0" {
+		return "", "", false
+	}
+	return q, p.Unit, true
 }
 
 func (s shelfAnswer) json() []byte {
@@ -400,7 +426,8 @@ func (e *Enricher) callAndApply(ctx context.Context, items []pending, st *runSta
 		Items      []promptItem `json:"items"`
 		Categories []string     `json:"allowed_category_slugs"`
 		Icons      []string     `json:"allowed_icons"`
-	}{Categories: cats, Icons: sortedIcons()}
+		Units      []string     `json:"allowed_units"`
+	}{Categories: cats, Icons: sortedIcons(), Units: sortedUnits()}
 	for i, g := range groups {
 		ref := fmt.Sprintf("i%d", i+1)
 		for j := range g {
@@ -506,6 +533,12 @@ func sortedIcons() []string {
 	k := IconKeys()
 	slices.Sort(k)
 	return k
+}
+
+func sortedUnits() []string {
+	u := units.Codes()
+	slices.Sort(u)
+	return u
 }
 
 func (e *Enricher) categorySlugs(ctx context.Context) ([]string, error) {
@@ -618,6 +651,9 @@ func (e *Enricher) applyOne(ctx context.Context, p pending, ans enrichItem) (app
 			WHERE id = $1`, p.id, v.ingredient, v.extra, conf, nilUUID(v.category), nullIfEmpty(ans.Icon), newBrand, v.shelf); err != nil {
 			return err
 		}
+		if err := applyPortion(ctx, tx, p.id, ans.Portion); err != nil {
+			return err
+		}
 		if err := FillBuyUnits(ctx, tx, p.id); err != nil {
 			return err
 		}
@@ -626,7 +662,7 @@ func (e *Enricher) applyOne(ctx context.Context, p pending, ans enrichItem) (app
 			map[string]any{"ingredient_id": oldIngredient},
 			map[string]any{
 				"actor": EnrichActor, "ingredient_id": v.ingredient, "extra_ingredient_ids": v.extra, "confidence": conf,
-				"new_ingredient": ans.NewIngredient.Name, "category": v.categorySlug, "icon": ans.Icon,
+				"new_ingredient": ans.NewIngredient.Name, "category": v.categorySlug, "icon": ans.Icon, "portion": ans.Portion,
 			}); err != nil {
 			return err
 		}
@@ -637,6 +673,27 @@ func (e *Enricher) applyOne(ctx context.Context, p pending, ans enrichItem) (app
 		return false, nil
 	}
 	return applied, err
+}
+
+// applyPortion makes the answer's portion the product's default amount when
+// nobody set one, and gives it to the product's open items that still carry
+// only the automatic amount (no unit, a measure with no quantity, or one of a
+// package), untouched since they were added.
+func applyPortion(ctx context.Context, tx pgx.Tx, product uuid.UUID, p portion) error {
+	qty, unit, ok := p.value()
+	if !ok {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `UPDATE product SET default_qty = $2::numeric, default_unit = $3
+		WHERE id = $1 AND default_unit IS NULL AND default_qty IS NULL`, product, qty, unit)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE shopping_item SET qty = $2::numeric, unit = $3
+		WHERE product_id = $1 AND checked_at IS NULL AND deleted_at IS NULL AND updated_at = created_at
+		  AND (unit IS NULL OR qty IS NULL OR (qty = 1 AND unit = ANY ($4)))`,
+		product, qty, unit, units.OfDimension(units.Count))
+	return err
 }
 
 func nilUUID(id uuid.UUID) *uuid.UUID {

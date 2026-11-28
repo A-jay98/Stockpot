@@ -46,7 +46,8 @@ func newFakeLLM(t *testing.T, answers map[string]map[string]any) *fakeLLM {
 			full := map[string]any{
 				"ref": it.Ref, "ingredient_slug": "", "extra_ingredient_slugs": []string{}, "category_slug": "", "icon": "", "brand": "",
 				"new_ingredient": map[string]any{"name": "", "plural": "", "parent_slug": "", "category_slug": "", "aliases": []string{}},
-				"shelf_life":     map[string]any{"fridge": 0, "freezer": 0, "pantry": 0, "opened_fridge": 0}, "confidence": 0.9,
+				"shelf_life":     map[string]any{"fridge": 0, "freezer": 0, "pantry": 0, "opened_fridge": 0},
+				"portion":        map[string]any{"qty": 0, "unit": ""}, "confidence": 0.9,
 			}
 			for k, v := range a {
 				full[k] = v
@@ -464,5 +465,76 @@ func TestCandidatesAreGlobalOnly(t *testing.T) {
 		if c.Slug == "secret-sauce" {
 			t.Fatal("household ingredient offered to the LLM")
 		}
+	}
+}
+
+func TestEnrichSetsDefaultPortion(t *testing.T) {
+	e := newEnrichEnv(t, map[string]map[string]any{
+		"Zibble drink":  {"ingredient_slug": "milk", "portion": map[string]any{"qty": 2, "unit": "l"}},
+		"Zibble picked": {"ingredient_slug": "milk", "portion": map[string]any{"qty": 2, "unit": "l"}},
+		"Zibble odd":    {"ingredient_slug": "milk", "portion": map[string]any{"qty": 3, "unit": "barrel"}},
+	}, 100)
+	ctx := t.Context()
+	oat := e.product(t, "Zibble drink")
+	picked := e.product(t, "Zibble picked")
+	odd := e.product(t, "Zibble odd")
+	// The person chose an amount for this one: it stays.
+	if _, err := e.pool.Exec(ctx, `UPDATE product SET default_qty = 1, default_unit = 'carton' WHERE id = $1`, picked); err != nil {
+		t.Fatal(err)
+	}
+	var list uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT id FROM shopping_list WHERE household_id = $1 LIMIT 1`, e.hh).Scan(&list); err != nil {
+		t.Fatal(err)
+	}
+	item := func(product uuid.UUID, qty, unit *string) uuid.UUID {
+		id := uuid.New()
+		if _, err := e.pool.Exec(ctx, `INSERT INTO shopping_item (id, household_id, list_id, product_id, qty, unit)
+			VALUES ($1, $2, $3, $4, $5::numeric, $6)`, id, e.hh, list, product, qty, unit); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	str := func(s string) *string { return &s }
+	auto := item(oat, str("1"), str("carton"))  // the automatic "one of them"
+	typed := item(oat, str("3"), str("carton")) // a number the person typed
+	bare := item(oat, nil, nil)
+	keep := item(picked, nil, nil)
+
+	if err := e.en.Run(ctx, catalog.TriggerManual, nil); err != nil {
+		t.Fatal(err)
+	}
+	amount := func(table string, id uuid.UUID) string {
+		var q, u *string
+		if err := e.pool.QueryRow(ctx, `SELECT `+map[string]string{"product": "default_qty::text, default_unit", "shopping_item": "qty::text, unit"}[table]+
+			` FROM `+table+` WHERE id = $1`, id).Scan(&q, &u); err != nil {
+			t.Fatal(err)
+		}
+		if q == nil {
+			q = str("")
+		}
+		if u == nil {
+			u = str("")
+		}
+		return *q + " " + *u
+	}
+	for name, c := range map[string]struct {
+		table string
+		id    uuid.UUID
+		want  string
+	}{
+		"oat default":    {"product", oat, "2 l"},
+		"picked default": {"product", picked, "1 carton"},
+		"odd default":    {"product", odd, " "},
+		"auto item":      {"shopping_item", auto, "2 l"},
+		"typed item":     {"shopping_item", typed, "3 carton"},
+		"bare item":      {"shopping_item", bare, "2 l"},
+		"picked item":    {"shopping_item", keep, "1 carton"},
+	} {
+		if got := amount(c.table, c.id); got != c.want {
+			t.Errorf("%s = %q, want %q", name, got, c.want)
+		}
+	}
+	if r := e.row(t, odd); r.state != "done" {
+		t.Fatalf("an unusable portion failed the answer: %+v", r)
 	}
 }
