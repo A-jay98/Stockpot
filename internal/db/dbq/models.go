@@ -103,6 +103,33 @@ type BackupRun struct {
 	DeleteNote    *string
 }
 
+type BarcodeInfo struct {
+	Code          string
+	Status        string
+	Name          *string
+	Brand         *string
+	QuantityText  *string
+	Qty           pgtype.Numeric
+	Unit          *string
+	Categories    []string
+	ImageUrl      *string
+	ImageRef      *string
+	ImageFailedAt *time.Time
+	OffPayload    []byte
+	Error         *string
+	FetchedAt     time.Time
+}
+
+type BarcodeLookup struct {
+	ID          int64
+	CreatedAt   time.Time
+	HouseholdID *uuid.UUID
+	Code        string
+	Source      string
+	Status      string
+	Ms          int32
+}
+
 type BlobOwner struct {
 	Ref         string
 	HouseholdID uuid.UUID

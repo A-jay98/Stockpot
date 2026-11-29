@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '../../ui'
 import { AuthLayout, FormError } from './AuthLayout'
 import { authErrorMessage } from './errors'
-import { homeFor, meKey, signInWithPasskey, useSetupStatus } from './session'
+import { homeFor, setMe, signInWithPasskey, useSetupStatus } from './session'
 import { passkeysSupported } from './webauthn'
 
 /** Passkey sign-in; also the target of the API client's 401 redirect. */
@@ -22,7 +22,7 @@ export function LoginPage() {
     setError(undefined)
     try {
       const me = await signInWithPasskey()
-      qc.setQueryData(meKey, me)
+      setMe(qc, me)
       await navigate(homeFor(me, params.get('next')), { replace: true })
     } catch (e) {
       setError(authErrorMessage(e))

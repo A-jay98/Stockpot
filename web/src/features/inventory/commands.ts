@@ -3,9 +3,10 @@ import { applyReducer, registerReducer } from '../../offline/reducers'
 import type { LocationKind, StockEvent, StockItem } from '../../offline/replica'
 import '../catalog/commands' // product create runs inside stock add
 import { today } from './dates'
-import { add, isZero, splitEvenly, sub, subClamped } from './decimal'
+import { add, isZero, sub, subClamped } from './decimal'
 import { estimate, type Op } from './estimate'
 import { buildChain } from './foodRules'
+import { planSplit } from './split'
 
 /**
  * Optimistic reducers for the inventory commands. Each mirrors its server handler
@@ -387,13 +388,14 @@ registerReducer(
       expiresOn = product ? estimate(await buildChain(db, product), 'freeze', toKind, on) : null
       expiryKind = expiresOn ? 'estimated' : null
     }
-    let leftQ = it.quantity
-    let leftP = it.portions
-    let sumQ = '0'
-    let sumP = 0
-    // "All": the parts share what the item holds now (after any pull), as the server does.
-    const parts = p.all ? shareAll(it, p.parts) : p.parts
-    if (!parts) return
+    // Mirror the server: "all" shares what the item holds now (after any pull); explicit amounts
+    // that no longer fit are refused there, so they change nothing here either.
+    const want = p.all
+      ? null
+      : p.parts.map((part) => ({ quantity: part.quantity, portions: part.portions }))
+    const plan = planSplit(it, p.parts.length, want)
+    if (!plan.ok) return
+    const parts = p.parts.map((part, i) => ({ ...part, ...plan.parts[i] }))
     for (const part of parts) {
       // A replay must not rewrite a part that a later queued command already changed.
       if (!(await db.stock_item.get(part.id))) {
@@ -426,23 +428,19 @@ registerReducer(
           toLocationId: to,
         })
       }
-      if (part.quantity) {
-        sumQ = add(sumQ, part.quantity)
-        leftQ = subClamped(leftQ ?? '0', part.quantity)
-      }
-      if (part.portions) {
-        sumP += part.portions
-        leftP = Math.max(0, (leftP ?? 0) - part.portions)
-      }
     }
-    const gone = it.amountKind === 'exact' ? isZero(leftQ ?? '0') : (leftP ?? 0) === 0
-    if (gone) await finishItem(db, it.id)
-    else await db.stock_item.put({ ...it, quantity: leftQ, portions: leftP })
+    if (plan.gone) await finishItem(db, it.id)
+    else
+      await db.stock_item.put({
+        ...it,
+        quantity: plan.left.quantity ?? null,
+        portions: plan.left.portions ?? null,
+      })
     await logEvent(db, clientTime, {
       id: p.eventId,
       stockItemId: it.id,
       kind: 'split',
-      delta: negate(it.amountKind === 'exact' ? sumQ : String(sumP)),
+      delta: negate(plan.taken.quantity ?? String(plan.taken.portions)),
       unit: it.unit,
       fromLocationId: it.locationId,
       toLocationId: to,
@@ -451,21 +449,3 @@ registerReducer(
   // Takes amounts off the parent, so it is a delta there; its parts are written by id, so a replay rewrites them.
   byId,
 )
-
-type SplitPart = { id: string; eventId: string; quantity?: string; portions?: number }
-
-/** Mirrors the server's shareAll: null when there is too little to give every part some. */
-function shareAll(it: StockItem, parts: SplitPart[]): SplitPart[] | null {
-  const n = parts.length
-  if (it.amountKind === 'exact') {
-    const shares = splitEvenly(it.quantity ?? '0', n)
-    if (shares.some(isZero)) return null
-    return parts.map((part, i) => ({ ...part, quantity: shares[i] }))
-  }
-  const total = it.portions ?? 0
-  if (total < n) return null
-  return parts.map((part, i) => ({
-    ...part,
-    portions: Math.floor(total / n) + (i < total % n ? 1 : 0),
-  }))
-}

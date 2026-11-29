@@ -5,7 +5,7 @@ import { api, unwrap } from '../../api/client'
 import { Button, Field, Input } from '../../ui'
 import { AuthLayout, FormError } from './AuthLayout'
 import { authErrorMessage } from './errors'
-import { enroll, meKey, useSetupStatus } from './session'
+import { enroll, setMe, useSetupStatus } from './session'
 
 /** First run: claim the admin account with the server's setup token. */
 export function SetupPage() {
@@ -34,7 +34,7 @@ export function SetupPage() {
           ),
         (body) => unwrap(api.POST('/v1/setup/finish', { body })),
       )
-      qc.setQueryData(meKey, me)
+      setMe(qc, me)
       // Leave before the setup status refetches, or this page's own
       // "already set up" redirect would win.
       await navigate('/', { replace: true })

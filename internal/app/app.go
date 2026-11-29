@@ -21,6 +21,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/alerts"
 	"github.com/a-jay98/stockpot/internal/audit"
 	"github.com/a-jay98/stockpot/internal/backup"
+	"github.com/a-jay98/stockpot/internal/barcode"
 	"github.com/a-jay98/stockpot/internal/blob"
 	"github.com/a-jay98/stockpot/internal/buildinfo"
 	"github.com/a-jay98/stockpot/internal/catalog"
@@ -182,6 +183,12 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Writer: recipeCmds.W, TranscriptionAvailable: gateway.TranscriptionAvailable,
 	})
 	imports.Register(cmdRegistry)
+	barcode.Register(cmdRegistry)
+	barcodes := barcode.New(barcode.Deps{
+		Pool: pool, Settings: store, Res: resolve.Resolver{},
+		OFF:    barcode.NewOFF(&http.Client{Transport: llmHTTPClient().Transport}, func() string { return barcode.SettingOFFBaseURL.Get(store) }, offUserAgent(cfg)),
+		Images: barcode.MediaImagesFor(fetcher.Restrict(barcode.OFFImageHost), photos),
+	})
 	syncStore, err := syncdb.New(ctx, pool)
 	if err != nil {
 		return err
@@ -219,6 +226,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	sweepers = append(sweepers, recipes.Sweepers(pool)...)
 	reportSvc := reports.New(reports.Deps{Pool: pool, Settings: store, LLM: gateway})
 	sweepers = append(sweepers, reportSvc.Sweepers()...)
+	sweepers = append(sweepers, barcodes.Sweepers()...)
 	jobClient, err := jobs.New(jobs.Deps{
 		Pool:     pool,
 		Settings: store,
@@ -269,6 +277,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			Chat:      &chat.Service{Pool: pool, LLM: gateway},
 			Blobs:     photos,
 			Imports:   imports,
+			Barcodes:  barcodes,
 		}),
 		httpapi.Options{
 			PublicURL:  cfg.PublicURL,
@@ -372,6 +381,16 @@ func backupsToday(b *backup.Service) func(context.Context) (admin.BackupsToday, 
 		}
 		return admin.BackupsToday{Enabled: h.Enabled, LastOK: h.LastOK, LastStatus: h.LastStatus, LastError: h.LastError, Stale: h.Stale}, nil
 	}
+}
+
+// offUserAgent identifies the app to Open Food Facts (their API terms ask
+// for it): name, version and the public URL, nothing about the user.
+func offUserAgent(cfg config.Config) string {
+	ua := "Stockpot/" + buildinfo.Get().Version
+	if u := publicURL(cfg); u != "" {
+		ua += " (+" + u + ")"
+	}
+	return ua
 }
 
 // publicURL is the app's origin as a string ("" when unset).

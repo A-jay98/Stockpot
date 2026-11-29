@@ -15,6 +15,7 @@ import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { Page } from '../../app/Page'
+import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
 import type { Ingredient, StockEvent } from '../../offline/replica'
 import {
@@ -29,8 +30,10 @@ import {
 } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { useIngredients, useLocations } from '../catalog/hooks'
+import { keyLabel, LinkBarcodeSheet, useProductBarcodes } from '../scan/LinkBarcodeSheet'
 import { today as todayOf } from './dates'
 import { type StockRow, useStockEvents, useStockRow } from './hooks'
+import { leftAfter, type PartAmount, parsePart, planSplit } from './split'
 import { amountLabel, expiryLabel, foodState, kindLabel, levelLabel, unitLabel } from './status'
 
 const levels = ['full', 'most', 'half', 'low', 'almost_out'] as const
@@ -121,9 +124,10 @@ function Detail({ row }: { row: StockRow }) {
   const locations = useLocations()
   const events = useStockEvents(item.id)
   const navigate = useNavigate()
-  const [sheet, setSheet] = useState<'move' | 'split' | 'discard' | 'ingredient' | 'expiry' | null>(
-    null,
-  )
+  const [sheet, setSheet] = useState<
+    'move' | 'split' | 'discard' | 'ingredient' | 'expiry' | 'barcode' | null
+  >(null)
+  const barcodes = useProductBarcodes(product.id)
   const locName = (lid: string | null) => locations.find((l) => l.id === lid)?.name ?? 'a location'
   const state = foodState(item, now)
   const kind = row.location?.kind
@@ -293,6 +297,17 @@ function Detail({ row }: { row: StockRow }) {
             {row.ingredient?.name ?? 'Choose'}
           </button>
         </Row>
+        <Row k="Barcode">
+          <button
+            type="button"
+            className="border-0 bg-transparent p-0 font-semibold text-brand"
+            onClick={() => setSheet('barcode')}
+          >
+            {barcodes[0]
+              ? `${keyLabel(barcodes[0].code)}${barcodes.length > 1 ? ` +${barcodes.length - 1}` : ''}`
+              : 'Link barcode'}
+          </button>
+        </Row>
       </dl>
       {item.expiryKind === 'estimated' && (
         <p className="t-body-sm m-0 text-ink-muted">
@@ -330,6 +345,11 @@ function Detail({ row }: { row: StockRow }) {
       />
       <ExpirySheet open={sheet === 'expiry'} onClose={() => setSheet(null)} row={row} />
       <IngredientSheet open={sheet === 'ingredient'} onClose={() => setSheet(null)} row={row} />
+      <LinkBarcodeSheet
+        open={sheet === 'barcode'}
+        onClose={() => setSheet(null)}
+        product={product}
+      />
     </Page>
   )
 }
@@ -369,36 +389,92 @@ function MoveSheet({ open, onClose, row }: SheetProps) {
   )
 }
 
+type SplitMode = 'equal' | 'amounts'
+
 function SplitSheet({ open, onClose, row }: SheetProps) {
   const locations = useLocations()
   const { item } = row
   const [n, setN] = useState(2)
+  const [mode, setMode] = useState<SplitMode>('equal')
+  const [typed, setTyped] = useState<string[]>([])
+  const [error, setError] = useState<string | null>(null)
   const [loc, setLoc] = useState<string | undefined>(undefined)
-  const max = item.amountKind === 'portions' ? (item.portions ?? 1) : 12
-  const submit = () => {
-    // Amounts are shared out when the split applies, so a consume synced first can't break it.
-    const parts = Array.from({ length: n }, () => ({ id: uuidv7(), eventId: uuidv7() }))
+  const portions = item.amountKind === 'portions'
+  const max = portions ? Math.max(2, item.portions ?? 2) : 12
+  const parsed = Array.from({ length: n }, (_, i) => parsePart(item.amountKind, typed[i] ?? ''))
+  const left = leftAfter(item, parsed)
+  const ready =
+    mode === 'equal'
+      ? planSplit(item, n, null).ok
+      : parsed.every(Boolean) && planSplit(item, n, parsed as PartAmount[]).ok
+  const unit = portions ? 'portions' : unitLabel(item.unit)
+
+  const submit = async () => {
+    // Read the live item: a consume may have landed since the sheet opened.
+    const live = await db.stock_item.get(item.id)
+    if (!live) {
+      setError('This item is gone.')
+      return
+    }
+    const want = mode === 'equal' ? null : (parsed as PartAmount[])
+    const plan = planSplit(live, n, want)
+    if (!plan.ok) {
+      setError(plan.error)
+      return
+    }
+    const parts = Array.from({ length: n }, (_, i) => ({
+      id: uuidv7(),
+      eventId: uuidv7(),
+      // Equal parts carry no amounts: the server shares what the item holds when the split applies.
+      ...(want ? want[i] : {}),
+    }))
     void dispatch('inventory.stock.split', {
       id: item.id,
       eventId: uuidv7(),
-      all: true,
+      all: want === null,
       parts,
       locationId: loc ?? item.locationId ?? undefined,
       on: todayOf(),
     })
+    close()
+  }
+  const changeN = (next: number) => {
+    setN(next)
+    setTyped((t) => t.slice(0, next)) // a dropped part's amount doesn't come back
+    setError(null)
+  }
+  const close = () => {
+    // The next split starts fresh: old amounts were for a bigger item.
+    setN(2)
+    setMode('equal')
+    setTyped([])
+    setError(null)
+    setLoc(undefined)
     onClose()
   }
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open={open} onOpenChange={(o) => !o && close()}>
       <SheetContent
         title="Split into portions"
-        description="Cut it into equal parts, e.g. a pack into freezer portions."
+        description="Cut it into parts, e.g. a pack into freezer portions."
         footer={
-          <Button block onClick={submit}>
+          <Button block disabled={!ready} onClick={() => void submit()}>
             Split
           </Button>
         }
       >
+        <Segmented<SplitMode>
+          aria-label="How to split"
+          value={mode}
+          onValueChange={(m) => {
+            setMode(m)
+            setError(null)
+          }}
+          options={[
+            { value: 'equal', label: 'Equal parts' },
+            { value: 'amounts', label: 'Set amounts' },
+          ]}
+        />
         <div className="flex items-center justify-between">
           <span className="font-semibold">Parts</span>
           <div className="flex items-center gap-2">
@@ -406,7 +482,7 @@ function SplitSheet({ open, onClose, row }: SheetProps) {
               variant="secondary"
               size="icon"
               aria-label="Fewer parts"
-              onClick={() => setN(Math.max(2, n - 1))}
+              onClick={() => changeN(Math.max(2, n - 1))}
             >
               <Minus aria-hidden />
             </Button>
@@ -417,20 +493,71 @@ function SplitSheet({ open, onClose, row }: SheetProps) {
               variant="secondary"
               size="icon"
               aria-label="More parts"
-              onClick={() => setN(Math.min(max, n + 1))}
+              onClick={() => changeN(Math.min(max, n + 1))}
             >
               <Plus aria-hidden />
             </Button>
           </div>
         </div>
+        {mode === 'equal' ? (
+          <EqualShare row={row} n={n} />
+        ) : (
+          <div className="flex flex-col gap-2">
+            {parsed.map((_, i) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: parts are positional
+                key={i}
+                className="flex items-center gap-3"
+              >
+                <span className="t-body-sm w-14 text-ink-muted">Part {i + 1}</span>
+                <Input
+                  aria-label={`Part ${i + 1} amount`}
+                  inputMode={portions ? 'numeric' : 'decimal'}
+                  className="tabular flex-1"
+                  value={typed[i] ?? ''}
+                  onChange={(e) => {
+                    const next = [...typed]
+                    next[i] = e.target.value
+                    setTyped(next)
+                    setError(null)
+                  }}
+                />
+                {unit && <span className="t-body-sm w-16 text-ink-muted">{unit}</span>}
+              </div>
+            ))}
+            <p
+              aria-live="polite"
+              className={`t-body-sm m-0 tabular ${left.over ? 'font-semibold text-expired' : 'text-ink-muted'}`}
+            >
+              {left.over ? `${left.text} more than the pack has` : `Left in the pack: ${left.text}`}
+            </p>
+          </div>
+        )}
         <Segmented
           aria-label="Put the parts in"
           value={loc ?? item.locationId ?? ''}
           onValueChange={setLoc}
           options={locations.map((l) => ({ value: l.id, label: l.name }))}
         />
+        {error && (
+          <p role="alert" className="t-body-sm m-0 font-semibold text-expired">
+            {error}
+          </p>
+        )}
       </SheetContent>
     </Sheet>
+  )
+}
+
+function EqualShare({ row, n }: { row: StockRow; n: number }) {
+  const plan = planSplit(row.item, n, null)
+  const first = plan.ok ? plan.parts[0] : undefined
+  return (
+    <p className="t-body-sm m-0 tabular text-ink-muted">
+      {first
+        ? `About ${amountLabel({ ...row.item, quantity: first.quantity ?? null, portions: first.portions ?? null })} each`
+        : `Too little left to split into ${n} parts.`}
+    </p>
   )
 }
 

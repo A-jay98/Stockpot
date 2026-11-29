@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { adminMe, jsonResponse, renderApp } from '../../test-utils'
-import { isSafeNext } from './session'
+import { fetchMe, isSafeNext, lastMe } from './session'
 import { base64urlToBuffer, bufferToBase64url, creationOptions } from './webauthn'
 
 type Route = (url: URL, init: Request) => Response | Promise<Response>
@@ -26,6 +26,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  lastMe.set(null)
 })
 
 test('signed out: app screens send you to sign-in and remember where you were', async () => {
@@ -137,4 +138,49 @@ test('sign-in only returns to same-origin paths', () => {
   for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com', 'evil', '', null]) {
     expect(isSafeNext(bad)).toBe(false)
   }
+})
+
+test('the last known account opens the app when the server is out of reach', async () => {
+  routes['GET /api/v1/me'] = () => jsonResponse(adminMe)
+  await expect(fetchMe()).resolves.toEqual(adminMe)
+  expect(lastMe.get()).toEqual(adminMe)
+
+  // Offline (fetch rejects) and server errors answer with it.
+  routes['GET /api/v1/me'] = () => {
+    throw new TypeError('Failed to fetch')
+  }
+  await expect(fetchMe()).resolves.toEqual(adminMe)
+  routes['GET /api/v1/me'] = () => jsonResponse({ title: 'Bad Gateway', status: 502 }, 502)
+  await expect(fetchMe()).resolves.toEqual(adminMe)
+
+  // Other client errors still surface.
+  routes['GET /api/v1/me'] = () => jsonResponse({ title: 'Forbidden', status: 403 }, 403)
+  await expect(fetchMe()).rejects.toThrow()
+
+  // A 401 means signed out: the account is forgotten.
+  routes['GET /api/v1/me'] = () =>
+    jsonResponse({ title: 'Unauthorized', status: 401, code: 'unauthenticated' }, 401)
+  await expect(fetchMe()).resolves.toBeNull()
+  expect(lastMe.get()).toBeNull()
+})
+
+test('offline with no account seen yet, the session check fails as before', async () => {
+  routes['GET /api/v1/me'] = () => {
+    throw new TypeError('Failed to fetch')
+  }
+  await expect(fetchMe()).rejects.toThrow('Failed to fetch')
+})
+
+test('signing out wins over a /v1/me answer already in flight', async () => {
+  let answer: ((r: Response) => void) | undefined
+  routes['GET /api/v1/me'] = () =>
+    new Promise<Response>((r) => {
+      answer = r
+    })
+  const pending = fetchMe()
+  await waitFor(() => expect(answer).toBeDefined())
+  lastMe.set(null) // sign-out
+  answer?.(jsonResponse(adminMe))
+  await expect(pending).resolves.toEqual(adminMe)
+  expect(lastMe.get()).toBeNull()
 })
