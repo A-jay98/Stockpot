@@ -13,6 +13,7 @@ import { type Scan, useBarcode } from './useBarcode'
 /** Printed form of a stored key. */
 export function keyLabel(key: string): string {
   if (key.startsWith('store-local:')) return `In-store label ${key.slice('store-local:'.length)}…`
+  if (!/^[0-9]{14}$/.test(key)) return key
   try {
     return parseCode(key).display
   } catch {

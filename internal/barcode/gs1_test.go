@@ -58,8 +58,10 @@ func errCode(err error) string {
 		return "too_long"
 	case errors.Is(err, ErrCheckDigit):
 		return "check_digit"
+	case errors.Is(err, ErrInvalid):
+		return "invalid"
 	}
-	return "invalid"
+	return "unwrapped: " + err.Error()
 }
 
 func TestParseTooLong(t *testing.T) {

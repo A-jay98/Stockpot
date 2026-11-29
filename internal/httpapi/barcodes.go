@@ -35,7 +35,8 @@ func (s *Server) LookupBarcode(ctx context.Context, req LookupBarcodeRequestObje
 		format = *req.Params.Format
 	}
 	r, err := s.barcodes.Lookup(ctx, hh, req.Code, format)
-	if errors.Is(err, barcode.ErrEmpty) || errors.Is(err, barcode.ErrTooLong) || errors.Is(err, barcode.ErrCheckDigit) {
+	if errors.Is(err, barcode.ErrEmpty) || errors.Is(err, barcode.ErrTooLong) || errors.Is(err, barcode.ErrCheckDigit) ||
+		errors.Is(err, barcode.ErrInvalid) {
 		p := problemCtx(ctx, http.StatusUnprocessableEntity, CodeInvalidValue, "Not a valid barcode: "+err.Error()+".")
 		return LookupBarcodedefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
 	}

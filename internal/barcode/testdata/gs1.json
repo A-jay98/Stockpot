@@ -45,6 +45,13 @@
       "want": { "kind": "other", "key": "https://stockpot.example/hello", "display": "https://stockpot.example/hello" } },
     { "name": "other text is trimmed", "input": "  shelf tag 42 ", "format": "code_128",
       "want": { "kind": "other", "key": "shelf tag 42", "display": "shelf tag 42" } },
+    { "name": "UPC-E reported already expanded", "input": "042100005264", "format": "upc_e",
+      "want": { "kind": "gtin", "key": "00042100005264", "gtin": "00042100005264", "display": "0 42100 00526 4" } },
+    { "name": "7 digits that are not UPC-E", "input": "5012345", "format": "",
+      "want": { "kind": "other", "key": "5012345", "display": "5012345" } },
+    { "name": "short number on a Code 128 tag", "input": "123456", "format": "code_128",
+      "want": { "kind": "other", "key": "123456", "display": "123456" } },
+    { "name": "element string without a GTIN (SSCC)", "input": "(00)106141411234567897", "format": "", "error": "invalid" },
     { "name": "empty", "input": "   ", "format": "", "error": "empty" }
   ]
 }

@@ -84,6 +84,7 @@ func (o *offServer) n() int {
 type fakeImages struct {
 	mu     sync.Mutex
 	saves  int
+	fail   bool
 	grants map[string]bool
 }
 
@@ -91,6 +92,9 @@ func (f *fakeImages) Save(_ context.Context, hh uuid.UUID, url string) (string, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saves++
+	if f.fail {
+		return "", errors.New("image too large")
+	}
 	if !strings.HasPrefix(url, "https://images.openfoodfacts.org/") {
 		return "", errors.New("bad url")
 	}
@@ -221,6 +225,22 @@ func TestLookupFoundThenCached(t *testing.T) {
 	e.now = e.now.Add(181 * 24 * time.Hour)
 	if r := e.lookup(t, "068700115202"); r.Source != barcode.SourceOFF || e.off.n() != 2 {
 		t.Fatalf("stale lookup: %+v", r)
+	}
+}
+
+func TestLookupImageFailureBacksOff(t *testing.T) {
+	e := newEnv(t)
+	e.images.fail = true
+	if r := e.lookup(t, "068700115202"); r.Status != barcode.StatusFound || r.Info.ImageRef != nil || e.images.saves != 1 {
+		t.Fatalf("first lookup: %+v saves %d", r, e.images.saves)
+	}
+	if r := e.lookup(t, "068700115202"); r.Info.ImageRef != nil || e.images.saves != 1 {
+		t.Fatalf("retried the image at once: saves %d", e.images.saves)
+	}
+	e.images.fail = false
+	e.now = e.now.Add(25 * time.Hour)
+	if r := e.lookup(t, "068700115202"); r.Info.ImageRef == nil || e.images.saves != 2 {
+		t.Fatalf("no retry after a day: %+v saves %d", r.Info, e.images.saves)
 	}
 }
 

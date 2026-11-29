@@ -36,6 +36,7 @@ const (
 	errorTTL    = time.Hour
 	// imageTimeout bounds the front image download inside a lookup.
 	imageTimeout = 4 * time.Second
+	imageRetry   = 24 * time.Hour // after a failed image download
 )
 
 // Sources and statuses of a lookup (barcode_lookup and the API).
@@ -196,14 +197,15 @@ type infoRow struct {
 	name, brand, quantityText, qty, unit *string
 	categories                           []string
 	imageURL, imageRef                   *string
+	imageFailedAt                        *time.Time
 	fetchedAt                            time.Time
 }
 
 func (s *Service) cached(ctx context.Context, gtin string) (infoRow, bool, error) {
 	r := infoRow{code: gtin}
-	err := s.d.Pool.QueryRow(ctx, `SELECT status, name, brand, quantity_text, qty::text, unit, categories, image_url, image_ref, fetched_at
+	err := s.d.Pool.QueryRow(ctx, `SELECT status, name, brand, quantity_text, qty::text, unit, categories, image_url, image_ref, image_failed_at, fetched_at
 		FROM barcode_info WHERE code = $1`, gtin).Scan(&r.status, &r.name, &r.brand, &r.quantityText, &r.qty, &r.unit,
-		&r.categories, &r.imageURL, &r.imageRef, &r.fetchedAt)
+		&r.categories, &r.imageURL, &r.imageRef, &r.imageFailedAt, &r.fetchedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false, nil
 	}
@@ -219,7 +221,7 @@ func (s *Service) cached(ctx context.Context, gtin string) (infoRow, bool, error
 func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRow, error) {
 	p, found, err := s.d.OFF.Get(ctx, gtin)
 	if errors.Is(err, ErrRateLimited) {
-		if stale.status == StatusFound {
+		if stale.status == StatusFound || stale.status == StatusNotFound {
 			return stale, nil
 		}
 		return infoRow{code: gtin, status: StatusError}, nil
@@ -251,7 +253,7 @@ func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRo
 		r.categories = p.Categories
 		r.imageURL = nonEmpty(p.ImageURL)
 		if stale.imageURL != nil && r.imageURL != nil && *stale.imageURL == *r.imageURL {
-			r.imageRef = stale.imageRef
+			r.imageRef, r.imageFailedAt = stale.imageRef, stale.imageFailedAt
 		}
 		payload = p.Payload
 	}
@@ -262,7 +264,9 @@ func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRo
 		VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (code) DO UPDATE SET status = excluded.status, name = excluded.name, brand = excluded.brand,
 			quantity_text = excluded.quantity_text, qty = excluded.qty, unit = excluded.unit, categories = excluded.categories,
-			image_url = excluded.image_url, image_ref = excluded.image_ref, off_payload = excluded.off_payload,
+			image_url = excluded.image_url, image_ref = excluded.image_ref,
+			image_failed_at = CASE WHEN barcode_info.image_url IS NOT DISTINCT FROM excluded.image_url THEN barcode_info.image_failed_at END,
+			off_payload = excluded.off_payload,
 			error = excluded.error, fetched_at = excluded.fetched_at`,
 		gtin, r.status, r.name, r.brand, r.quantityText, r.qty, r.unit, r.categories, r.imageURL, r.imageRef, payload, errText, r.fetchedAt)
 	return r, err
@@ -295,12 +299,18 @@ func (s *Service) info(ctx context.Context, hh uuid.UUID, r infoRow) *Info {
 			return in
 		}
 	}
+	if r.imageFailedAt != nil && s.d.Now().Sub(*r.imageFailedAt) < imageRetry {
+		return in
+	}
 	ref, err := s.d.Images.Save(ictx, hh, *r.imageURL)
 	if err != nil {
 		slog.WarnContext(ctx, "save barcode image", "code", r.code, "url", *r.imageURL, "err", err)
+		if _, err := s.d.Pool.Exec(ctx, `UPDATE barcode_info SET image_failed_at = $2 WHERE code = $1`, r.code, s.d.Now()); err != nil {
+			slog.WarnContext(ctx, "record barcode image failure", "code", r.code, "err", err)
+		}
 		return in
 	}
-	if _, err := s.d.Pool.Exec(ctx, `UPDATE barcode_info SET image_ref = $2 WHERE code = $1`, r.code, ref); err != nil {
+	if _, err := s.d.Pool.Exec(ctx, `UPDATE barcode_info SET image_ref = $2, image_failed_at = NULL WHERE code = $1`, r.code, ref); err != nil {
 		slog.WarnContext(ctx, "record barcode image", "code", r.code, "err", err)
 	}
 	in.ImageRef = &ref

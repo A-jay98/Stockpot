@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,8 +14,7 @@ import (
 )
 
 // Link is catalog.barcode.link: the household's code now means productId.
-// code is the key the client computed (gs1.ts), or a raw scan; the server
-// normalizes it the same way.
+// code is the key the client computed (gs1.ts parseCode(raw, format).key).
 type Link struct {
 	ID        uuid.UUID `json:"id"`
 	ProductID uuid.UUID `json:"productId"`
@@ -32,7 +32,10 @@ func Register(r *commands.Registry) {
 	commands.Register(r, "catalog.barcode.unlink", unlink)
 }
 
-// NormalizeKey turns a scan or a key into the stored key.
+// NormalizeKey checks a memory key: what Parse put in Code.Key (the
+// client's gs1.ts computes the same). Keys are never re-parsed, because the
+// scanner format that shaped them is gone: a GTIN (8 to 14 digits, padded
+// to 14), a store-local key, or any other text up to 200 characters.
 func NormalizeKey(code string) (string, error) {
 	code = strings.TrimSpace(code)
 	if rest, ok := strings.CutPrefix(code, StoreLocalPrefix); ok {
@@ -41,11 +44,17 @@ func NormalizeKey(code string) (string, error) {
 		}
 		return code, nil
 	}
-	c, err := Parse(code, "")
-	if err != nil {
-		return "", commands.Invalid("barcode: %v", err)
+	switch n := len(code); {
+	case digits(code) && (n == 8 || n == 12 || n == 13 || n == 14):
+		g, err := gtin14(code)
+		if err != nil {
+			return "", commands.Invalid("barcode: %v", err)
+		}
+		return g, nil
+	case code == "" || utf8.RuneCountInString(code) > maxOtherKey:
+		return "", commands.Invalid("barcode key must be 1 to %d characters", maxOtherKey)
 	}
-	return c.Key, nil
+	return code, nil
 }
 
 func link(ctx context.Context, tx pgx.Tx, p Link) error {
@@ -108,11 +117,11 @@ func unlink(ctx context.Context, tx pgx.Tx, p Unlink) error {
 	return err
 }
 
-// Learn records that a scanned code is product, for commands that link as
+// Learn records that key (Parse(raw, format).Key) is product, for commands that link as
 // part of their own work (capture commit). It is a no-op when the code
 // already means that product. The caller holds the household lock.
-func Learn(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, code string) error {
-	key, err := NormalizeKey(code)
+func Learn(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, key string) error {
+	key, err := NormalizeKey(key)
 	if err != nil {
 		return err
 	}

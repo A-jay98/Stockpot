@@ -17,6 +17,8 @@ CREATE TABLE barcode_info (
     categories    text[]      NOT NULL DEFAULT '{}',
     image_url     text,
     image_ref     text,
+    -- the image could not be stored; retried a day later, not on every scan
+    image_failed_at timestamptz,
     off_payload   jsonb,
     error         text,
     fetched_at    timestamptz NOT NULL DEFAULT now()

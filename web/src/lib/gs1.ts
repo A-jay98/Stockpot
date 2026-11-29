@@ -32,7 +32,7 @@ export class BarcodeError extends Error {
 
 export const STORE_LOCAL_PREFIX = 'store-local:'
 export const MAX_RAW_LEN = 512
-const MAX_OTHER_KEY = 200
+export const MAX_OTHER_KEY = 200
 const GS = '\x1d'
 
 /** Drops leading FNC1 separators. */
@@ -61,7 +61,8 @@ export function checkDigit(body: string): string {
 const checkOK = (s: string) =>
   s.length >= 2 && isDigits(s) && checkDigit(s.slice(0, -1)) === s.slice(-1)
 
-function gtin14(s: string): string {
+/** Pads a checked 8/12/13/14-digit GTIN to 14 digits. */
+export function gtin14(s: string): string {
   if (!isDigits(s) || ![8, 12, 13, 14].includes(s.length)) throw new BarcodeError('invalid')
   if (!checkOK(s)) throw new BarcodeError('check_digit')
   return s.padStart(14, '0')
@@ -264,7 +265,7 @@ function parseDigitalLink(raw: string, u: URL): Code | undefined {
 
 /** Parses a scan. format is the scanner's symbology (BarcodeDetector names), or ''. */
 export function parseCode(raw: string, format = ''): Code {
-  if (raw.length > MAX_RAW_LEN) throw new BarcodeError('too_long')
+  if ([...raw].length > MAX_RAW_LEN) throw new BarcodeError('too_long')
   let s = raw.trim()
   if (!s) throw new BarcodeError('empty')
   for (const p of [']C1', ']d2', ']Q3', ']e0', ']J1']) {
@@ -273,8 +274,14 @@ export function parseCode(raw: string, format = ''): Code {
   if (s.startsWith(']') && s.length > 3) s = s.slice(3)
   if (s.startsWith('(')) return parseElements(raw, s)
   if (isDigits(s)) {
-    if (format === 'upc_e' || (format === '' && (s.length === 6 || s.length === 7)))
-      return parseUPCE(raw, s)
+    if (format === 'upc_e' && s.length >= 6 && s.length <= 8) return parseUPCE(raw, s)
+    if (format === '' && (s.length === 6 || s.length === 7)) {
+      try {
+        return parseUPCE(raw, s)
+      } catch {
+        // a short number of some other kind
+      }
+    }
     if ([8, 12, 13, 14].includes(s.length)) return parseGTIN(raw, s)
     if (s.length > 16 && s.startsWith('01') && checkOK(s.slice(2, 16))) return parseElements(raw, s)
   }

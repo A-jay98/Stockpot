@@ -55,6 +55,9 @@ func TestBarcodeLookup(t *testing.T) {
 	if rec := do(h, llmRequest(t, http.MethodGet, "/api/v1/barcodes/068700115205", "")); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad check digit: %d", rec.Code)
 	}
+	if rec := do(h, llmRequest(t, http.MethodGet, "/api/v1/barcodes/%2800%29106141411234567897", "")); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("element string without a GTIN: %d", rec.Code)
+	}
 	rec = do(h, llmRequest(t, http.MethodGet, "/api/v1/admin/barcodes", ""))
 	var st AdminBarcodes
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil || st.Lookups != 10 || st.Off != 3 {

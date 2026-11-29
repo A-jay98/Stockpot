@@ -81,7 +81,10 @@ describe('barcode link reducers', () => {
 
   test('keys match the server normalization', () => {
     expect(barcodeKey('store-local:212345')).toBe('store-local:212345')
-    expect(barcodeKey('212345012994')).toBe('store-local:212345')
+    expect(barcodeKey('212345012994')).toBe('00212345012994') // keys are not re-parsed
+    expect(barcodeKey('123456')).toBe('123456') // a Code 128 tag stays text
+    expect(() => barcodeKey('4006381333932')).toThrow()
+    expect(() => barcodeKey('store-local:12345')).toThrow()
     expect(barcodeKey('4006381333931')).toBe('04006381333931')
   })
 })

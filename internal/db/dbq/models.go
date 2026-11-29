@@ -104,19 +104,20 @@ type BackupRun struct {
 }
 
 type BarcodeInfo struct {
-	Code         string
-	Status       string
-	Name         *string
-	Brand        *string
-	QuantityText *string
-	Qty          pgtype.Numeric
-	Unit         *string
-	Categories   []string
-	ImageUrl     *string
-	ImageRef     *string
-	OffPayload   []byte
-	Error        *string
-	FetchedAt    time.Time
+	Code          string
+	Status        string
+	Name          *string
+	Brand         *string
+	QuantityText  *string
+	Qty           pgtype.Numeric
+	Unit          *string
+	Categories    []string
+	ImageUrl      *string
+	ImageRef      *string
+	ImageFailedAt *time.Time
+	OffPayload    []byte
+	Error         *string
+	FetchedAt     time.Time
 }
 
 type BarcodeLookup struct {

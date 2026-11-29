@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Kinds of code.
@@ -44,6 +45,8 @@ var (
 	ErrEmpty      = errors.New("empty code")
 	ErrTooLong    = errors.New("code too long")
 	ErrCheckDigit = errors.New("check digit does not match")
+	// ErrInvalid wraps every other reason a code cannot be read.
+	ErrInvalid = errors.New("invalid code")
 )
 
 // Code is a parsed scan.
@@ -80,7 +83,7 @@ const (
 // Parse reads a scanned value. format is the scanner's symbology name
 // (FormatUPCE matters: 8 digits are otherwise EAN-8), or "".
 func Parse(raw, format string) (Code, error) {
-	if len(raw) > MaxRawLen {
+	if utf8.RuneCountInString(raw) > MaxRawLen {
 		return Code{}, ErrTooLong
 	}
 	s := strings.TrimSpace(raw)
@@ -101,8 +104,14 @@ func Parse(raw, format string) (Code, error) {
 		return parseElements(c, s)
 	}
 	if digits(s) {
-		if format == FormatUPCE || (format == "" && (len(s) == 6 || len(s) == 7)) {
+		upce := len(s) >= 6 && len(s) <= 8
+		if format == FormatUPCE && upce {
 			return parseUPCE(c, s)
+		}
+		if format == "" && (len(s) == 6 || len(s) == 7) {
+			if code, err := parseUPCE(c, s); err == nil {
+				return code, nil
+			} // else a short number of some other kind
 		}
 		switch len(s) {
 		case 8, 12, 13, 14:
@@ -171,7 +180,7 @@ func checkOK(s string) bool {
 // gtin14 pads an 8/12/13/14-digit GTIN to 14 digits after checking it.
 func gtin14(s string) (string, error) {
 	if !digits(s) || (len(s) != 8 && len(s) != 12 && len(s) != 13 && len(s) != 14) {
-		return "", fmt.Errorf("not a GTIN: %q", s)
+		return "", fmt.Errorf("%w: not a GTIN: %q", ErrInvalid, s)
 	}
 	if !checkOK(s) {
 		return "", ErrCheckDigit
@@ -242,10 +251,10 @@ func parseUPCE(c Code, s string) (Code, error) {
 	case 8:
 		ns, check, s = s[0], s[7], s[1:7]
 	default:
-		return Code{}, fmt.Errorf("not a UPC-E: %q", s)
+		return Code{}, fmt.Errorf("%w: not a UPC-E: %q", ErrInvalid, s)
 	}
 	if ns != '0' && ns != '1' {
-		return Code{}, fmt.Errorf("UPC-E number system %c", ns)
+		return Code{}, fmt.Errorf("%w: UPC-E number system %c", ErrInvalid, ns)
 	}
 	var body string
 	switch d := s[5]; {
@@ -386,7 +395,7 @@ func fromFields(c Code, fields map[string]string) (Code, error) {
 		g, ok = fields["02"] // contained trade item
 	}
 	if !ok {
-		return Code{}, fmt.Errorf("no GTIN in element string")
+		return Code{}, fmt.Errorf("%w: no GTIN in element string", ErrInvalid)
 	}
 	gt, err := gtin14(g)
 	if err != nil {

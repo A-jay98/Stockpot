@@ -21,18 +21,31 @@ const FRAME_MS = 1000 / 15
 type CameraState = 'starting' | 'on' | 'denied' | 'unavailable'
 
 /** Short beep and buzz on a hit. */
+// One AudioContext, created or resumed on a user tap: iOS keeps contexts
+// made outside a gesture silent.
+let audio: AudioContext | null = null
+function unlockAudio() {
+  try {
+    const Ctx =
+      window.AudioContext ??
+      (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctx) return
+    audio ??= new Ctx()
+    if (audio.state === 'suspended') void audio.resume()
+  } catch {
+    // audio not available
+  }
+}
+
 function feedback() {
   try {
     navigator.vibrate?.(40)
   } catch {
     // not supported
   }
+  const ac = audio
+  if (!ac || ac.state !== 'running') return // the buzz and the card are enough
   try {
-    const Ctx =
-      window.AudioContext ??
-      (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctx) return
-    const ac = new Ctx()
     const osc = ac.createOscillator()
     const gain = ac.createGain()
     osc.frequency.value = 1760
@@ -40,9 +53,8 @@ function feedback() {
     osc.connect(gain).connect(ac.destination)
     osc.start()
     osc.stop(ac.currentTime + 0.08)
-    osc.onended = () => void ac.close()
   } catch {
-    // audio blocked: the buzz and the card are enough
+    // audio blocked
   }
 }
 
@@ -81,6 +93,8 @@ export function Scanner({
       setCamera('unavailable')
       return
     }
+    unlockAudio() // works when the tap that opened the scanner still counts
+    window.addEventListener('pointerdown', unlockAudio)
     const run = async () => {
       try {
         stream = await md.getUserMedia({
@@ -117,7 +131,13 @@ export function Scanner({
         // formats compared by value: a new array literal each render must not restart the camera.
         detector = await createDetector(formatsKey.split(',') as Format[])
       } catch {
-        if (!stopped) setCamera('unavailable')
+        // No decoder (e.g. the wasm could not load offline): release the camera too.
+        for (const tr of stream.getTracks()) tr.stop()
+        track.current = null
+        if (!stopped) {
+          setTorch(null)
+          setCamera('unavailable')
+        }
         return
       }
       const tick = async () => {
@@ -143,9 +163,11 @@ export function Scanner({
     void run()
     return () => {
       stopped = true
+      window.removeEventListener('pointerdown', unlockAudio)
       window.clearTimeout(timer)
       for (const t of stream?.getTracks() ?? []) t.stop()
       track.current = null
+      setTorch(null)
     }
   }, [formatsKey])
 

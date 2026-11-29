@@ -1,13 +1,22 @@
-import { parseCode, STORE_LOCAL_PREFIX } from '../../lib/gs1'
+import { BarcodeError, gtin14, MAX_OTHER_KEY, STORE_LOCAL_PREFIX } from '../../lib/gs1'
 import type { StockpotDB } from '../../offline/db'
 import { registerReducer } from '../../offline/reducers'
 import type { ProductBarcode } from '../../offline/replica'
 
-/** The memory key the server stores for a code (internal/barcode NormalizeKey). */
+/**
+ * Checks a memory key as the server does (internal/barcode NormalizeKey):
+ * keys come from parseCode(raw, format).key and are never re-parsed.
+ */
 export function barcodeKey(code: string): string {
   const c = code.trim()
-  if (c.startsWith(STORE_LOCAL_PREFIX)) return c
-  return parseCode(c).key
+  if (c.startsWith(STORE_LOCAL_PREFIX)) {
+    if (!/^2[0-9]{5,6}$/.test(c.slice(STORE_LOCAL_PREFIX.length))) throw new BarcodeError('invalid')
+    return c
+  }
+  if (/^([0-9]{8}|[0-9]{12,14})$/.test(c)) return gtin14(c)
+  const n = [...c].length
+  if (n === 0 || n > MAX_OTHER_KEY) throw new BarcodeError('invalid')
+  return c
 }
 
 async function household(db: StockpotDB) {
