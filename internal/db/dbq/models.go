@@ -122,6 +122,60 @@ type BlobVariant struct {
 	CreatedAt  time.Time
 }
 
+type Capture struct {
+	ID          uuid.UUID
+	HouseholdID uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Rev         int64
+	DeletedAt   *time.Time
+	Kind        string
+	Status      string
+	BlobRefs    []string
+	InputText   *string
+	StoreID     *uuid.UUID
+	StoreText   *string
+	PurchasedAt *time.Time
+	Summary     []byte
+	Error       []byte
+	Attempts    int32
+	CreatedBy   *uuid.UUID
+	CommittedAt *time.Time
+	CommittedBy *uuid.UUID
+	UndoneAt    *time.Time
+}
+
+type CaptureLine struct {
+	ID              uuid.UUID
+	HouseholdID     uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Rev             int64
+	DeletedAt       *time.Time
+	CaptureID       uuid.UUID
+	N               int32
+	Raw             string
+	Name            *string
+	Qty             pgtype.Numeric
+	Unit            *string
+	Count           int32
+	PriceCents      *int32
+	Kind            string
+	ProductID       *uuid.UUID
+	IngredientID    *uuid.UUID
+	MatchSource     string
+	MatchConfidence *float32
+	LocationID      *uuid.UUID
+	ExpiresOn       pgtype.Date
+	ExpiryKind      *string
+	AmountKind      string
+	Split           []byte
+	State           string
+	StockItemIds    []uuid.UUID
+	ShoppingItemID  *uuid.UUID
+	Barcode         *string
+}
+
 type Category struct {
 	ID          uuid.UUID
 	HouseholdID *uuid.UUID
@@ -380,6 +434,7 @@ type Product struct {
 	Note                *string
 	Conversions         []byte
 	RecipeID            *uuid.UUID
+	ImageBlob           *string
 }
 
 type ProductBarcode struct {
@@ -419,6 +474,7 @@ type Purchase struct {
 	Qty            pgtype.Numeric
 	Unit           *string
 	BoughtAt       time.Time
+	CaptureLineID  *uuid.UUID
 }
 
 type Recipe struct {
@@ -602,6 +658,8 @@ type ShoppingItem struct {
 	CheckedBy   *uuid.UUID
 	StockItemID *uuid.UUID
 	RecipeID    *uuid.UUID
+	TripID      *uuid.UUID
+	ExpiresOn   pgtype.Date
 }
 
 type ShoppingList struct {
@@ -613,6 +671,20 @@ type ShoppingList struct {
 	DeletedAt   *time.Time
 	Name        string
 	Sort        int32
+}
+
+type ShoppingTrip struct {
+	ID          uuid.UUID
+	HouseholdID uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Rev         int64
+	DeletedAt   *time.Time
+	StoreID     *uuid.UUID
+	ListID      *uuid.UUID
+	UserID      uuid.UUID
+	StartedAt   time.Time
+	FinishedAt  *time.Time
 }
 
 type StockEvent struct {
@@ -632,6 +704,7 @@ type StockEvent struct {
 	ActorID        *uuid.UUID
 	CommandID      *uuid.UUID
 	CookSessionID  *uuid.UUID
+	CaptureID      *uuid.UUID
 }
 
 type StockItem struct {
@@ -658,6 +731,7 @@ type StockItem struct {
 	ParentItemID  *uuid.UUID
 	Note          *string
 	CookSessionID *uuid.UUID
+	CaptureLineID *uuid.UUID
 }
 
 type Store struct {
@@ -670,6 +744,18 @@ type Store struct {
 	Name        string
 	Sort        int32
 	Color       *string
+}
+
+type StoreCategoryOrder struct {
+	ID          uuid.UUID
+	HouseholdID uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Rev         int64
+	DeletedAt   *time.Time
+	StoreID     uuid.UUID
+	CategoryID  uuid.UUID
+	Position    float32
 }
 
 type Substitution struct {

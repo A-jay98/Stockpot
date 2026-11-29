@@ -161,7 +161,7 @@ test('a rough-level item shows level choices instead of a stepper', async () => 
 
 test('manual add: pick a product, choose where and how much, and it queues an add', async () => {
   const user = userEvent.setup()
-  renderApp('/add')
+  renderApp('/add/manual')
   await user.type(await screen.findByRole('textbox', { name: 'Item name' }), 'rice')
   await user.click(await screen.findByRole('button', { name: /Rice/ }))
   await user.click(screen.getByRole('radio', { name: 'Freezer' }))

@@ -64,6 +64,10 @@ export class StockpotDB extends Dexie {
   cook_session!: Replica['cook_session']
   recipe_import!: Replica['recipe_import']
   substitution!: Replica['substitution']
+  capture!: Replica['capture']
+  capture_line!: Replica['capture_line']
+  shopping_trip!: Replica['shopping_trip']
+  store_category_order!: Replica['store_category_order']
   pending_blob!: EntityTable<PendingBlobRow, 'ref'>
 
   constructor(name = 'stockpot') {
@@ -98,6 +102,16 @@ export class StockpotDB extends Dexie {
         recipe_import: 'id, batchId, status',
         substitution: 'id, ingredientId, recipeId',
         pending_blob: 'ref',
+      })
+      .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
+    // v4 (M3): capture and shopping-trip tables. Existing tables gained columns (captureLineId,
+    // captureId, tripId, expiresOn, imageBlob) whose rows weren't re-revved, so the cursors restart.
+    this.version(4)
+      .stores({
+        capture: 'id, status, kind, createdAt',
+        capture_line: 'id, captureId, [captureId+n]',
+        shopping_trip: 'id, userId, finishedAt',
+        store_category_order: 'id, storeId',
       })
       .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
   }

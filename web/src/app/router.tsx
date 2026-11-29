@@ -1,12 +1,15 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import { adminRoutes } from '../admin/routes'
 import { isPublicPage, setUnauthorizedHandler } from '../api/client'
-import { AddPage } from '../features/add/AddPage'
 import { InvitePage } from '../features/auth/InvitePage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { PendingPage } from '../features/auth/PendingPage'
 import { RequireSession } from '../features/auth/RequireSession'
 import { SetupPage } from '../features/auth/SetupPage'
+import { AddPage } from '../features/capture/AddPage'
+import { CapturePage } from '../features/capture/CapturePage'
+import { CapturesPage } from '../features/capture/CapturesPage'
+import { ManualAddPage } from '../features/capture/ManualAddPage'
 import { CookPage } from '../features/cook/CookPage'
 import { HomePage } from '../features/home/HomePage'
 import { InventoryPage } from '../features/inventory/InventoryPage'
@@ -55,6 +58,9 @@ export const routes: RouteObject[] = [
           { path: 'inventory', Component: InventoryPage },
           { path: 'inventory/:id', Component: ItemDetailPage },
           { path: 'add', Component: AddPage },
+          { path: 'add/manual', Component: ManualAddPage },
+          { path: 'add/captures', Component: CapturesPage },
+          { path: 'add/captures/:id', Component: CapturePage },
           { path: 'shopping', Component: ShoppingPage },
           { path: 'recipes', Component: RecipesPage },
           { path: 'recipes/import', Component: RecipesPage },

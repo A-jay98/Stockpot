@@ -46,6 +46,10 @@ var Tables = []Table{
 	{"cook_session", false},
 	{"recipe_import", false},
 	{"substitution", true},
+	{"capture", false},
+	{"capture_line", false},
+	{"shopping_trip", false},
+	{"store_category_order", false},
 }
 
 const globalLockKey = "hh:global"

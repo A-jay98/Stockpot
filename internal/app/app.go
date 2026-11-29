@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/backup"
 	"github.com/a-jay98/stockpot/internal/blob"
 	"github.com/a-jay98/stockpot/internal/buildinfo"
+	"github.com/a-jay98/stockpot/internal/capture"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/commands"
@@ -182,6 +184,8 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Writer: recipeCmds.W, TranscriptionAvailable: gateway.TranscriptionAvailable,
 	})
 	imports.Register(cmdRegistry)
+	captures := capture.New(capture.Deps{Pool: pool, Settings: store, Resolver: resolve.Resolver{}})
+	captures.Register(cmdRegistry)
 	syncStore, err := syncdb.New(ctx, pool)
 	if err != nil {
 		return err
@@ -223,8 +227,8 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Pool:     pool,
 		Settings: store,
 		Sweepers: sweepers,
-		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar()},
-		Queues:   importer.Queues(),
+		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar()},
+		Queues:   mergeQueues(importer.Queues(), capture.Queues()),
 		Periodic: []*river.PeriodicJob{alerts.PeriodicJob()},
 		Logger:   slog.Default(),
 	})
@@ -235,6 +239,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	backups.Attach(jobClient)
 	enricher.Attach(jobClient)
 	imports.Attach(jobClient)
+	captures.Attach(jobClient)
 	reportSvc.Attach(jobClient)
 
 	adminSvc = admin.New(admin.Deps{
@@ -380,4 +385,13 @@ func publicURL(cfg config.Config) string {
 		return ""
 	}
 	return cfg.PublicURL.String()
+}
+
+// mergeQueues joins the feature queue sets for jobs.Deps.
+func mergeQueues(sets ...map[string]river.QueueConfig) map[string]river.QueueConfig {
+	out := map[string]river.QueueConfig{}
+	for _, set := range sets {
+		maps.Copy(out, set)
+	}
+	return out
 }

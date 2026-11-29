@@ -184,3 +184,47 @@ func ForgetPurchase(ctx context.Context, tx pgx.Tx, hh, item uuid.UUID) error {
 	}
 	return recompute(ctx, tx, hh, product)
 }
+
+// RecordCapturePurchase logs a purchase a capture line made (receipt, typed
+// list, scan) and refreshes the product's stats. Replays of the same line
+// keep one purchase.
+func RecordCapturePurchase(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, store *uuid.UUID, line uuid.UUID, at time.Time, qty, unit *string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO purchase (household_id, product_id, store_id, capture_line_id, qty, unit, bought_at)
+		VALUES ($1, $2, $3, $4, $5::text::numeric, $6, $7) ON CONFLICT (capture_line_id) WHERE capture_line_id IS NOT NULL DO NOTHING`,
+		hh, product, store, line, qty, unit, at); err != nil {
+		return err
+	}
+	return recompute(ctx, tx, hh, product)
+}
+
+// ForgetCapturePurchases removes the purchases capture lines logged (undo).
+func ForgetCapturePurchases(ctx context.Context, tx pgx.Tx, hh uuid.UUID, lines []uuid.UUID) error {
+	rows, err := tx.Query(ctx, `DELETE FROM purchase WHERE household_id = $1 AND capture_line_id = ANY ($2) RETURNING product_id`, hh, lines)
+	if err != nil {
+		return err
+	}
+	var products []uuid.UUID
+	for rows.Next() {
+		var p uuid.UUID
+		if err := rows.Scan(&p); err != nil {
+			rows.Close()
+			return err
+		}
+		products = append(products, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, p := range products {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		if err := recompute(ctx, tx, hh, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
