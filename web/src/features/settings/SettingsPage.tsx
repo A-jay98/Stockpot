@@ -1,12 +1,28 @@
-import { Bell, MapPin, Store, Timer } from 'lucide-react'
+import { Bell, MapPin, Store, Timer, UserRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { Page } from '../../app/Page'
-import { List, ListItem } from '../../ui'
+import { List, ListItem, Switch } from '../../ui'
+import { FoodIcon, useColourfulIcons } from '../../ui/food-icons'
+import { useMe } from '../auth/session'
 
 export function SettingsPage() {
+  const me = useMe().data
+  const [colourful, setColourful] = useColourfulIcons()
   return (
     <Page title="Settings">
-      <List>
+      <List aria-label="Account">
+        <ListItem
+          asChild
+          leading={<UserRound />}
+          title="Profile"
+          subtitle={
+            me ? `${me.user.displayName} · name, passkeys, devices` : 'Name, passkeys, devices'
+          }
+        >
+          <Link to="/settings/profile" />
+        </ListItem>
+      </List>
+      <List aria-label="Household">
         <ListItem asChild leading={<Store />} title="Stores" subtitle="Where you shop">
           <Link to="/settings/stores" />
         </ListItem>
@@ -29,6 +45,16 @@ export function SettingsPage() {
         >
           <Link to="/settings/notifications" />
         </ListItem>
+      </List>
+      <List aria-label="Appearance">
+        <ListItem
+          leading={<FoodIcon k="tangerine" size={22} />}
+          title={<label htmlFor="colourful-icons">Colourful food icons</label>}
+          subtitle="Off shows simple outline icons. Saved on this device."
+          trailing={
+            <Switch id="colourful-icons" checked={colourful} onCheckedChange={setColourful} />
+          }
+        />
       </List>
     </Page>
   )

@@ -18,6 +18,7 @@ import { RecipesPage } from '../features/recipes/RecipesPage'
 import { VersionPage } from '../features/recipes/VersionPage'
 import { FoodRulesPage } from '../features/settings/FoodRulesPage'
 import { LocationsPage } from '../features/settings/LocationsPage'
+import { ProfilePage } from '../features/settings/ProfilePage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { StoresPage } from '../features/settings/StoresPage'
 import { ShoppingPage } from '../features/shopping/ShoppingPage'
@@ -64,6 +65,7 @@ export const routes: RouteObject[] = [
           { path: 'recipes/:id/edit', Component: RecipeEditor },
           { path: 'recipes/:id/cook', Component: CookPage },
           { path: 'settings', Component: SettingsPage },
+          { path: 'settings/profile', Component: ProfilePage },
           { path: 'settings/stores', Component: StoresPage },
           { path: 'settings/locations', Component: LocationsPage },
           { path: 'settings/food-rules', Component: FoodRulesPage },
