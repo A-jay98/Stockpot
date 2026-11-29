@@ -70,7 +70,9 @@ export function missingItems(
     const key = product ? `p:${product.id}` : want ? `i:${want}` : `t:${norm(m.line.name)}`
     if (added.has(key)) continue
     added.add(key)
-    const line = scaleLine(m.line, factor)
+    const matched = m.line.ingredient_id ? k.ingredients.get(m.line.ingredient_id) : undefined
+    // The same slug-aware classification the recipe page shows.
+    const line = scaleLine(m.line, factor, matched?.slug)
     const unit = line.unit ? unitFromWord(line.unit) : undefined
     const item: MissingItem = { lineId: m.line.line_id, text: product?.name ?? m.line.name }
     if (product) item.productId = product.id

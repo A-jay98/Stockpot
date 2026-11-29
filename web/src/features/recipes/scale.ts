@@ -54,7 +54,8 @@ export function scaleKind(
   return 'linear'
 }
 
-const SPOON_TSP: Record<string, number> = { tsp: 1, tbsp: 3, cup: 48 }
+// Metric cooking measures, as lib/units.ts: tsp 5 ml, tbsp 15 ml, cup 250 ml.
+const SPOON_TSP: Record<string, number> = { tsp: 1, tbsp: 3, cup: 50 }
 const METRIC: Record<string, [string, number]> = {
   g: ['mass', 1],
   kg: ['mass', 1000],
@@ -168,16 +169,17 @@ function spoons(t: number, force?: string): { n: number; unit: string } {
   const asTsp = { n: roundTo(t, t < 0.5 ? 0.125 : 0.25), unit: 'tsp' }
   const tb = t / 3
   const asTbsp = { n: roundTo(tb, tb < 4 ? 0.5 : 1), unit: 'tbsp' }
-  const c = t / 48
+  const c = t / 50
   const quarter = roundTo(c, c < 4 ? 0.25 : 0.5)
   const third = roundTo(c, 1 / 3)
   const asCup = {
     n: c < 4 && err(third, c) < err(quarter, c) ? Math.round(third * 3) / 3 : quarter,
     unit: 'cup',
   }
-  const size = { tsp: 1, tbsp: 3, cup: 48 } as Record<string, number>
-  const off = (x: { n: number; unit: string }) => err(x.n * (size[x.unit] as number), t)
+  const off = (x: { n: number; unit: string }) => err(x.n * (SPOON_TSP[x.unit] as number), t)
   if (force) return force === 'cup' ? asCup : force === 'tbsp' ? asTbsp : asTsp
+  // Whole tablespoons read better than awkward cups up to 6 tbsp (not ⅓ cup).
+  if (t >= 3 && t < 20 && off(asTbsp) <= 0.02) return asTbsp
   if (t >= 12) return off(asCup) <= 0.1 ? asCup : off(asTbsp) <= 0.1 ? asTbsp : asTsp
   if (t >= 3) return off(asTbsp) <= 0.1 ? asTbsp : asTsp
   return asTsp
@@ -199,9 +201,15 @@ export function batchLabel(x: number): string {
 }
 
 const PAN_WORDS = /\b(pan|tin|dish|skillet|tray|sheet|mold|mould|springform|casserole)\b/i
-const ROUND =
-  /(\d+(?:\.\d+)?)\s*(cm|-?inch(?:es)?|in\b|")\s*(?:round\s*)?(?:cake\s*)?(?:-|\s)?(pan|tin|dish|skillet|springform|mold|mould)/i
-const RECT = /(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(cm|-?inch(?:es)?|in\b|")?/i
+// A size counts only right before a pan word, with up to two words between ("9-inch pie dish",
+// "9x13 inch baking dish"), so "cut into 4 x 5 cm squares" isn't a pan.
+const PAN = String.raw`[\s-]*(?:[a-z]+[\s-]+){0,2}?(pan|tin|dish|skillet|tray|sheet|mold|mould|springform|casserole)\b`
+const UNIT = String.raw`(cm|-?inch(?:es)?|in\b|")`
+const ROUND = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*${UNIT}${PAN}`, 'i')
+const RECT = new RegExp(
+  String.raw`(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*${UNIT}?${PAN}`,
+  'i',
+)
 
 /**
  * Pan size hints for a scaled batch: the area grows with the batch, so each side grows by √factor.

@@ -61,7 +61,8 @@ describe('scaleLine', () => {
   test('spoons move between tsp, tbsp and cup', () => {
     const oil = line('1 tbsp oil', { qty: '1', unit: 'tbsp', name: 'olive oil' })
     expect(show(oil, 0.5)).toBe('1.5 tsp')
-    expect(show(oil, 4)).toBe('0.25 cup')
+    expect(show(oil, 4)).toBe('4 tbsp')
+    expect(show(oil, 8)).toBe('0.5 cup')
     expect(show(line('2 tsp honey', { qty: '2', unit: 'tsp', name: 'honey' }), 3)).toBe('2 tbsp')
     expect(show(line('½ cup milk', { qty: '0.5', unit: 'cup', name: 'milk' }), 0.75)).toBe('6 tbsp')
     expect(show(line('1 cup rice', { qty: '1', unit: 'cup', name: 'rice' }), 4 / 3)).toBe(
@@ -136,6 +137,15 @@ test('pan hints grow each side by √factor', () => {
     { text: 'Simmer 20 minutes.' },
   ]
   expect(panHints(steps, 1)).toEqual([])
+  expect(
+    panHints(
+      [
+        { text: 'Bake 25 minutes on a tray, cut into 4 x 5 cm squares.' },
+        { text: 'Use a 9-inch pie dish.' },
+      ],
+      2,
+    ),
+  ).toEqual(['9″ dish → about 12.5″, or two'])
   expect(panHints(steps, 2)).toEqual([
     '20 cm tin → about 28 cm, or two',
     '9×13″ pan → about 12.5×18.5″, or two pans',
