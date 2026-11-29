@@ -34,6 +34,9 @@ type Draft struct {
 	ImageURL string
 	// Via says how the draft was made: jsonld, microdata, llm, text or photo.
 	Via string
+	// Parsed is the LLM's structured ingredients (nil for page data and
+	// plain text); Ingredients are built from it.
+	Parsed []group
 }
 
 // usable reports whether the draft has enough to be a recipe.

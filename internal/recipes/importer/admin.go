@@ -19,6 +19,7 @@ type AdminStatus struct {
 	// Counts of imports by status created in the last 24 h and 14 days.
 	Last24h, Last14d map[string]int
 	Failures         []AdminImport
+	Recent           []AdminImport
 	Fetches          []AdminFetch
 	Tools            ToolStatus
 	Transcription    bool
@@ -56,7 +57,7 @@ var ErrImportNotFound = errors.New("recipe import not found")
 func (s *Service) AdminStatus(ctx context.Context) (AdminStatus, error) {
 	st := AdminStatus{
 		WebImport: FlagWebImport.Get(s.d.Settings), Instagram: FlagInstagram.Get(s.d.Settings),
-		Last24h: map[string]int{}, Last14d: map[string]int{}, Failures: []AdminImport{}, Fetches: []AdminFetch{},
+		Last24h: map[string]int{}, Last14d: map[string]int{}, Failures: []AdminImport{}, Recent: []AdminImport{}, Fetches: []AdminFetch{},
 	}
 	now := s.d.Now()
 	rows, err := s.d.Pool.Query(ctx, `SELECT status, count(*) FILTER (WHERE created_at >= $1), count(*)
@@ -81,32 +82,10 @@ func (s *Service) AdminStatus(ctx context.Context) (AdminStatus, error) {
 		return st, err
 	}
 
-	rows, err = s.d.Pool.Query(ctx, `SELECT i.id, h.name, i.kind, i.input, i.status, i.error, i.attempts, i.updated_at
-		FROM recipe_import i JOIN household h ON h.id = i.household_id
-		WHERE i.status IN ('failed', 'needs_input', 'waiting_quota') AND i.deleted_at IS NULL
-		ORDER BY i.updated_at DESC LIMIT 30`)
-	if err != nil {
+	if st.Failures, err = s.adminImports(ctx, `i.status IN ('failed', 'needs_input', 'waiting_quota')`); err != nil {
 		return st, err
 	}
-	for rows.Next() {
-		var a AdminImport
-		var raw []byte
-		if err := rows.Scan(&a.ID, &a.Household, &a.Kind, &a.Input, &a.Status, &raw, &a.Attempts, &a.UpdatedAt); err != nil {
-			rows.Close()
-			return st, err
-		}
-		var p problem
-		if json.Unmarshal(raw, &p) == nil {
-			a.Code, a.Detail = p.Code, p.Detail
-		}
-		if a.Kind == KindText && a.Input != nil { // pasted text is household content: show its start only
-			short := truncate(*a.Input, 60)
-			a.Input = &short
-		}
-		st.Failures = append(st.Failures, a)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if st.Recent, err = s.adminImports(ctx, `true`); err != nil {
 		return st, err
 	}
 
@@ -134,6 +113,35 @@ func (s *Service) AdminStatus(ctx context.Context) (AdminStatus, error) {
 	return st, nil
 }
 
+func (s *Service) adminImports(ctx context.Context, where string) ([]AdminImport, error) {
+	out := []AdminImport{}
+	rows, err := s.d.Pool.Query(ctx, `SELECT i.id, h.name, i.kind, i.input, i.status, i.error, i.attempts, i.updated_at
+		FROM recipe_import i JOIN household h ON h.id = i.household_id
+		WHERE `+where+` AND i.deleted_at IS NULL
+		ORDER BY i.updated_at DESC LIMIT 30`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a AdminImport
+		var raw []byte
+		if err := rows.Scan(&a.ID, &a.Household, &a.Kind, &a.Input, &a.Status, &raw, &a.Attempts, &a.UpdatedAt); err != nil {
+			return out, err
+		}
+		var p problem
+		if json.Unmarshal(raw, &p) == nil {
+			a.Code, a.Detail = p.Code, p.Detail
+		}
+		if a.Kind == KindText && a.Input != nil { // pasted text is household content: show its start only
+			short := truncate(*a.Input, 60)
+			a.Input = &short
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // AdminRetry requeues a failed, blocked or waiting import (audited).
 func (s *Service) AdminRetry(ctx context.Context, id uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
@@ -156,10 +164,37 @@ func (s *Service) AdminRetry(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// Sweepers prune the fetch log.
+// Sweepers prune the fetch and import logs, and frames of imports that
+// never settled.
 func (s *Service) Sweepers() []jobs.Sweeper {
 	const batch = 5000
 	return []jobs.Sweeper{{
+		Name: "recipe_import_log",
+		Days: SettingFetchRetentionDays,
+		Sweep: func(ctx context.Context, before time.Time) (int64, error) {
+			n, err := jobs.SweepInBatches(ctx, batch, func(ctx context.Context) (int64, error) {
+				tag, err := s.d.Pool.Exec(ctx, `DELETE FROM recipe_import_log WHERE id IN (SELECT id FROM recipe_import_log WHERE created_at < $1 LIMIT $2)`, before, batch)
+				return tag.RowsAffected(), err
+			})
+			if err != nil {
+				return n, err
+			}
+			// Frames are only needed while an import runs: a day is plenty.
+			rows, err := s.d.Pool.Query(ctx, `SELECT import_id FROM recipe_import_detail
+				WHERE cardinality(frame_refs) > 0 AND updated_at < now() - interval '1 day' LIMIT 500`)
+			if err != nil {
+				return n, err
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			if err != nil {
+				return n, err
+			}
+			for _, id := range ids {
+				s.dropFrames(ctx, id)
+			}
+			return n, nil
+		},
+	}, {
 		Name: "recipe_fetch",
 		Days: SettingFetchRetentionDays,
 		Sweep: func(ctx context.Context, before time.Time) (int64, error) {

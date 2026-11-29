@@ -274,7 +274,10 @@ export function OriginalBody({ original }: { original: RecipeOriginal }) {
           ))}
         </ul>
       </Section>
-      <StepsSection steps={original.steps.map((text) => ({ text }))} dir={dir} />
+      <StepsSection
+        steps={original.steps.map((s) => (typeof s === 'string' ? { text: s } : s))}
+        dir={dir}
+      />
       {original.notes ? (
         <Section title="Notes">
           <p

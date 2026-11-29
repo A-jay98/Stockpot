@@ -1,9 +1,10 @@
-import { BookOpen, Clapperboard, Mic, RotateCw, TriangleAlert } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { BookOpen, Clapperboard, Mic, RotateCw, ScrollText, TriangleAlert } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { Badge, type BadgeProps, Button, toast } from '../ui'
 import { type Setting, useSettings } from './api'
-import { useAdminRecipes, useRetryImport } from './recipes-api'
+import { ImportLogDialog } from './ImportLog'
+import { type AdminRecipeImport, useAdminRecipes, useRetryImport } from './recipes-api'
 import { SettingEditor } from './SettingsPage'
 import { AdminPage, ErrorNote, formatBytes, formatTime, number, Table, Tile } from './ui'
 
@@ -28,6 +29,7 @@ const statusTone: Record<string, BadgeProps['tone']> = {
 const isRecipeSetting = (s: Setting) =>
   s.key === 'flag.recipe_web_import' ||
   s.key === 'flag.recipe_instagram' ||
+  s.key === 'flag.recipe_reel_frames' ||
   s.key === 'recipes.fetch_block_addrs' ||
   s.key === 'retention.recipe_fetch_days'
 
@@ -47,6 +49,13 @@ export function RecipesPage() {
   const { data: r, error } = useAdminRecipes()
   const retry = useRetryImport()
   const settings = useSettings()
+  const [logOf, setLogOf] = useState<AdminRecipeImport | null>(null)
+  const logButton = (f: AdminRecipeImport) => (
+    <Button size="sm" variant="secondary" onClick={() => setLogOf(f)}>
+      <ScrollText aria-hidden />
+      Log
+    </Button>
+  )
 
   const doRetry = (id: string) =>
     retry.mutate(id, {
@@ -165,16 +174,57 @@ export function RecipesPage() {
                     </td>
                     <td className="tabular">{f.attempts}</td>
                     <td>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={retry.isPending}
-                        onClick={() => doRetry(f.id)}
-                      >
-                        <RotateCw aria-hidden />
-                        Retry
-                      </Button>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={retry.isPending}
+                          onClick={() => doRetry(f.id)}
+                        >
+                          <RotateCw aria-hidden />
+                          Retry
+                        </Button>
+                        {logButton(f)}
+                      </div>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </Section>
+
+          <Section title="Recent imports">
+            <Table aria-label="Recent imports">
+              <thead>
+                <tr>
+                  <th>Updated</th>
+                  <th>Kind</th>
+                  <th>Input</th>
+                  <th>Status</th>
+                  <th>Tries</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {r.recent.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="text-ink-muted">
+                      No imports yet.
+                    </td>
+                  </tr>
+                )}
+                {r.recent.map((f) => (
+                  <tr key={f.id}>
+                    <td className="whitespace-nowrap">{formatTime(f.updatedAt)}</td>
+                    <td>{f.kind}</td>
+                    <td className="max-w-[40ch] truncate" title={f.input}>
+                      {f.input ?? '—'}
+                    </td>
+                    <td>
+                      <Badge tone={statusTone[f.status] ?? 'neutral'}>{f.status}</Badge>
+                    </td>
+                    <td className="tabular">{f.attempts}</td>
+                    <td>{logButton(f)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -228,6 +278,8 @@ export function RecipesPage() {
           </Section>
         </>
       )}
+
+      <ImportLogDialog item={logOf} onClose={() => setLogOf(null)} />
 
       <Section title="Settings">
         <ul className="m-0 list-none rounded-lg bg-surface p-0 shadow-card [&>li+li]:border-t [&>li+li]:border-border">

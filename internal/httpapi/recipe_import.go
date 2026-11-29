@@ -14,6 +14,7 @@ import (
 type RecipeImports interface {
 	AdminStatus(ctx context.Context) (importer.AdminStatus, error)
 	AdminRetry(ctx context.Context, id uuid.UUID) error
+	AdminLog(ctx context.Context, id uuid.UUID) ([]importer.LogEntry, error)
 }
 
 var _ RecipeImports = (*importer.Service)(nil)
@@ -41,18 +42,12 @@ func (s *Server) GetAdminRecipes(ctx context.Context, _ GetAdminRecipesRequestOb
 	}
 	out := AdminRecipes{
 		WebImport: st.WebImport, Instagram: st.Instagram, Last24h: st.Last24h, Last14d: st.Last14d,
-		Failures: make([]AdminRecipeImport, 0, len(st.Failures)), Fetches: make([]AdminRecipeFetch, 0, len(st.Fetches)),
+		Failures: adminImports(st.Failures), Recent: adminImports(st.Recent), Fetches: make([]AdminRecipeFetch, 0, len(st.Fetches)),
 		Tools: AdminRecipeTools{
 			YtDlp: st.Tools.YtDLP, YtDlpVersion: optStr(st.Tools.YtDLPVersion),
 			Ffmpeg: st.Tools.FFmpeg, FfmpegVersion: optStr(st.Tools.FFmpegVersion), Error: optStr(st.Tools.Error),
 		},
 		Transcription: st.Transcription,
-	}
-	for _, f := range st.Failures {
-		out.Failures = append(out.Failures, AdminRecipeImport{
-			Id: f.ID, Household: f.Household, Kind: f.Kind, Input: f.Input, Status: f.Status,
-			Code: f.Code, Detail: f.Detail, Attempts: f.Attempts, UpdatedAt: f.UpdatedAt,
-		})
 	}
 	for _, f := range st.Fetches {
 		out.Fetches = append(out.Fetches, AdminRecipeFetch{
@@ -77,4 +72,35 @@ func (s *Server) RetryAdminRecipeImport(ctx context.Context, req RetryAdminRecip
 		return nil, err
 	}
 	return RetryAdminRecipeImport202Response{}, nil
+}
+
+func adminImports(in []importer.AdminImport) []AdminRecipeImport {
+	out := make([]AdminRecipeImport, 0, len(in))
+	for _, f := range in {
+		out = append(out, AdminRecipeImport{
+			Id: f.ID, Household: f.Household, Kind: f.Kind, Input: f.Input, Status: f.Status,
+			Code: f.Code, Detail: f.Detail, Attempts: f.Attempts, UpdatedAt: f.UpdatedAt,
+		})
+	}
+	return out
+}
+
+// GetAdminRecipeImportLog implements StrictServerInterface.
+func (s *Server) GetAdminRecipeImportLog(ctx context.Context, req GetAdminRecipeImportLogRequestObject) (GetAdminRecipeImportLogResponseObject, error) {
+	if s.imports == nil {
+		p := noImports(ctx)
+		return GetAdminRecipeImportLogdefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
+	}
+	entries, err := s.imports.AdminLog(ctx, req.ImportId)
+	if err != nil {
+		return nil, err
+	}
+	out := make(GetAdminRecipeImportLog200JSONResponse, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, AdminRecipeImportLogEntry{
+			At: e.At, Attempt: e.Attempt, Step: e.Step, Outcome: AdminRecipeImportLogEntryOutcome(e.Outcome), Detail: e.Detail,
+			Provider: e.Provider, Model: e.Model, LatencyMs: e.LatencyMs, Cached: e.Cached, Request: e.Request, Response: e.Response,
+		})
+	}
+	return out, nil
 }

@@ -192,7 +192,8 @@ export type RecipeOriginal = {
   lang: string
   title: string
   ingredients: string[]
-  steps: string[]
+  /** Imports store steps as `{ text, minutes }`; older rows may hold plain strings. */
+  steps: (string | RecipeStep)[]
   notes?: string | null
 }
 

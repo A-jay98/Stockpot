@@ -120,7 +120,7 @@ async function seed() {
         lang: 'fa',
         title: 'خورش قیمه',
         ingredients: ['۲ عدد پیاز'],
-        steps: ['پیاز را سرخ کنید.'],
+        steps: [{ text: 'پیاز را سرخ کنید.', minutes: null }],
       },
     }),
     version(V2, 2, {

@@ -293,6 +293,31 @@ paths:
                 $ref: "#/components/schemas/AdminRecipes"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/admin/recipes/imports/{importId}/log:
+    get:
+      operationId: getAdminRecipeImportLog
+      summary: An import's step log
+      description: Every step of every attempt, oldest first, with the prompts sent and the raw replies.
+      tags: [admin]
+      x-roles: [admin]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminRecipeImportLogEntry"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/admin/recipes/imports/{importId}/retry:
     post:
       operationId: retryAdminRecipeImport
@@ -2428,7 +2453,7 @@ components:
             type: string
     AdminRecipes:
       type: object
-      required: [webImport, instagram, last24h, last14d, failures, fetches, tools, transcription]
+      required: [webImport, instagram, last24h, last14d, failures, recent, fetches, tools, transcription]
       properties:
         webImport:
           type: boolean
@@ -2448,6 +2473,11 @@ components:
             type: integer
         failures:
           type: array
+          items:
+            $ref: "#/components/schemas/AdminRecipeImport"
+        recent:
+          type: array
+          description: The latest imports of any status, newest first.
           items:
             $ref: "#/components/schemas/AdminRecipeImport"
         fetches:
@@ -2483,6 +2513,38 @@ components:
         updatedAt:
           type: string
           format: date-time
+    AdminRecipeImportLogEntry:
+      type: object
+      description: One step of an import attempt.
+      required: [at, attempt, step, outcome, detail, cached]
+      properties:
+        at:
+          type: string
+          format: date-time
+        attempt:
+          type: integer
+        step:
+          type: string
+          description: reel, transcribe, frames, parse, translate or result.
+        outcome:
+          type: string
+          enum: [ok, skipped, error]
+        detail:
+          type: string
+        provider:
+          type: string
+        model:
+          type: string
+        latencyMs:
+          type: integer
+        cached:
+          type: boolean
+        request:
+          type: string
+          description: The prompt sent (system and user messages).
+        response:
+          type: string
+          description: The raw reply, transcript or caption.
     AdminRecipeFetch:
       type: object
       required: [at, purpose, url, bytes, durationMs]

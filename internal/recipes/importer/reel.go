@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,11 +21,16 @@ import (
 
 // Reel limits.
 const (
-	maxReelSeconds  = 10 * 60
+	maxReelSeconds  = 10 * 60 // all videos of a post together
+	maxReelItems    = 10      // videos read from one post
+	maxFrames       = 16      // frames sent to the vision model per post
+	maxItemFrames   = 12
 	infoTimeout     = 45 * time.Second
-	audioTimeout    = 3 * time.Minute
+	mediaTimeout    = 5 * time.Minute
 	toolTimeout     = 10 * time.Second
+	ffmpegTimeout   = time.Minute
 	maxCaptionRunes = 6000
+	maxVideoBytes   = 100 << 20
 )
 
 // ErrReelBlocked means yt-dlp could not read the post without a login (or
@@ -33,20 +40,39 @@ var ErrReelBlocked = errors.New("instagram did not let us read this post")
 // ErrToolMissing means yt-dlp (or ffmpeg) is not installed on the server.
 var ErrToolMissing = errors.New("yt-dlp is not installed on the server")
 
-// Reel is what a public reel gives without logging in.
+// Reel is what a public reel or post gives without logging in.
 type Reel struct {
 	Caption  string
 	Title    string
 	Uploader string
-	Seconds  float64
-	// Audio is the extracted track (m4a), nil when the post has none or it
-	// is over ten minutes.
-	Audio []byte
+	// Thumbnail is the post's cover image URL, if any.
+	Thumbnail string
+	// Seconds is the length of the videos read, together.
+	Seconds float64
+	// Items are the post's videos in order (a carousel has several), with
+	// what was asked for: the audio track (m4a) and frames (JPEG).
+	Items []ReelItem
+	// Notes say what was skipped and why, for the import log.
+	Notes []string
+}
+
+// ReelItem is one video of a post.
+type ReelItem struct {
+	Index   int // 1-based position in the post
+	Seconds float64
+	Audio   []byte
+	Frames  [][]byte
+}
+
+// ReadOptions says what to download besides the caption.
+type ReadOptions struct {
+	Audio  bool // each video's audio, for transcription
+	Frames bool // a few frames of each video, for the vision model
 }
 
 // Reels reads Instagram posts.
 type Reels interface {
-	Read(ctx context.Context, postURL string, withAudio bool) (Reel, error)
+	Read(ctx context.Context, postURL string, opts ReadOptions) (Reel, error)
 	Status(ctx context.Context) ToolStatus
 }
 
@@ -69,10 +95,11 @@ func IsInstagram(raw string) bool {
 	return (u.Scheme == "https" || u.Scheme == "http") && instagramHost.MatchString(u.Hostname())
 }
 
-var reelPath = regexp.MustCompile(`^/(?:[A-Za-z0-9_.]+/)?(?:reel|reels|p|tv)/([A-Za-z0-9_-]{5,64})/?$`)
+var reelPath = regexp.MustCompile(`^/(?:[A-Za-z0-9_.]+/)?(reel|reels|p|tv)/([A-Za-z0-9_-]{5,64})/?$`)
 
 // canonicalReel rebuilds a post URL from its shortcode, so nothing but a
-// plain https Instagram URL ever reaches yt-dlp.
+// plain https Instagram URL ever reaches yt-dlp. Posts (/p/, which may be
+// carousels) keep their path; reels and IGTV become /reel/.
 func canonicalReel(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !instagramHost.MatchString(u.Hostname()) {
@@ -82,14 +109,19 @@ func canonicalReel(raw string) (string, error) {
 	if m == nil {
 		return "", fmt.Errorf("%w: not an Instagram post or reel link", ErrBadURL)
 	}
-	return "https://www.instagram.com/reel/" + m[1] + "/", nil
+	kind := "reel"
+	if m[1] == "p" {
+		kind = "p"
+	}
+	return "https://www.instagram.com/" + kind + "/" + m[2] + "/", nil
 }
 
 // YtDLP runs yt-dlp and ffmpeg from PATH. No cookies or login are ever
 // passed (AJ, 2026-11-27): private or login-walled posts go to needs_input.
 type YtDLP struct {
-	// Bin and FFmpeg default to "yt-dlp" and "ffmpeg" on PATH.
-	Bin, FFmpeg string
+	// Bin, FFmpeg and FFprobe default to "yt-dlp", "ffmpeg" and "ffprobe"
+	// on PATH.
+	Bin, FFmpeg, FFprobe string
 	// TempDir defaults to os.TempDir().
 	TempDir string
 
@@ -134,6 +166,13 @@ func (y *YtDLP) ffmpeg() string {
 	return "ffmpeg"
 }
 
+func (y *YtDLP) ffprobe() string {
+	if y.FFprobe != "" {
+		return y.FFprobe
+	}
+	return "ffprobe"
+}
+
 func firstLine(b []byte) string {
 	s, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
 	return strings.TrimSpace(s)
@@ -142,12 +181,25 @@ func firstLine(b []byte) string {
 // common are flags for every yt-dlp call: no config files, no cache, no
 // cookies, quiet, bounded network.
 var common = []string{
-	"--ignore-config", "--no-cache-dir", "--no-cookies", "--no-cookies-from-browser", "--no-playlist", "--no-warnings",
+	"--ignore-config", "--no-cache-dir", "--no-cookies", "--no-cookies-from-browser", "--no-warnings",
 	"--socket-timeout", "15", "--retries", "2", "--no-progress",
 }
 
-// Read gets the caption and, if asked and short enough, the audio track.
-func (y *YtDLP) Read(ctx context.Context, postURL string, withAudio bool) (Reel, error) {
+// ytInfo is the part of yt-dlp's --dump-single-json we read. A carousel is
+// a playlist whose entries are its videos.
+type ytInfo struct {
+	Description string   `json:"description"`
+	Title       string   `json:"title"`
+	Uploader    string   `json:"uploader"`
+	Duration    float64  `json:"duration"`
+	Thumbnail   string   `json:"thumbnail"`
+	Entries     []ytInfo `json:"entries"`
+}
+
+// Read gets the caption and, as asked, each video's audio and frames.
+// Instagram gives no video length without a login, so lengths come from the
+// downloaded files (ffprobe), not the metadata.
+func (y *YtDLP) Read(ctx context.Context, postURL string, opts ReadOptions) (Reel, error) {
 	link, err := canonicalReel(postURL)
 	if err != nil {
 		return Reel{}, err
@@ -155,50 +207,181 @@ func (y *YtDLP) Read(ctx context.Context, postURL string, withAudio bool) (Reel,
 	if _, err := exec.LookPath(y.bin()); err != nil {
 		return Reel{}, ErrToolMissing
 	}
-	args := append(append([]string{}, common...), "--skip-download", "--dump-single-json", "--", link)
+	args := append(append([]string{}, common...), "--yes-playlist", "--playlist-items", fmt.Sprintf("1:%d", maxReelItems),
+		"--skip-download", "--dump-single-json", "--", link)
 	out, err := y.run(ctx, infoTimeout, y.bin(), args...)
 	if err != nil {
 		return Reel{}, classifyYtDLP(err)
 	}
-	var info struct {
-		Description string  `json:"description"`
-		Title       string  `json:"title"`
-		Uploader    string  `json:"uploader"`
-		Duration    float64 `json:"duration"`
-	}
+	var info ytInfo
 	if err := json.Unmarshal(out, &info); err != nil {
 		return Reel{}, fmt.Errorf("yt-dlp: unreadable output: %w", err)
 	}
-	r := Reel{
-		Caption: capText(strings.TrimSpace(info.Description), maxCaptionRunes), Title: strings.TrimSpace(info.Title),
-		Uploader: info.Uploader, Seconds: info.Duration,
+	caption := strings.TrimSpace(info.Description)
+	for _, e := range info.Entries {
+		if caption != "" {
+			break
+		}
+		caption = strings.TrimSpace(e.Description)
 	}
-	if !withAudio || info.Duration <= 0 || info.Duration > maxReelSeconds {
+	r := Reel{Caption: capText(caption, maxCaptionRunes), Title: strings.TrimSpace(info.Title), Uploader: info.Uploader}
+	if u, err := url.Parse(info.Thumbnail); err == nil && u.Scheme == "https" {
+		r.Thumbnail = info.Thumbnail
+	}
+	videos := len(info.Entries)
+	if videos == 0 {
+		videos = 1
+	}
+	if videos > 1 {
+		r.Notes = append(r.Notes, fmt.Sprintf("post has %d videos", videos))
+	}
+	if !opts.Audio && !opts.Frames {
 		return r, nil
 	}
 	if _, err := exec.LookPath(y.ffmpeg()); err != nil {
-		return r, nil // caption only: the transcript is a bonus
+		r.Notes = append(r.Notes, "ffmpeg is not installed: no audio or frames")
+		return r, nil // caption only: the rest is a bonus
 	}
 	dir, err := os.MkdirTemp(y.TempDir, "stockpot-reel-*")
 	if err != nil {
 		return r, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	args = append(append([]string{}, common...),
-		"-f", "bestaudio/best", "-x", "--audio-format", "m4a", "--audio-quality", "5",
-		"--match-filter", fmt.Sprintf("duration <= %d", maxReelSeconds), "--max-filesize", "40M",
-		"--ffmpeg-location", y.ffmpeg(), "-o", filepath.Join(dir, "audio.%(ext)s"), "--", link)
-	if _, err := y.run(ctx, audioTimeout, y.bin(), args...); err != nil {
+	// Small progressive MP4s when offered, else video+audio merged; frames
+	// need the picture, transcripts only the sound.
+	format := []string{"-f", "b[height<=720]/bv*[height<=720]+ba/b/bv*+ba", "--merge-output-format", "mp4"}
+	if !opts.Frames {
+		format = []string{"-f", "ba/b", "-x", "--audio-format", "m4a", "--audio-quality", "5"}
+	}
+	args = append(append(append([]string{}, common...), format...),
+		"--yes-playlist", "--playlist-items", fmt.Sprintf("1:%d", maxReelItems), "--max-filesize", strconv.Itoa(maxVideoBytes),
+		"--ffmpeg-location", y.ffmpeg(), "-o", filepath.Join(dir, "item-%(playlist_index|1)s.%(ext)s"), "--", link)
+	if _, err := y.run(ctx, mediaTimeout, y.bin(), args...); err != nil {
 		if ctx.Err() != nil {
 			return r, ctx.Err()
 		}
-		return r, nil // keep the caption; audio is optional
+		// Keep whatever was downloaded before the failure.
+		r.Notes = append(r.Notes, "download failed: "+truncate(errorTail(err), 300))
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "audio.m4a")) //nolint:gosec // our temp dir
-	if err == nil && len(data) > 0 && len(data) <= 25<<20 {
-		r.Audio = data
+	files, _ := filepath.Glob(filepath.Join(dir, "item-*"))
+	sort.Slice(files, func(i, j int) bool { return itemIndex(files[i]) < itemIndex(files[j]) })
+	if len(files) == 0 {
+		r.Notes = append(r.Notes, "no video downloaded")
+		return r, nil
+	}
+	perItem := min(maxItemFrames, max(2, maxFrames/len(files)))
+	for _, f := range files {
+		if len(r.Items) >= maxReelItems {
+			break
+		}
+		it := ReelItem{Index: itemIndex(f), Seconds: y.duration(ctx, f)}
+		if r.Seconds+it.Seconds > maxReelSeconds {
+			r.Notes = append(r.Notes, fmt.Sprintf("video %d skipped: over %d minutes in total", it.Index, maxReelSeconds/60))
+			continue
+		}
+		r.Seconds += it.Seconds
+		if opts.Audio {
+			if it.Audio, err = y.audio(ctx, f, dir); err != nil {
+				r.Notes = append(r.Notes, fmt.Sprintf("video %d: no audio (%s)", it.Index, truncate(errorTail(err), 200)))
+			}
+		}
+		if opts.Frames {
+			if it.Frames, err = y.frames(ctx, f, dir, it.Seconds, perItem, maxFrames-r.frameCount()); err != nil {
+				r.Notes = append(r.Notes, fmt.Sprintf("video %d: no frames (%s)", it.Index, truncate(errorTail(err), 200)))
+			}
+		}
+		r.Items = append(r.Items, it)
 	}
 	return r, nil
+}
+
+func (r *Reel) frameCount() int {
+	n := 0
+	for _, it := range r.Items {
+		n += len(it.Frames)
+	}
+	return n
+}
+
+var itemNumber = regexp.MustCompile(`item-(\d+)\.`)
+
+func itemIndex(path string) int {
+	m := itemNumber.FindStringSubmatch(filepath.Base(path))
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+// duration is a media file's length in seconds, 0 when unknown.
+func (y *YtDLP) duration(ctx context.Context, path string) float64 {
+	out, err := y.run(ctx, toolTimeout, y.ffprobe(), "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", "--", path)
+	if err != nil {
+		return 0
+	}
+	d, _ := strconv.ParseFloat(firstLine(out), 64)
+	return d
+}
+
+// audio returns path's sound as small mono m4a (speech is all we need).
+func (y *YtDLP) audio(ctx context.Context, path, dir string) ([]byte, error) {
+	if strings.HasSuffix(path, ".m4a") {
+		return readCapped(path, 25<<20)
+	}
+	dst := filepath.Join(dir, fmt.Sprintf("audio-%d.m4a", itemIndex(path)))
+	if _, err := y.run(ctx, ffmpegTimeout, y.ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path,
+		"-vn", "-ac", "1", "-c:a", "aac", "-b:a", "48k", "-y", dst); err != nil {
+		return nil, err
+	}
+	return readCapped(dst, 25<<20)
+}
+
+// frames samples up to n evenly spaced frames (at most left), 768 px wide.
+func (y *YtDLP) frames(ctx context.Context, path, dir string, seconds float64, n, left int) ([][]byte, error) {
+	n = min(n, left)
+	if n <= 0 {
+		return nil, nil
+	}
+	if seconds <= 0 {
+		seconds = 30
+	}
+	every := max(seconds/float64(n), 1)
+	pattern := filepath.Join(dir, fmt.Sprintf("frame-%d-%%02d.jpg", itemIndex(path)))
+	if _, err := y.run(ctx, ffmpegTimeout, y.ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error",
+		"-ss", strconv.FormatFloat(every/2, 'f', 2, 64), "-i", path,
+		"-vf", fmt.Sprintf("fps=1/%s,scale='min(768,iw)':-2", strconv.FormatFloat(every, 'f', 2, 64)),
+		"-frames:v", strconv.Itoa(n), "-q:v", "5", "-y", pattern); err != nil {
+		return nil, err
+	}
+	paths, _ := filepath.Glob(strings.Replace(pattern, "%02d", "*", 1))
+	sort.Strings(paths)
+	var out [][]byte
+	for _, p := range paths {
+		if b, err := readCapped(p, 2<<20); err == nil && len(b) > 0 {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+func readCapped(path string, limit int) ([]byte, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // our temp dir
+	if err != nil {
+		return nil, err
+	}
+	if len(b) == 0 || len(b) > limit {
+		return nil, fmt.Errorf("%s is %d bytes", filepath.Base(path), len(b))
+	}
+	return b, nil
+}
+
+func errorTail(err error) string {
+	var re *runError
+	if errors.As(err, &re) && re.stderr != "" {
+		return lastLine(re.stderr)
+	}
+	return err.Error()
 }
 
 type runError struct {
@@ -220,7 +403,7 @@ func (y *YtDLP) run(ctx context.Context, timeout time.Duration, bin string, args
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed tools; the URL is rebuilt from a shortcode and follows "--"
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.TempDir(), "LANG=C.UTF-8"}
+	cmd.Env = toolEnv()
 	cmd.WaitDelay = 5 * time.Second
 	// yt-dlp starts ffmpeg for -x: run them as a process group and kill the
 	// whole group on timeout, or ffmpeg outlives yt-dlp.
@@ -239,6 +422,18 @@ func (y *YtDLP) run(ctx context.Context, timeout time.Duration, bin string, args
 		return nil, &runError{err: fmt.Errorf("output over %d bytes", maxToolOutput)}
 	}
 	return stdout.Bytes(), nil
+}
+
+// toolEnv is a minimal environment for the tools, keeping only proxy and
+// CA settings (a server behind an outbound proxy needs them).
+func toolEnv() []string {
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.TempDir(), "LANG=C.UTF-8"}
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // maxToolOutput bounds yt-dlp's --dump-single-json (a reel's is ~100 KB).
