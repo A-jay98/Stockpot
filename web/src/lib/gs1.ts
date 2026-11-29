@@ -294,7 +294,7 @@ export function parseCode(raw: string, format = ''): Code {
       // not a URL after all
     }
   }
-  const key = [...s].slice(0, MAX_OTHER_KEY).join('')
+  const key = [...s].slice(0, MAX_OTHER_KEY).join('').trim()
   return { raw, kind: 'other', key, display: key }
 }
 

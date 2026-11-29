@@ -360,13 +360,19 @@ func TestLinkMemoryRelinkUnlink(t *testing.T) {
 func TestLearn(t *testing.T) {
 	e := newEnv(t)
 	milk, cream := e.product(t, "Milk 2%"), e.product(t, "Cream")
+	e.lookup(t, "068700115202") // caches the OFF answer; the fake stores image "aaa…"
+	ref := strings.Repeat("a", 64)
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO blob_owner (ref, household_id, size, content_type, width, height)
+		VALUES ($1, $2, 10, 'image/jpeg', 1, 1)`, ref, e.hh); err != nil {
+		t.Fatal(err)
+	}
 	tx, err := e.pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(t.Context()) }()
 	for _, p := range []uuid.UUID{milk, milk, cream} {
-		if err := barcode.Learn(t.Context(), tx, e.hh, p, "068700115202"); err != nil {
+		if err := barcode.Learn(t.Context(), tx, e.hh, uuid.New(), p, "00068700115202"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -377,6 +383,22 @@ func TestLearn(t *testing.T) {
 	}
 	if n != 1 || product != cream {
 		t.Fatalf("rows %d product %v", n, product)
+	}
+	// The products took the OFF details they lacked.
+	var img, brand, pkg, qty, unit, off *string
+	if err := tx.QueryRow(t.Context(), `SELECT image_blob, brand, package, default_qty::text, default_unit, off_code FROM product WHERE id = $1`, milk).
+		Scan(&img, &brand, &pkg, &qty, &unit, &off); err != nil {
+		t.Fatal(err)
+	}
+	if img == nil || *img != ref || brand == nil || *brand != "Lactantia" || pkg == nil || *pkg != "2 L" ||
+		qty == nil || *qty != "2" || unit == nil || *unit != "l" || off == nil || *off != "00068700115202" {
+		t.Fatalf("product details: %v %v %v %v %v %v", img, brand, pkg, qty, unit, off)
+	}
+	if err := barcode.Learn(t.Context(), tx, e.hh, uuid.New(), cream, "123456"); err != nil { // a text key: memory only
+		t.Fatal(err)
+	}
+	if err := barcode.Learn(t.Context(), tx, e.hh, uuid.New(), cream, "4006381333932"); err == nil {
+		t.Fatal("bad check digit learned")
 	}
 }
 

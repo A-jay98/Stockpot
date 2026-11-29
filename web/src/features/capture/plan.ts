@@ -142,25 +142,33 @@ function byName(products: Map<string, Product>): Map<string, Product> {
 
 export function commitPlan(lines: CaptureLine[], ctx: PlanContext): CommitPlan {
   const named = byName(ctx.products)
+  const made = new Map<string, NonNullable<PlanEntry['newProduct']>>()
   const entries: PlanEntry[] = []
   let count = 0
   for (const line of [...lines].sort((a, b) => a.n - b.n)) {
     if (!included(line)) continue
     let product = line.productId ? ctx.products.get(line.productId) : undefined
     let newProduct: PlanEntry['newProduct']
+    let reused: PlanEntry['newProduct']
     if (!product && !line.productId && line.name) {
-      product = named.get(line.name.trim().toLowerCase())
-      if (!product)
+      const key = line.name.trim().toLowerCase()
+      product = named.get(key)
+      reused = made.get(key)
+      if (!product && !reused) {
         newProduct = {
           id: productId(line.id),
           name: line.name.trim(),
           ingredientId: line.ingredientId,
         }
+        made.set(key, newProduct) // a later line with this name reuses it (EnsureProduct)
+      }
     }
-    if (!product && !newProduct) continue // the picked product is gone: the server skips it too
+    if (!product && !newProduct && !reused) continue // the picked product is gone: the server skips it too
     const categoryId =
       product?.categoryId ??
-      (newProduct?.ingredientId ? ctx.ingredientCategories?.get(newProduct.ingredientId) : null)
+      ((newProduct ?? reused)?.ingredientId
+        ? ctx.ingredientCategories?.get((newProduct ?? reused)?.ingredientId as string)
+        : null)
     const category = categoryId ? ctx.categories.get(categoryId) : undefined
     const kind = product?.defaultLocationKind ?? (category?.slug === 'frozen' ? 'freezer' : null)
     const loc = lineLocation(ctx.locations, line.locationId, kind)
@@ -172,9 +180,9 @@ export function commitPlan(lines: CaptureLine[], ctx: PlanContext): CommitPlan {
       : loc
     entries.push({
       line,
-      productId: product?.id ?? (newProduct?.id as string),
+      productId: product?.id ?? (newProduct ?? reused)?.id ?? '',
       newProduct,
-      name: product?.name ?? newProduct?.name ?? line.raw,
+      name: product?.name ?? (newProduct ?? reused)?.name ?? line.raw,
       locationId: loc.id,
       amount,
       itemId: itemId(line.id),
