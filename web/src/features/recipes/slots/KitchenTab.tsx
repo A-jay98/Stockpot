@@ -1,8 +1,9 @@
-import { Bookmark, ChefHat, Clock, Replace, Sparkles } from 'lucide-react'
+import { Bookmark, Clock, Replace, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { dispatch } from '../../../offline/outbox'
 import { Badge, Button } from '../../../ui'
+import { RecipeCover, useRecipeIcon } from '../look'
 import { requestIdeas } from '../match/assist'
 import { metaLabel, soonLabel, sourceLabel, swapLabel } from '../match/labels'
 import type { RankedRecipe } from '../match/rank'
@@ -37,12 +38,19 @@ export function KitchenCard({ r }: { r: RankedRecipe }) {
   const pct = r.required ? Math.round((r.have / r.required) * 100) : 0
   const swap = r.firstSub ? swapLabel(r.firstSub) : ''
   const idea = !r.recipe.saved
+  const icon = useRecipeIcon(r.version)
   return (
     <article className="relative flex flex-col gap-2.5 rounded-lg bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
-        <span className="grid size-[72px] shrink-0 place-items-center rounded-lg bg-brand-soft text-brand">
-          <ChefHat aria-hidden className="size-[30px]" />
-        </span>
+        <RecipeCover
+          recipeId={r.recipe.id}
+          coverBlob={r.recipe.coverBlob}
+          w={256}
+          alt=""
+          icon={icon}
+          size={30}
+          className="size-[72px] rounded-lg"
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="m-0 text-[17px] leading-[22px] font-semibold">
             {/* The whole card opens the recipe; the Save button sits above the link. */}

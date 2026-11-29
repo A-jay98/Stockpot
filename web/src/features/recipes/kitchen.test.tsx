@@ -217,6 +217,18 @@ test('kitchen tab ranks recipes with what is in stock, soon chips and the first 
   expect(await screen.findByText(/The assistant is unavailable right now/)).toBeInTheDocument()
 })
 
+test('kitchen cards show the cover photo, or the tile without one', async () => {
+  const ref = 'a'.repeat(64)
+  renderApp('/recipes')
+  await screen.findByRole('link', { name: 'Chicken curry' })
+  expect(document.querySelector('article img')).toBeNull()
+
+  await db.recipe.update('curry', { coverBlob: ref })
+  await vi.waitFor(() =>
+    expect(document.querySelector('article img')?.getAttribute('src')).toContain(`${ref}?w=256`),
+  )
+})
+
 test("the household's staples are skipped, not the defaults", async () => {
   staples = ['water', 'rice']
   renderApp('/recipes')
