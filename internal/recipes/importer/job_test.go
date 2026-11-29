@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -834,4 +835,60 @@ func TestReelFramesFallBackToText(t *testing.T) {
 func sha256Hex(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
+}
+
+// A 429 from Instagram snoozes the import with backoff and pauses every
+// reel read; after the last backoff the caption alone is used.
+func TestReelRateLimitBacksOffThenUsesCaption(t *testing.T) {
+	e := newEnv(t)
+	e.reels.reel = Reel{Caption: "Dal: 1 cup red lentils, 1 onion. Rinse, simmer 20 min."}
+	e.reels.err = fmt.Errorf("%w (HTTP Error 429)", ErrReelRateLimited)
+	e.llm.replies[FeatureParse.Name] = []string{parsedDal}
+	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+	other := e.create(t, KindInstagram, "https://www.instagram.com/reel/D9xAbc123/")
+	for i := range reelBackoff {
+		err := e.work(t, id)
+		var snooze *rivertype.JobSnoozeError
+		if !errors.As(err, &snooze) || snooze.Duration < reelBackoff[i]-time.Minute {
+			t.Fatalf("wait %d: err = %v", i+1, err)
+		}
+		if r := e.row(t, id); r.Status != StatusWaitingQuota || r.Code != "instagram_rate_limited" {
+			t.Fatalf("wait %d: import = %+v", i+1, r)
+		}
+		if i == 0 { // while paused, other reels don't hit Instagram
+			hits := e.reels.hits
+			if err := e.work(t, other); !errors.As(err, &snooze) || e.reels.hits != hits {
+				t.Fatalf("other: err %v, reads %d → %d", err, hits, e.reels.hits)
+			}
+		}
+		e.svc.igResume()
+		if _, err := e.pool.Exec(t.Context(), `UPDATE river_job SET state = 'available', finalized_at = NULL WHERE args->>'import_id' = $1`, id.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.work(t, id); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, id); r.Status != StatusDone {
+		t.Fatalf("import = %+v", r)
+	}
+	if !strings.Contains(e.llm.requests[0].Messages[1].Text, "red lentils") {
+		t.Fatal("caption not used")
+	}
+}
+
+// Without a caption, a reel that stays rate-limited asks for the text.
+func TestReelRateLimitWithoutCaptionNeedsInput(t *testing.T) {
+	e := newEnv(t)
+	e.reels.err = fmt.Errorf("%w (HTTP Error 429)", ErrReelRateLimited)
+	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO recipe_import_detail (import_id, reel_waits) VALUES ($1, $2)`, id, len(reelBackoff)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.work(t, id); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, id); r.Status != StatusNeedsInput {
+		t.Fatalf("import = %+v", r)
+	}
 }

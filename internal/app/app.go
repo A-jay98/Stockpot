@@ -166,10 +166,18 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		importer.BlockedAddrs(store))
 	ownAddrs.Refresh(ctx)
 	go ownAddrs.Run(ctx, 10*time.Minute)
+	fetcher := importer.NewFetcher(importer.PublicOnly(ownAddrs))
+	reels := &importer.YtDLP{
+		Cookies: func() string { return importer.SettingInstagramCookies.Get(store) },
+		Proxy:   func() string { return importer.SettingInstagramProxy.Get(store) },
+		// Each extra source is one line here and one file in the importer.
+		Pre:  []importer.ReelSource{&importer.Cobalt{Settings: store, Fetcher: fetcher}},
+		Post: []importer.ReelSource{&importer.Apify{Settings: store, Fetcher: fetcher}},
+	}
 	imports := importer.New(importer.Deps{
 		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs,
-		Fetcher: importer.NewFetcher(importer.PublicOnly(ownAddrs)),
-		Reels:   &importer.YtDLP{},
+		Fetcher: fetcher,
+		Reels:   reels,
 		Covers:  importer.MediaCovers{Media: photos}, Owned: importer.MediaOwned,
 		Writer: recipeCmds.W, TranscriptionAvailable: gateway.TranscriptionAvailable,
 	})

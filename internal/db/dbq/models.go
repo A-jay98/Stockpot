@@ -501,6 +501,7 @@ type RecipeImportDetail struct {
 	UpdatedAt       time.Time
 	TranscribeTries int32
 	FrameRefs       []string
+	ReelWaits       int32
 }
 
 type RecipeImportLog struct {

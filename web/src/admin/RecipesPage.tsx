@@ -26,12 +26,20 @@ const statusTone: Record<string, BadgeProps['tone']> = {
   waiting_quota: 'soon',
 }
 
-const isRecipeSetting = (s: Setting) =>
-  s.key === 'flag.recipe_web_import' ||
-  s.key === 'flag.recipe_instagram' ||
-  s.key === 'flag.recipe_reel_frames' ||
-  s.key === 'recipes.fetch_block_addrs' ||
-  s.key === 'retention.recipe_fetch_days'
+const recipeSettings = new Set([
+  'flag.recipe_web_import',
+  'flag.recipe_instagram',
+  'flag.recipe_reel_frames',
+  'recipes.cobalt_url',
+  'recipes.cobalt_api_key',
+  'recipes.instagram_cookies',
+  'recipes.instagram_proxy',
+  'recipes.apify_token',
+  'recipes.apify_actor',
+  'recipes.fetch_block_addrs',
+  'retention.recipe_fetch_days',
+])
+const isRecipeSetting = (s: Setting) => recipeSettings.has(s.key)
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

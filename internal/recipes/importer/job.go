@@ -114,6 +114,7 @@ type row struct {
 	Script    *string  // transcript; nil: transcription not settled
 	Tries     int      // transcription attempts that found no provider
 	Frames    []string // reel frames stored for the vision model; nil: not read
+	Waits     int      // times the import waited out an Instagram rate limit
 }
 
 // Work runs one attempt of the stage machine.
@@ -145,6 +146,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 	var (
 		perm *permanent
 		need *needsInput
+		rate *rateLimited
 	)
 	s.logResult(ctx, recipeID, err)
 	if err == nil || errors.As(err, &perm) || errors.As(err, &need) || errors.Is(err, errCancelled) || job.Attempt >= job.MaxAttempts {
@@ -159,6 +161,13 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 	case errors.As(err, &need):
 		s.setStatus(ctx, r.ID, StatusNeedsInput, &problem{Code: "needs_input", Detail: need.why})
 		return nil
+	case errors.As(err, &rate):
+		wait := max(time.Until(rate.until), time.Minute)
+		s.setStatus(ctx, r.ID, StatusWaitingQuota, &problem{
+			Code:   "instagram_rate_limited",
+			Detail: fmt.Sprintf("Instagram is limiting how often we can read reels. Trying again in about %s.", roundWait(wait)),
+		})
+		return river.JobSnooze(wait)
 	case errors.Is(err, llm.ErrUnavailable):
 		s.setStatus(ctx, r.ID, StatusWaitingQuota, &problem{Code: "llm_unavailable", Detail: "Waiting for AI quota. It continues by itself."})
 		return river.JobSnooze(s.quotaWait(ctx, r.Kind == KindPhoto))
@@ -232,9 +241,9 @@ func userMessage(err error) string {
 func (s *Service) load(ctx context.Context, id uuid.UUID) (row, error) {
 	var r row
 	err := s.d.Pool.QueryRow(ctx, `SELECT i.id, i.household_id, i.kind, i.input, i.blob_refs, i.status, i.deleted_at IS NOT NULL,
-			d.provided_text, d.caption, d.transcript, coalesce(d.transcribe_tries, 0), d.frame_refs
+			d.provided_text, d.caption, d.transcript, coalesce(d.transcribe_tries, 0), d.frame_refs, coalesce(d.reel_waits, 0)
 		FROM recipe_import i LEFT JOIN recipe_import_detail d ON d.import_id = i.id WHERE i.id = $1`, id).
-		Scan(&r.ID, &r.Household, &r.Kind, &r.Input, &r.Refs, &r.Status, &r.Deleted, &r.Provided, &r.Caption, &r.Script, &r.Tries, &r.Frames)
+		Scan(&r.ID, &r.Household, &r.Kind, &r.Input, &r.Refs, &r.Status, &r.Deleted, &r.Provided, &r.Caption, &r.Script, &r.Tries, &r.Frames, &r.Waits)
 	return r, err
 }
 
@@ -437,13 +446,37 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		}
 		canTranscribe := s.d.TranscriptionAvailable == nil || s.d.TranscriptionAvailable(ctx)
 		opts := ReadOptions{
-			Audio:  r.Script == nil && canTranscribe,
-			Frames: r.Frames == nil && FlagReelFrames.Get(s.d.Settings) && s.visionReady(ctx),
+			Audio:       r.Script == nil && canTranscribe,
+			Frames:      r.Frames == nil && FlagReelFrames.Get(s.d.Settings) && s.visionReady(ctx),
+			HaveCaption: r.Caption != nil,
 		}
 		var reel Reel
 		if r.Caption == nil || opts.Audio || opts.Frames {
+			if until := s.igPaused(); !until.IsZero() {
+				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeSkipped, Detail: "Instagram rate limit: paused until " + until.UTC().Format(time.RFC3339)})
+				return nil, &rateLimited{until: until}
+			}
 			var err error
 			reel, err = s.d.Reels.Read(ctx, deref0(r.Input), opts)
+			if errors.Is(err, ErrReelRateLimited) {
+				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeError, Detail: err.Error()})
+				if reel.Caption != "" && r.Caption == nil {
+					if serr := s.saveCaption(ctx, r.ID, reel.Caption); serr != nil {
+						return nil, serr
+					}
+					r.Caption = &reel.Caption
+				}
+				if rerr := s.reelRateLimited(ctx, r); rerr != nil {
+					return nil, rerr
+				}
+				// Out of waits: go on with what we have (the caption, if any).
+				if r.Caption == nil {
+					return nil, &needsInput{why: "Instagram keeps limiting how often we can read reels. Paste the caption (and what it shows), or add Instagram cookies in Admin → Recipes."}
+				}
+				reel, err = Reel{Caption: *r.Caption}, nil
+				opts = ReadOptions{}
+				canTranscribe = false
+			}
 			switch {
 			case errors.Is(err, ErrReelBlocked), errors.Is(err, ErrToolMissing):
 				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeError, Detail: err.Error()})
@@ -456,7 +489,11 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 				return nil, err
 			}
 			s.trace(ctx, reelEntry(reel, opts))
-			caption, thumbnail = reel.Caption, reel.Thumbnail
+			if reel.Caption != "" || r.Caption == nil {
+				caption = reel.Caption
+			}
+			thumbnail = reel.Thumbnail
+			s.igResume()
 			// Kept before transcribing, so a later attempt can skip what's done.
 			if err := s.saveCaption(ctx, r.ID, caption); err != nil {
 				return nil, err
@@ -502,6 +539,59 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		d.ImageURL = thumbnail
 	}
 	return d, nil
+}
+
+// Instagram rate-limit backoff: how long to wait after each 429, in order.
+// After the last, the import goes on with the caption or asks for the text.
+var reelBackoff = []time.Duration{10 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour}
+
+// rateLimited snoozes the import until Instagram should answer again.
+type rateLimited struct{ until time.Time }
+
+func (e *rateLimited) Error() string {
+	return "instagram rate limit until " + e.until.Format(time.RFC3339)
+}
+
+// reelRateLimited records a 429: every reel import pauses (another request
+// would only extend the block), and this one snoozes. nil means the import
+// has waited enough and should go on without the reel.
+func (s *Service) reelRateLimited(ctx context.Context, r row) error {
+	if r.Waits >= len(reelBackoff) {
+		return nil
+	}
+	until := s.d.Now().Add(reelBackoff[r.Waits])
+	s.mu.Lock()
+	if until.After(s.igPausedUntil) {
+		s.igPausedUntil = until
+	}
+	s.mu.Unlock()
+	if _, err := s.d.Pool.Exec(ctx, `INSERT INTO recipe_import_detail (import_id, reel_waits) VALUES ($1, 1)
+		ON CONFLICT (import_id) DO UPDATE SET reel_waits = recipe_import_detail.reel_waits + 1, updated_at = now()`, r.ID); err != nil {
+		return err
+	}
+	return &rateLimited{until: until}
+}
+
+func (s *Service) igPaused() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.Now().Before(s.igPausedUntil) {
+		return s.igPausedUntil
+	}
+	return time.Time{}
+}
+
+func (s *Service) igResume() {
+	s.mu.Lock()
+	s.igPausedUntil = time.Time{}
+	s.mu.Unlock()
+}
+
+func roundWait(d time.Duration) string {
+	if d >= time.Hour {
+		return fmt.Sprintf("%.0f h", d.Hours())
+	}
+	return fmt.Sprintf("%.0f min", max(d.Minutes(), 1))
 }
 
 // parseReel reads the caption and transcript together with the frames when

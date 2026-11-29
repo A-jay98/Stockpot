@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,26 +59,25 @@ func TestReadCarouselWithFFmpeg(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "fake-yt-dlp")
 	body := `#!/bin/sh
-for a in "$@"; do
-  if [ "$a" = "--dump-single-json" ]; then
-    echo '{"_type":"playlist","description":"Kashk 😎","title":"Post","thumbnail":"https://cdn.example/t.jpg","entries":[{"description":""},{"description":""}]}'
-    exit 0
-  fi
-done
-out=""; prev=""
+out=""; prev=""; dl=""
 for a in "$@"; do
   if [ "$prev" = "-o" ]; then out="$a"; fi
+  if [ "$a" = "--no-simulate" ]; then dl=1; fi
   prev="$a"
 done
-d=$(dirname "$out")
-for i in 1 2; do
-  ffmpeg -nostdin -loglevel error -f lavfi -i testsrc=size=320x240:rate=10 -f lavfi -i sine=frequency=440 -t 4 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$d/item-$i.mp4" || exit 1
-done
+if [ -n "$dl" ]; then
+  d=$(dirname "$out")
+  for i in 1 2; do
+    ffmpeg -nostdin -loglevel error -f lavfi -i testsrc=size=320x240:rate=10 -f lavfi -i sine=frequency=440 -t 4 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$d/item-$i.mp4" || exit 1
+  done
+  echo "[download] done"
+fi
+echo '{"_type":"playlist","description":"Kashk 😎","title":"Post","thumbnail":"https://cdn.example/t.jpg","entries":[{"description":""},{"description":""}]}'
 `
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil { //nolint:gosec // test script
 		t.Fatal(err)
 	}
-	y := &YtDLP{Bin: script, TempDir: dir}
+	y := &YtDLP{Bin: script, TempDir: dir, Gap: -1}
 	r, err := y.Read(t.Context(), "https://www.instagram.com/p/C9xAbc123/", ReadOptions{Audio: true, Frames: true})
 	if err != nil {
 		t.Fatal(err)
@@ -94,5 +94,52 @@ done
 	r, err = y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{})
 	if err != nil || len(r.Items) != 0 || r.Caption == "" {
 		t.Fatalf("caption only: %+v %v", r, err)
+	}
+}
+
+func TestRateLimitIsNotBlocked(t *testing.T) {
+	err := classifyYtDLP(&runError{err: errors.New("exit status 1"), stderr: "ERROR: [Instagram] X: Unable to download webpage: HTTP Error 429: Too Many Requests"})
+	if !errors.Is(err, ErrReelRateLimited) || errors.Is(err, ErrReelBlocked) {
+		t.Fatalf("429: %v", err)
+	}
+	err = classifyYtDLP(&runError{err: errors.New("exit status 1"), stderr: "ERROR: [Instagram] X: login required"})
+	if !errors.Is(err, ErrReelBlocked) {
+		t.Fatalf("login: %v", err)
+	}
+}
+
+// With cookies set, yt-dlp gets a cookies file instead of --no-cookies.
+func TestReadPassesCookies(t *testing.T) {
+	dir := t.TempDir()
+	seen := filepath.Join(dir, "seen")
+	script := filepath.Join(dir, "fake-yt-dlp")
+	body := `#!/bin/sh
+prev=""; for a in "$@"; do
+  if [ "$prev" = "--cookies" ]; then cat "$a" > ` + seen + `; fi
+  if [ "$a" = "--no-cookies" ]; then echo none > ` + seen + `; fi
+  prev="$a"
+done
+echo '{"description":"cap"}'
+`
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil { //nolint:gosec // test script
+		t.Fatal(err)
+	}
+	cookies := "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc"
+	y := &YtDLP{Bin: script, TempDir: dir, Gap: -1, Cookies: func() string { return cookies }}
+	if _, err := y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "sessionid\tabc") { //nolint:gosec // test temp file
+		t.Fatalf("cookies seen %q", b)
+	}
+	y.Cookies = func() string { return "" }
+	if _, err := y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(seen); strings.TrimSpace(string(b)) != "none" { //nolint:gosec // test temp file
+		t.Fatalf("without cookies: %q", b)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "stockpot-reel-*")); len(left) != 0 {
+		t.Fatalf("temp dirs left: %v", left)
 	}
 }
