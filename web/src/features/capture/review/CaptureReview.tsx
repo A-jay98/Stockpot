@@ -39,7 +39,12 @@ function Header({ capture }: { capture: Capture }) {
   const stores = useStores()
   const store = stores.find((s) => s.id === capture.storeId)?.name ?? capture.storeText
   const title = [
-    store ?? (capture.kind === 'receipt' ? 'Receipt' : 'Your list'),
+    store ??
+      (capture.kind === 'receipt'
+        ? 'Receipt'
+        : capture.kind === 'barcode'
+          ? 'Scanned'
+          : 'Your list'),
     when(capture.purchasedAt),
   ]
     .filter(Boolean)

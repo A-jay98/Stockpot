@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/a-jay98/stockpot/internal/barcode"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
@@ -89,11 +90,11 @@ type LineUpdate struct {
 	State        Opt[string]    `json:"state"`
 }
 
-// LineAdd is capture.line.add: a line the reader missed.
+// LineAdd is capture.line.add: a line the reader missed, or the next scan
+// of a barcode capture (with the fields of a capture.create line).
 type LineAdd struct {
-	ID        uuid.UUID `json:"id"`
+	Line
 	CaptureID uuid.UUID `json:"captureId"`
-	Raw       string    `json:"raw"`
 }
 
 // Ref names a capture (cancel, undo).
@@ -109,6 +110,7 @@ const (
 	maxInputText = 5000
 	maxParts     = 50
 	maxCount     = 100
+	maxBarcode   = 220 // store-local:… or a 200-character text key
 	dateLayout   = "2006-01-02"
 )
 
@@ -263,8 +265,15 @@ func validLine(ctx context.Context, tx pgx.Tx, hh uuid.UUID, l *Line) error {
 	if err := checkSplit(l.Split); err != nil {
 		return err
 	}
-	if l.Barcode, err = cleanText("barcode", l.Barcode, 100); err != nil {
+	if l.Barcode, err = cleanText("barcode", l.Barcode, maxBarcode); err != nil {
 		return err
+	}
+	if l.Barcode != nil { // the memory key, as barcode.Learn stores it on commit
+		key, err := barcode.NormalizeKey(*l.Barcode)
+		if err != nil {
+			return err
+		}
+		l.Barcode = &key
 	}
 	if err := checkOwned(ctx, tx, hh, "product", l.ProductID, "product"); err != nil {
 		return err
@@ -594,7 +603,7 @@ func (s *Service) lineAdd(ctx context.Context, tx pgx.Tx, p LineAdd) error {
 	if _, err := loadOpen(ctx, tx, hh, p.CaptureID); err != nil {
 		return err
 	}
-	l := Line{ID: p.ID, Raw: p.Raw}
+	l := p.Line
 	if err := validLine(ctx, tx, hh, &l); err != nil {
 		return err
 	}

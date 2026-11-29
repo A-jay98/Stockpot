@@ -44,7 +44,7 @@ function feedback() {
     // not supported
   }
   const ac = audio
-  if (!ac || ac.state !== 'running') return // the buzz and the card are enough
+  if (ac?.state !== 'running') return // the buzz and the card are enough
   try {
     const osc = ac.createOscillator()
     const gain = ac.createGain()

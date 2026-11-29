@@ -257,7 +257,7 @@ func TestCommitTicksListAndLearnsBarcode(t *testing.T) {
 	other := uuid.New()
 	e.ok(t, "shopping.item.add", map[string]any{"id": other, "listId": e.list, "text": "Bread"})
 
-	l := line("raw", "LACTANTIA 2% 2L", "productId", milk, "qty", "2", "unit", "l", "barcode", "00068700115205")
+	l := line("raw", "LACTANTIA 2% 2L", "productId", milk, "qty", "2", "unit", "l", "barcode", "068700115202")
 	id := e.capture(t, map[string]any{"kind": "barcode"}, l)
 	e.ok(t, "capture.commit", map[string]any{"id": id, "lines": []any{l["id"]}, "tickList": true})
 
@@ -276,8 +276,34 @@ func TestCommitTicksListAndLearnsBarcode(t *testing.T) {
 		t.Fatal("unrelated item ticked")
 	}
 	var linked uuid.UUID
-	if err := e.pool.QueryRow(t.Context(), `SELECT product_id FROM product_barcode WHERE household_id = $1 AND code = '00068700115205'`, e.hh).Scan(&linked); err != nil || linked != milk {
+	if err := e.pool.QueryRow(t.Context(), `SELECT product_id FROM product_barcode WHERE household_id = $1 AND code = '00068700115202'`, e.hh).Scan(&linked); err != nil || linked != milk {
 		t.Fatalf("barcode: %v %v", linked, err)
+	}
+}
+
+func TestScanLinesAddedOneByOne(t *testing.T) {
+	e := newEnv(t)
+	first := line("raw", "0 68700 11520 2", "name", "Partly skimmed milk 2%", "qty", "2", "unit", "l",
+		"matchSource", "barcode", "barcode", "00068700115202")
+	id := e.capture(t, map[string]any{"kind": "barcode"}, first)
+	next := line("captureId", id, "raw", "In-store label 212345", "name", "Deli ham", "barcode", "store-local:212345",
+		"expiresOn", "2026-12-05", "expiryKind", "use_by")
+	e.ok(t, "capture.line.add", next)
+	// A code that is not a valid key is refused when the line is added, not at commit.
+	if r := e.apply(t, cmd("capture.line.add", line("captureId", id, "raw", "x", "barcode", "4006381333932"))); r.Status == commands.StatusApplied {
+		t.Fatal("bad barcode accepted")
+	}
+	e.ok(t, "capture.commit", map[string]any{"id": id, "lines": []any{first["id"], next["id"]}})
+	var n int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM product_barcode b JOIN product p ON p.id = b.product_id
+		WHERE b.household_id = $1 AND b.deleted_at IS NULL AND (b.code, p.name) IN (('00068700115202', 'Partly skimmed milk 2%'), ('store-local:212345', 'Deli ham'))`,
+		e.hh).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("learned %d (%v)", n, err)
+	}
+	var on string
+	if err := e.pool.QueryRow(t.Context(), `SELECT s.expires_on::text FROM stock_item s JOIN capture_line l ON s.id = l.stock_item_ids[1] WHERE l.id = $1`,
+		next["id"]).Scan(&on); err != nil || on != "2026-12-05" {
+		t.Fatalf("expiry %q (%v)", on, err)
 	}
 }
 

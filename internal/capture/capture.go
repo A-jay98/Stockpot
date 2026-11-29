@@ -124,5 +124,8 @@ func PartID(line uuid.UUID, i int) uuid.UUID {
 // ProductID is the id a line's new product is created under.
 func ProductID(line uuid.UUID) uuid.UUID { return uuid.NewSHA1(line, []byte("capture.product")) }
 
+// BarcodeID is the product_barcode row a scanned line creates on commit.
+func BarcodeID(line uuid.UUID) uuid.UUID { return uuid.NewSHA1(line, []byte("capture.barcode")) }
+
 // EventID is the stock event op ("add", "split", "undo") writes for item.
 func EventID(item uuid.UUID, op string) uuid.UUID { return uuid.NewSHA1(item, []byte("capture."+op)) }

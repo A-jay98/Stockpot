@@ -159,7 +159,7 @@ export function CatalogPage() {
               }
             />
           </div>
-          {/* Until the Capture admin page exists (m3-3), barcode numbers live with the catalog. */}
+          {/* Also in the Capture admin slot: remove here when m3-3 routes that page. */}
           <BarcodeTiles />
 
           <Section title="Runs">

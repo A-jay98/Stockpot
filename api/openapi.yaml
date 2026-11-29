@@ -3958,8 +3958,9 @@ components:
           enum: [proposed, needs_you, skipped]
           nullable: true
         barcode:
+          description: The memory key of a scanned code (gs1.ts parseCode(raw, format).key); remembered on commit.
           type: string
-          maxLength: 100
+          maxLength: 220
           nullable: true
     CmdCaptureCreate:
       description: |
@@ -4081,7 +4082,8 @@ components:
               enum: [proposed, needs_you, skipped]
     CmdCaptureLineAdd:
       description: |
-        Add a line the reader missed.
+        Add a line the reader missed, or the next scan of a barcode
+        capture (any field of a capture.create line).
       type: object
       required: [id, type, payload, clientTime]
       additionalProperties: false
@@ -4110,6 +4112,74 @@ components:
               type: string
               minLength: 1
               maxLength: 300
+            name:
+              type: string
+              maxLength: 200
+              nullable: true
+            qty:
+              type: string
+              pattern: '^[0-9]+(\.[0-9]+)?$'
+              nullable: true
+            unit:
+              type: string
+              maxLength: 16
+              nullable: true
+            count:
+              type: integer
+              minimum: 1
+              maximum: 100
+              nullable: true
+            priceCents:
+              type: integer
+              nullable: true
+            kind:
+              type: string
+              enum: [food, not_food, unclear]
+              nullable: true
+            productId:
+              type: string
+              format: uuid
+              nullable: true
+            ingredientId:
+              type: string
+              format: uuid
+              nullable: true
+            matchSource:
+              type: string
+              enum: [memory, barcode, rule, llm, user, none]
+              nullable: true
+            matchConfidence:
+              type: number
+              minimum: 0
+              maximum: 1
+              nullable: true
+            locationId:
+              type: string
+              format: uuid
+              nullable: true
+            expiresOn:
+              type: string
+              format: date
+              nullable: true
+            expiryKind:
+              type: string
+              enum: [use_by, best_before]
+              nullable: true
+            amountKind:
+              type: string
+              enum: [exact, portions, level]
+              nullable: true
+            split:
+              $ref: "#/components/schemas/CaptureSplit"
+            state:
+              type: string
+              enum: [proposed, needs_you, skipped]
+              nullable: true
+            barcode:
+              description: The memory key of a scanned code (gs1.ts parseCode(raw, format).key); remembered on commit.
+              type: string
+              maxLength: 220
+              nullable: true
     CmdCaptureCancel:
       description: |
         Drop a capture that wasn't added.

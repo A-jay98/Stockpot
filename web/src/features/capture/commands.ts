@@ -4,7 +4,8 @@ import type { Capture, CaptureLine, CaptureSplit } from '../../offline/replica'
 import '../catalog/commands'
 import { today } from '../inventory/dates'
 import '../inventory/commands'
-import { eventId } from './ids'
+import { learnBarcode } from '../scan/commands'
+import { barcodeId, eventId } from './ids'
 import { commitPlan, type PlanContext } from './plan'
 
 /**
@@ -302,6 +303,8 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
         })
       }
     }
+    if (e.line.barcode)
+      await learnBarcode(db, barcodeId(e.line.id), e.productId, e.line.barcode, clientTime)
     await db.capture_line.put({
       ...e.line,
       state: 'added',

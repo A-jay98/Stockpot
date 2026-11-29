@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/a-jay98/stockpot/internal/barcode"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
@@ -168,7 +169,7 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 			}
 		}
 		if l.Barcode != nil {
-			if err := linkBarcode(ctx, tx, hh, *l.Barcode, product); err != nil {
+			if err := barcode.Learn(ctx, tx, hh, BarcodeID(l.ID), product, *l.Barcode); err != nil {
 				return err
 			}
 		}
@@ -387,14 +388,6 @@ func tick(ctx context.Context, tx pgx.Tx, hh, product, stock uuid.UUID, at time.
 	}
 	_, err = tx.Exec(ctx, `UPDATE shopping_item SET checked_at = $2, checked_by = $3, stock_item_id = $4 WHERE id = $1`, id, at, user, stock)
 	return &id, err
-}
-
-// linkBarcode remembers that code is product (relinking moves it).
-func linkBarcode(ctx context.Context, tx pgx.Tx, hh uuid.UUID, code string, product uuid.UUID) error {
-	_, err := tx.Exec(ctx, `INSERT INTO product_barcode (household_id, product_id, code) VALUES ($1, $2, $3)
-		ON CONFLICT (household_id, code) WHERE deleted_at IS NULL DO UPDATE SET product_id = EXCLUDED.product_id
-		WHERE product_barcode.product_id <> EXCLUDED.product_id`, hh, product, code)
-	return err
 }
 
 func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {

@@ -14,5 +14,8 @@ export const partId = (lineId: string, i: number) => v5(`capture.part.${i}`, lin
 /** The id a line's new product is created under. */
 export const productId = (lineId: string) => v5('capture.product', lineId)
 
+/** The barcode link a scanned line makes on commit. */
+export const barcodeId = (lineId: string) => v5('capture.barcode', lineId)
+
 /** The stock event `op` ("add", "split", "undo") writes for an item. */
 export const eventId = (item: string, op: 'add' | 'split' | 'undo') => v5(`capture.${op}`, item)
