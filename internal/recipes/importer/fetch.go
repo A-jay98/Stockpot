@@ -305,6 +305,8 @@ type Fetcher struct {
 	client  *http.Client
 	policy  AddrPolicy
 	anyPort bool // tests: httptest servers listen on random ports
+	// hosts, when set, are the only hosts it fetches from (every hop).
+	hosts []string
 }
 
 // NewFetcher returns a fetcher that only connects where policy allows.
@@ -340,10 +342,32 @@ func NewFetcher(policy AddrPolicy) *Fetcher {
 			if len(via) > maxRedirects {
 				return ErrTooManyHops
 			}
-			return checkURL(req.URL)
+			if err := checkURL(req.URL); err != nil {
+				return err
+			}
+			return f.checkHost(req.URL)
 		},
 	}
 	return f
+}
+
+// ErrHostNotAllowed means a restricted fetcher was asked for another host.
+var ErrHostNotAllowed = errors.New("host not allowed")
+
+// Restrict returns a fetcher with the same address policy that only
+// fetches from hosts, including on redirects (Open Food Facts images).
+func (f *Fetcher) Restrict(hosts ...string) *Fetcher {
+	r := NewFetcher(f.policy)
+	r.anyPort = f.anyPort
+	r.hosts = slices.Clone(hosts)
+	return r
+}
+
+func (f *Fetcher) checkHost(u *url.URL) error {
+	if len(f.hosts) > 0 && !slices.Contains(f.hosts, strings.ToLower(u.Hostname())) {
+		return fmt.Errorf("%w: %s", ErrHostNotAllowed, u.Hostname())
+	}
+	return nil
 }
 
 func checkURL(u *url.URL) error {
@@ -407,6 +431,9 @@ func (f *Fetcher) do(ctx context.Context, raw, accept string, limit int64, okTyp
 	if err != nil {
 		return Page{}, err
 	}
+	if err := f.checkHost(u); err != nil {
+		return Page{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -450,7 +477,7 @@ func (f *Fetcher) do(ctx context.Context, raw, accept string, limit int64, okTyp
 // classifyTransport keeps policy and redirect errors recognizable and folds
 // the rest into ErrFetchNetwork.
 func classifyTransport(err error) error {
-	for _, e := range []error{ErrBlockedAddress, ErrTooManyHops, ErrBadURL} {
+	for _, e := range []error{ErrBlockedAddress, ErrTooManyHops, ErrBadURL, ErrHostNotAllowed} {
 		if errors.Is(err, e) {
 			return fmt.Errorf("%w", unwrapTo(err, e))
 		}

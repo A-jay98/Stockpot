@@ -248,3 +248,25 @@ func TestParseAddrList(t *testing.T) {
 		t.Fatal("hostname accepted")
 	}
 }
+
+func TestFetchRestrictedHosts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/away" {
+			http.Redirect(w, r, strings.Replace("http://"+r.Host+"/ok", "127.0.0.1", "localhost", 1), http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	f := testFetcher(loopbackOK).Restrict("127.0.0.1")
+	if _, _, err := f.FetchPage(t.Context(), srv.URL+"/ok"); err != nil {
+		t.Fatalf("allowed host: %v", err)
+	}
+	if _, _, err := f.FetchPage(t.Context(), strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)); !errors.Is(err, ErrHostNotAllowed) {
+		t.Fatalf("other host: %v", err)
+	}
+	if _, _, err := f.FetchPage(t.Context(), srv.URL+"/away"); !errors.Is(err, ErrHostNotAllowed) {
+		t.Fatalf("redirect to other host: %v", err)
+	}
+}
