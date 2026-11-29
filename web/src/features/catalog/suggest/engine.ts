@@ -306,7 +306,16 @@ export function search(index: Index, raw: string, now = Date.now()): SearchResul
       b.rank - a.rank ||
       a.entry.name.length - b.entry.name.length,
   )
-  const top = out.slice(0, MAX_RESULTS)
+  // A bare ingredient only when no product for it matched on its own name: "milk" lists Whole
+  // milk and not Milk too, while "rice" still lists Rice above "برنج".
+  const covered = new Set(
+    out.flatMap((s) =>
+      s.direct && s.entry.kind === 'product' && s.entry.ingredientId ? [s.entry.ingredientId] : [],
+    ),
+  )
+  const top = out
+    .filter((s) => s.entry.kind !== 'ingredient' || !covered.has(s.entry.ingredientId ?? ''))
+    .slice(0, MAX_RESULTS)
   const first = top[0]
   if (first?.confident) first.ghost = ghostFor(first.entry.name, parsed, raw)
   return { parsed, suggestions: top }

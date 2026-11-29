@@ -533,3 +533,20 @@ test('a product named like its ingredient still stands in for it', () => {
   })
   expect(search(index, 'avocado', NOW).suggestions.map((s) => s.entry.key)).toEqual(['p:p-avo:'])
 })
+
+test('a product matched on its own name hides its bare ingredient', () => {
+  const milk = ing('i-milk', 'Milk', { plural: null })
+  const butter = ing('i-butter', 'Butter', { plural: null })
+  const index = buildIndex({
+    stores,
+    ingredients: [milk, butter],
+    products: [
+      prod('p-whole', 'Whole milk', { ingredientId: milk.id }),
+      prod('p-kerry', 'Kerrygold', { ingredientId: butter.id }),
+    ],
+    stats: [],
+  })
+  const names = (q: string) => search(index, q, NOW).suggestions.map((s) => s.entry.name)
+  expect(names('milk')).toEqual(['Whole milk'])
+  expect(names('butter')).toEqual(['Butter', 'Kerrygold'])
+})
