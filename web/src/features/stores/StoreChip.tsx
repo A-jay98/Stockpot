@@ -9,17 +9,20 @@ export function StoreBadge({
   store,
   size = 18,
   ringed = false,
+  labelled = false,
 }: {
   store: StoreLike
   size?: number
   /** Outline it, for a badge on its own brand colour. */
   ringed?: boolean
+  /** Name the brand to screen readers, where the text beside a logo badge leaves it out. */
+  labelled?: boolean
 }) {
   const look = storeLook(store)
   if (look.logo)
     return (
       <span
-        aria-hidden
+        {...(labelled ? { role: 'img', 'aria-label': look.brand } : { 'aria-hidden': true })}
         className="inline-flex shrink-0 items-center rounded-[4px] bg-white px-1"
         style={{ height: size }}
       >

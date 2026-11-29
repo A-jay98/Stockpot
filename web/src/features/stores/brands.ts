@@ -169,6 +169,8 @@ export function nameWithoutBrand(name: string, b: Brand): string {
     .map(words)
     .filter(Boolean)
     .sort((x, y) => y.length - x.length)
+  // The name is just the brand, maybe spelled with accents ("Métro") the regex below can't see.
+  if (aliases.includes(words(name))) return ''
   for (const a of aliases) {
     const re = new RegExp(`(^|[^a-z0-9])${a.split(' ').join('[^a-z0-9]+')}(?![a-z0-9])`, 'i')
     const m = re.exec(name)

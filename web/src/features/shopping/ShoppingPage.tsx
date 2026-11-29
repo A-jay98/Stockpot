@@ -315,7 +315,7 @@ export function ShoppingPage() {
                   <span className="t-body-sm flex min-w-0 items-center gap-1 text-ink-muted">
                     {r.storeIds.map((id) => {
                       const s = storeById.get(id)
-                      return s && <StoreBadge key={id} store={s} size={16} />
+                      return s && <StoreBadge key={id} store={s} size={16} labelled />
                     })}
                     <span className="truncate">
                       {[
@@ -506,8 +506,8 @@ function GroupTitle({ store, title }: { store?: Store; title: string }) {
   return (
     <>
       <StoreBadge store={store} size={20} />
-      <span className="sr-only">{look.brand}</span>
-      {look.rest}
+      <span className="sr-only">{store.name}</span>
+      <span aria-hidden>{look.rest}</span>
     </>
   )
 }

@@ -29,6 +29,7 @@ test('logo brands show their logo and the rest of the store name', () => {
   expect(nameWithoutBrand("Trader Joe's - Main St", b("Trader Joe's"))).toBe('Main St')
   expect(nameWithoutBrand('T&T Supermarket Metrotown', b('T&T Supermarket'))).toBe('Metrotown')
   expect(nameWithoutBrand('Save-On-Foods', b('Save-On-Foods'))).toBe('')
+  expect(nameWithoutBrand('Métro', b('Metro'))).toBe('')
   expect(storeLook({ name: 'Lidl', color: null }).logo).toBeUndefined()
 })
 
