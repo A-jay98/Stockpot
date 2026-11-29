@@ -5,7 +5,7 @@ import { api, unwrap } from '../../api/client'
 import { Button, Field, Input } from '../../ui'
 import { AuthLayout, FormError } from './AuthLayout'
 import { authErrorMessage } from './errors'
-import { enroll, homeFor, type Me, meKey, useMe } from './session'
+import { enroll, homeFor, type Me, setMe, useMe } from './session'
 
 function decodeCode(raw: string) {
   try {
@@ -40,7 +40,7 @@ export function InvitePage() {
       const account = await action()
       // A new account or a newly active household: nothing cached still applies.
       qc.clear()
-      qc.setQueryData(meKey, account)
+      setMe(qc, account)
       await navigate(homeFor(account), { replace: true })
     } catch (e) {
       setError(authErrorMessage(e))

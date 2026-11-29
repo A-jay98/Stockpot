@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '../../api/client'
 import { ApiError } from '../../api/problem'
@@ -12,20 +12,59 @@ type CeremonyStart = components['schemas']['CeremonyStart']
 
 export const meKey = ['me'] as const
 
+const LAST_ME = 'stockpot.me'
+
+/**
+ * The account this device last saw signed in, so the app still opens offline (or while the
+ * server is down) with the local replica. Cleared on a 401 and on sign-out.
+ */
+export const lastMe = {
+  get(): Me | null {
+    try {
+      const raw = localStorage.getItem(LAST_ME)
+      return raw ? (JSON.parse(raw) as Me) : null
+    } catch {
+      return null
+    }
+  },
+  set(me: Me | null) {
+    try {
+      if (me) localStorage.setItem(LAST_ME, JSON.stringify(me))
+      else localStorage.removeItem(LAST_ME)
+    } catch {
+      // storage unavailable (private mode): offline start just isn't possible
+    }
+  },
+}
+
+/** Fetches /v1/me. A failure to reach the server answers with the last known account. */
+export async function fetchMe(): Promise<Me | null> {
+  try {
+    const me = await unwrap(api.GET('/v1/me'))
+    lastMe.set(me)
+    return me
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      lastMe.set(null)
+      return null
+    }
+    const unreachable = !(e instanceof ApiError) || e.status >= 500
+    const known = unreachable ? lastMe.get() : null
+    if (known) return known
+    throw e
+  }
+}
+
+/** Stores a freshly signed-in (or switched) account for this session and for offline starts. */
+export function setMe(qc: QueryClient, me: Me) {
+  lastMe.set(me)
+  qc.setQueryData(meKey, me)
+}
+
 /** The signed-in account, or null when there is no session. */
 export function useMe() {
-  return useQuery({
-    queryKey: meKey,
-    queryFn: async (): Promise<Me | null> => {
-      try {
-        return await unwrap(api.GET('/v1/me'))
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) return null
-        throw e
-      }
-    },
-    staleTime: 30_000,
-  })
+  // 'always': offline, the query still runs and answers from the last known account.
+  return useQuery({ queryKey: meKey, queryFn: fetchMe, staleTime: 30_000, networkMode: 'always' })
 }
 
 export function useSetupStatus() {
@@ -84,6 +123,7 @@ export function useSignOut() {
     onSettled: (_data, error) => {
       if (error?.message === 'cancelled') return
       void resetReplica() // the replica is the previous user's data
+      lastMe.set(null)
       qc.clear()
       void navigate('/login', { replace: true })
     },
@@ -100,7 +140,7 @@ export function useSwitchHousehold() {
     onSuccess: (me) => {
       // Everything household-scoped is stale now (useReplicaSync clears the replica).
       qc.clear()
-      qc.setQueryData(meKey, me)
+      setMe(qc, me)
     },
   })
 }

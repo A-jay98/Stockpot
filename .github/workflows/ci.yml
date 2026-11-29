@@ -48,3 +48,21 @@ jobs:
       - name: Stop Postgres
         if: always()
         run: nix develop -c make db-down
+
+  e2e:
+    # Browser tests on the real stack (Postgres, API, built PWA); see scripts/e2e.sh.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: Install web dependencies
+        run: nix develop .#e2e -c make web-install
+
+      - name: End-to-end tests
+        run: nix develop .#e2e -c make e2e
+
+      - name: Stop Postgres
+        if: always()
+        run: nix develop .#e2e -c make db-down

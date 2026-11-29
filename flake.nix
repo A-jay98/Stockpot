@@ -56,6 +56,14 @@
             treefmt.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
           ];
         };
+        # `make e2e`: the default shell plus Playwright's browsers. The `playwright` version in
+        # web/package.json must equal pkgs.playwright-driver.version, or it won't find them.
+        e2e = pkgs.mkShell {
+          inputsFrom = [ self.devShells.${pkgs.stdenv.hostPlatform.system}.default ];
+          packages = [ pkgs.curl ];
+          PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers;
+          PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
+        };
       });
 
       formatter = forAllSystems (pkgs: treefmt.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper);
