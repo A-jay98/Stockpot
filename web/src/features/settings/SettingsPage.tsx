@@ -1,4 +1,4 @@
-import { Bell, MapPin, Store, Timer, UserRound } from 'lucide-react'
+import { Bell, MapPin, Store, Tags, Timer, UserRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { Page } from '../../app/Page'
 import { List, ListItem, Switch } from '../../ui'
@@ -36,6 +36,14 @@ export function SettingsPage() {
         </ListItem>
         <ListItem asChild leading={<Timer />} title="Food rules" subtitle="How long things keep">
           <Link to="/settings/food-rules" />
+        </ListItem>
+        <ListItem
+          asChild
+          leading={<Tags />}
+          title="Learned names"
+          subtitle="What your names mean, fix or forget them"
+        >
+          <Link to="/settings/names" />
         </ListItem>
         <ListItem
           asChild
