@@ -19,15 +19,19 @@ const LAST_ME = 'stockpot.me'
  * server is down) with the local replica. Cleared on a 401 and on sign-out.
  */
 export const lastMe = {
+  /** Bumped by every forget, so a /v1/me answer that was already in flight can't restore it. */
+  generation: 0,
   get(): Me | null {
     try {
       const raw = localStorage.getItem(LAST_ME)
-      return raw ? (JSON.parse(raw) as Me) : null
+      const me = raw ? (JSON.parse(raw) as Partial<Me>) : null
+      return me?.user?.id && me.user.status ? (me as Me) : null
     } catch {
       return null
     }
   },
   set(me: Me | null) {
+    if (!me) this.generation++
     try {
       if (me) localStorage.setItem(LAST_ME, JSON.stringify(me))
       else localStorage.removeItem(LAST_ME)
@@ -39,9 +43,10 @@ export const lastMe = {
 
 /** Fetches /v1/me. A failure to reach the server answers with the last known account. */
 export async function fetchMe(): Promise<Me | null> {
+  const generation = lastMe.generation
   try {
     const me = await unwrap(api.GET('/v1/me'))
-    lastMe.set(me)
+    if (lastMe.generation === generation) lastMe.set(me)
     return me
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {

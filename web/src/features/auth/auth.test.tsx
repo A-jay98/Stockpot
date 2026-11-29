@@ -170,3 +170,17 @@ test('offline with no account seen yet, the session check fails as before', asyn
   }
   await expect(fetchMe()).rejects.toThrow('Failed to fetch')
 })
+
+test('signing out wins over a /v1/me answer already in flight', async () => {
+  let answer: ((r: Response) => void) | undefined
+  routes['GET /api/v1/me'] = () =>
+    new Promise<Response>((r) => {
+      answer = r
+    })
+  const pending = fetchMe()
+  await waitFor(() => expect(answer).toBeDefined())
+  lastMe.set(null) // sign-out
+  answer?.(jsonResponse(adminMe))
+  await expect(pending).resolves.toEqual(adminMe)
+  expect(lastMe.get()).toBeNull()
+})

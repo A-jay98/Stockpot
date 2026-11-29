@@ -6,6 +6,7 @@
 // (see `make e2e`). Seeds its own household through psql, so run it on a scratch database.
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, devices } from 'playwright'
@@ -107,7 +108,9 @@ async function settled(page, timeout = 20_000) {
 
 /** On a failed step: saves a screenshot and prints the page text, then rethrows. */
 async function explain(page, error) {
-  const shot = join(tmpdir(), `offline-putaway-${Date.now()}.png`)
+  const dir = process.env.E2E_ARTIFACTS ?? tmpdir()
+  mkdirSync(dir, { recursive: true })
+  const shot = join(dir, `offline-putaway-${Date.now()}.png`)
   await page.screenshot({ path: shot })
   console.log(
     `  screenshot: ${shot}\n  page text: ${await page.evaluate(() => document.body.textContent)}`,
@@ -157,7 +160,7 @@ async function open(browser, token) {
     },
   ])
   const page = await ctx.newPage()
-  page.on('pageerror', (e) => console.log('  page error:', e.message))
+  page.on('pageerror', (e) => check(`no uncaught page error (${e.message})`, false))
   page.on('console', (m) => {
     // Failed requests while the network is off are expected.
     if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|Failed to fetch/.test(m.text()))
@@ -168,7 +171,11 @@ async function open(browser, token) {
   await page.evaluate(() => navigator.serviceWorker.ready)
   if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload()
   await page.getByLabel('Item name').waitFor()
-  await settled(page)
+  const { r, ghosts } = await settled(page)
+  check(
+    'first sync complete',
+    r.outbox.length === 0 && ghosts.length === 0 && r.shopping_list.length > 0,
+  )
   return { ctx, page }
 }
 
@@ -199,8 +206,7 @@ async function putAwayOffline(page, ctx, names, { addFirst = [], tick = true, be
   )
   check('offline: commands queued', offline.outbox.length > 0)
   if (beforeOnline) beforeOnline()
-  await ctx.setOffline(false)
-  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await ctx.setOffline(false) // the app syncs on the browser's own "online" event
   return settled(page)
 }
 
@@ -213,6 +219,7 @@ function assertSynced(label, hh, r, ghosts, want) {
     r.outbox.map((o) => [o.type, o.status, o.error]),
   )
   check(`${label}: server has ${want.length} stock rows`, s.stock.length === want.length, s.stock)
+  check(`${label}: no local-only stock rows`, r.stock_item.length === s.stock.length, r.stock_item)
   for (const st of s.stock) {
     const local = r.stock_item.find((x) => x.id === st.id)
     check(`${label}: ${st.name} stock row has a live product`, !!st.product_id && st.live, st)
@@ -236,10 +243,20 @@ function assertSynced(label, hh, r, ghosts, want) {
   return s
 }
 
+/** Runs one case; a thrown step fails it without skipping the others. */
+async function scenario(name, run) {
+  console.log(`-- ${name}`)
+  try {
+    await run()
+  } catch (e) {
+    check(`${name}: ran to the end`, false, e.message)
+  }
+}
+
 const browser = await chromium.launch()
 try {
   // 1. Free text that matches nothing, plus free text naming an existing product (plural, case).
-  {
+  await scenario('free text', async () => {
     const { ids, token } = seedHousehold()
     const { ctx, page } = await open(browser, token)
     const { r, ghosts } = await putAwayOffline(page, ctx, ['Zorbleberry jam', 'Tomato'], {
@@ -256,9 +273,9 @@ try {
       s.products,
     )
     await ctx.close()
-  }
+  })
   // 2. Ticked offline first (no put-away yet), put away later in the same offline session.
-  {
+  await scenario('tick then put away', async () => {
     const { ids, token } = seedHousehold()
     const { ctx, page } = await open(browser, token)
     await ctx.setOffline(true)
@@ -271,9 +288,9 @@ try {
     const { r, ghosts } = await putAwayOffline(page, ctx, ['Quargel cheese'], { tick: false })
     assertSynced('tick then put away', ids.household, r, ghosts, ['Quargel cheese'])
     await ctx.close()
-  }
+  })
   // 3. Legacy items without a product: one new name, one naming an existing product.
-  {
+  await scenario('legacy', async () => {
     const { ids, token } = seedHousehold()
     legacyItem(ids.household, ids.list, 'Old-style kumquats')
     legacyItem(ids.household, ids.list, 'tomato')
@@ -291,9 +308,9 @@ try {
       s.stock.some((x) => x.product_id === ids.tomato),
     )
     await ctx.close()
-  }
+  })
   // 4. The server rejects the tick: the list was deleted on another device meanwhile.
-  {
+  await scenario('rejected', async () => {
     const { ids, token } = seedHousehold()
     const { ctx, page } = await open(browser, token)
     const { r, ghosts } = await putAwayOffline(page, ctx, ['Vanishing figs'], {
@@ -318,7 +335,7 @@ try {
       r.product.filter((p) => p.rev === 0),
     )
     await ctx.close()
-  }
+  })
 } finally {
   await browser.close()
 }

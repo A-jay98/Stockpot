@@ -1,22 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { Clock } from 'lucide-react'
 import { Navigate } from 'react-router'
-import { api, unwrap } from '../../api/client'
 import { Button } from '../../ui'
 import { AuthLayout } from './AuthLayout'
-import { meKey, useSignOut } from './session'
+import { fetchMe, meKey, useSignOut } from './session'
 
 /** Waiting room for users an admin hasn't approved yet; checks back periodically. */
 export function PendingPage() {
   const me = useQuery({
     queryKey: meKey,
-    queryFn: () => unwrap(api.GET('/v1/me')),
+    queryFn: fetchMe,
     refetchInterval: 15_000,
     retry: false,
   })
   const signOut = useSignOut()
 
-  if (me.isError) return <Navigate to="/login" replace />
+  if (me.isError || me.data === null) return <Navigate to="/login" replace />
   if (me.data && me.data.user.status !== 'pending') return <Navigate to="/" replace />
 
   return (

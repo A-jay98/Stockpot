@@ -17,8 +17,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A dev server already on these ports would answer instead of the stack under test.
+for port in 8080 5173; do
+	if curl -s -o /dev/null "http://127.0.0.1:$port/"; then
+		echo "port $port is in use; stop the dev server first" >&2
+		exit 1
+	fi
+done
+
 if [[ -z ${STOCKPOT_E2E_DATABASE_URL:-} ]]; then
-	dropdb --if-exists stockpot_e2e
+	dropdb --if-exists --force stockpot_e2e
 	createdb stockpot_e2e
 	STOCKPOT_E2E_DATABASE_URL="postgres://${PGUSER}@127.0.0.1:${PGPORT}/stockpot_e2e?sslmode=disable"
 fi
@@ -37,7 +45,8 @@ go build -o "$workdir/stockpot" ./cmd/stockpot
 pids+=($!)
 
 (cd web && pnpm -s build >/dev/null)
-(cd web && exec pnpm -s exec vite preview --port 5173 --strictPort) >"$workdir/preview.log" 2>&1 &
+# vite itself, not through pnpm, so the kill on exit reaches it.
+(cd web && exec node_modules/.bin/vite preview --port 5173 --strictPort) >"$workdir/preview.log" 2>&1 &
 pids+=($!)
 
 wait_for() {
@@ -51,6 +60,13 @@ wait_for() {
 }
 wait_for http://127.0.0.1:8080/api/health
 wait_for http://localhost:5173/
+for p in "${pids[@]}"; do
+	kill -0 "$p" 2>/dev/null || {
+		echo "a server exited early" >&2
+		cat "$workdir"/*.log >&2
+		exit 1
+	}
+done
 
 status=0
 for t in web/e2e/*.mjs; do
@@ -60,5 +76,7 @@ done
 if [[ $status -ne 0 ]]; then
 	echo "== server log (tail)"
 	tail -n 50 "$workdir/serve.log"
+	echo "== preview log (tail)"
+	tail -n 20 "$workdir/preview.log"
 fi
 exit $status
