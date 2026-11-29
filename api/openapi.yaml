@@ -50,6 +50,8 @@ tags:
     description: Recipe helpers that need the server - chat, swaps and ideas (recipes themselves sync as commands).
   - name: reports
     description: Problem reports from the app, reviewed by an LLM and the admin.
+  - name: capture
+    description: Fast capture (receipts, typed lists, scans); captures sync as commands.
   - name: barcodes
     description: Barcode lookups - household memory, the Open Food Facts cache and Open Food Facts.
 paths:
@@ -3787,6 +3789,12 @@ components:
         - $ref: "#/components/schemas/CmdRecipeImportRetry"
         - $ref: "#/components/schemas/CmdRecipeImportCancel"
         - $ref: "#/components/schemas/CmdRecipeImportProvide"
+        - $ref: "#/components/schemas/CmdCaptureCreate"
+        - $ref: "#/components/schemas/CmdCaptureLineUpdate"
+        - $ref: "#/components/schemas/CmdCaptureLineAdd"
+        - $ref: "#/components/schemas/CmdCaptureCancel"
+        - $ref: "#/components/schemas/CmdCaptureCommit"
+        - $ref: "#/components/schemas/CmdCaptureUndo"
         - $ref: "#/components/schemas/CmdCatalogBarcodeLink"
         - $ref: "#/components/schemas/CmdCatalogBarcodeUnlink"
       discriminator:
@@ -3842,8 +3850,355 @@ components:
           recipe.import.retry: "#/components/schemas/CmdRecipeImportRetry"
           recipe.import.cancel: "#/components/schemas/CmdRecipeImportCancel"
           recipe.import.provide: "#/components/schemas/CmdRecipeImportProvide"
+          capture.create: "#/components/schemas/CmdCaptureCreate"
+          capture.line.update: "#/components/schemas/CmdCaptureLineUpdate"
+          capture.line.add: "#/components/schemas/CmdCaptureLineAdd"
+          capture.cancel: "#/components/schemas/CmdCaptureCancel"
+          capture.commit: "#/components/schemas/CmdCaptureCommit"
+          capture.undo: "#/components/schemas/CmdCaptureUndo"
           catalog.barcode.link: "#/components/schemas/CmdCatalogBarcodeLink"
           catalog.barcode.unlink: "#/components/schemas/CmdCatalogBarcodeUnlink"
+    CaptureSplit:
+      description: |
+        Split a line into portions (tag capture): `parts` items in
+        `locationId` (else the line's location), sharing the amount equally,
+        or taking `amounts` (one per part, in the line's unit or portions).
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [parts]
+      properties:
+        parts:
+          type: integer
+          minimum: 1
+          maximum: 50
+        locationId:
+          type: string
+          format: uuid
+          nullable: true
+        amounts:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            pattern: '^[0-9]+(\.[0-9]+)?$'
+    CaptureLineInput:
+      description: One line of a new capture (client-parsed text, voice or scans).
+      type: object
+      additionalProperties: false
+      required: [id, raw]
+      properties:
+        id:
+          type: string
+          format: uuid
+        raw:
+          type: string
+          maxLength: 300
+        name:
+          type: string
+          maxLength: 200
+          nullable: true
+        qty:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+          nullable: true
+        unit:
+          type: string
+          maxLength: 16
+          nullable: true
+        count:
+          type: integer
+          minimum: 1
+          maximum: 100
+          nullable: true
+        priceCents:
+          type: integer
+          nullable: true
+        kind:
+          type: string
+          enum: [food, not_food, unclear]
+          nullable: true
+        productId:
+          type: string
+          format: uuid
+          nullable: true
+        ingredientId:
+          type: string
+          format: uuid
+          nullable: true
+        matchSource:
+          type: string
+          enum: [memory, barcode, rule, llm, user, none]
+          nullable: true
+        matchConfidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        locationId:
+          type: string
+          format: uuid
+          nullable: true
+        expiresOn:
+          type: string
+          format: date
+          nullable: true
+        expiryKind:
+          type: string
+          enum: [use_by, best_before]
+          nullable: true
+        amountKind:
+          type: string
+          enum: [exact, portions, level]
+          nullable: true
+        split:
+          $ref: "#/components/schemas/CaptureSplit"
+        state:
+          type: string
+          enum: [proposed, needs_you, skipped]
+          nullable: true
+        barcode:
+          type: string
+          maxLength: 100
+          nullable: true
+    CmdCaptureCreate:
+      description: |
+        Start a capture (tag capture). A receipt carries 1-3 photos and is
+        read by the receipt job (`queued`); text, voice and barcode captures
+        carry the lines the client parsed and land in `review`.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.create]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, kind]
+          properties:
+            id:
+              type: string
+              format: uuid
+            kind:
+              type: string
+              enum: [receipt, text, voice, barcode]
+            blobRefs:
+              type: array
+              maxItems: 3
+              items:
+                type: string
+                pattern: '^[0-9a-f]{64}$'
+            inputText:
+              type: string
+              maxLength: 5000
+              nullable: true
+            storeId:
+              type: string
+              format: uuid
+              nullable: true
+            lines:
+              type: array
+              maxItems: 200
+              items:
+                $ref: "#/components/schemas/CaptureLineInput"
+    CmdCaptureLineUpdate:
+      description: |
+        Fix one line of a capture in review (last writer wins). Picking a
+        product or naming one makes it the user's match.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.line.update]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              maxLength: 200
+              nullable: true
+            productId:
+              type: string
+              format: uuid
+              nullable: true
+            ingredientId:
+              type: string
+              format: uuid
+              nullable: true
+            qty:
+              type: string
+              pattern: '^[0-9]+(\.[0-9]+)?$'
+              nullable: true
+            unit:
+              type: string
+              maxLength: 16
+              nullable: true
+            count:
+              type: integer
+              minimum: 1
+              maximum: 100
+              nullable: true
+            amountKind:
+              type: string
+              enum: [exact, portions, level]
+            locationId:
+              type: string
+              format: uuid
+              nullable: true
+            expiresOn:
+              type: string
+              format: date
+              nullable: true
+            expiryKind:
+              type: string
+              enum: [use_by, best_before]
+              nullable: true
+            split:
+              $ref: "#/components/schemas/CaptureSplit"
+            state:
+              type: string
+              enum: [proposed, needs_you, skipped]
+    CmdCaptureLineAdd:
+      description: |
+        Add a line the reader missed.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.line.add]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, captureId, raw]
+          properties:
+            id:
+              type: string
+              format: uuid
+            captureId:
+              type: string
+              format: uuid
+            raw:
+              type: string
+              minLength: 1
+              maxLength: 300
+    CmdCaptureCancel:
+      description: |
+        Drop a capture that wasn't added.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.cancel]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+    CmdCaptureCommit:
+      description: |
+        Add the given lines to inventory in one transaction: ensure each
+        product, add the stock (split into portions when asked), record the
+        purchase with the capture's store and date, tick matching list items
+        (`tickList`), and remember scanned barcodes. Ids are derived from the
+        line id (uuidv5 "capture.item", "capture.part.N", "capture.product").
+        A line whose product was deleted meanwhile is skipped and listed in
+        `summary.gone`.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.commit]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, lines]
+          properties:
+            id:
+              type: string
+              format: uuid
+            lines:
+              type: array
+              maxItems: 200
+              items:
+                type: string
+                format: uuid
+            tickList:
+              type: boolean
+    CmdCaptureUndo:
+      description: |
+        Undo a commit within 24 hours: removes the stock it added that nobody
+        used or changed since (the rest is kept and listed in `summary.kept`),
+        unticks the list items it ticked, and forgets its purchases. Learned
+        barcodes stay.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.undo]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
     CmdCatalogProductCreate:
       type: object
       required: [id, type, payload, clientTime]

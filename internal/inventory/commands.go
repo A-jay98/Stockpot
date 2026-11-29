@@ -338,6 +338,8 @@ type event struct {
 	Reason   *string
 	// CookSession links the events "I cooked this" writes to its session.
 	CookSession *uuid.UUID
+	// Capture links the events a capture commit or undo writes to it.
+	Capture *uuid.UUID
 }
 
 func writeEvent(ctx context.Context, tx pgx.Tx, hh uuid.UUID, e event) error {
@@ -349,9 +351,9 @@ func writeEvent(ctx context.Context, tx pgx.Tx, hh uuid.UUID, e event) error {
 	if id, ok := commands.ID(ctx); ok {
 		cmd = &id
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO stock_event (id, household_id, stock_item_id, kind, delta, unit, from_location_id, to_location_id, reason, actor_id, command_id, cook_session_id)
-		VALUES ($1, $2, $3, $4, $5::text::numeric, $6, $7, $8, $9, $10, $11, $12)`,
-		e.ID, hh, e.Item, e.Kind, e.Delta, e.Unit, e.From, e.To, e.Reason, actor, cmd, e.CookSession)
+	_, err := tx.Exec(ctx, `INSERT INTO stock_event (id, household_id, stock_item_id, kind, delta, unit, from_location_id, to_location_id, reason, actor_id, command_id, cook_session_id, capture_id)
+		VALUES ($1, $2, $3, $4, $5::text::numeric, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		e.ID, hh, e.Item, e.Kind, e.Delta, e.Unit, e.From, e.To, e.Reason, actor, cmd, e.CookSession, e.Capture)
 	return err
 }
 
@@ -375,14 +377,15 @@ type newItem struct {
 	Parent      *uuid.UUID
 	Note        *string
 	CookSession *uuid.UUID
+	CaptureLine *uuid.UUID
 }
 
 func insertItem(ctx context.Context, tx pgx.Tx, hh uuid.UUID, n newItem) error {
 	_, err := tx.Exec(ctx, `INSERT INTO stock_item (id, household_id, product_id, location_id, amount_kind, quantity, unit, portions, level,
-			expires_on, expiry_kind, opened_on, frozen_on, source, parent_item_id, note, cook_session_id)
-		VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+			expires_on, expiry_kind, opened_on, frozen_on, source, parent_item_id, note, cook_session_id, capture_line_id)
+		VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		n.ID, hh, n.Product, n.Location, n.Kind, n.Quantity, n.Unit, n.Portions, n.Level,
-		n.ExpiresOn, n.ExpiryKind, n.OpenedOn, n.FrozenOn, n.Source, n.Parent, n.Note, n.CookSession)
+		n.ExpiresOn, n.ExpiryKind, n.OpenedOn, n.FrozenOn, n.Source, n.Parent, n.Note, n.CookSession, n.CaptureLine)
 	return err
 }
 
@@ -463,37 +466,10 @@ func (h *handlers) add(ctx context.Context, tx pgx.Tx, p StockAdd) error {
 			return commands.Gone("store no longer exists")
 		}
 	}
-	loc, err := locationKind(ctx, tx, hh, p.LocationID)
-	if err != nil {
-		return err
-	}
-
-	if expires == nil {
-		c, err := h.chain(ctx, tx, hh, product)
-		if err != nil {
-			return err
-		}
-		d, ok := Estimate(c, OpAdd, loc, on)
-		if opened != nil && loc != Freezer {
-			if o, ook := Estimate(c, OpOpen, loc, *opened); ook && (!ok || o.Before(d)) {
-				d, ok = o, true
-			}
-		}
-		if ok {
-			expires, kind = &d, ptr("estimated")
-		}
-	}
-	var frozen *time.Time
-	if loc == Freezer {
-		frozen = &on
-	}
-	if err := insertItem(ctx, tx, hh, newItem{
-		ID: p.ID, Product: product, Location: p.LocationID, Amount: p.Amount,
-		ExpiresOn: expires, ExpiryKind: kind, OpenedOn: opened, FrozenOn: frozen, Source: p.Source, Note: p.Note,
+	if _, err := AddStock(ctx, tx, hh, StockIn{
+		Item: p.ID, Event: p.EventID, Product: product, Location: p.LocationID, Amount: p.Amount,
+		ExpiresOn: expires, ExpiryKind: kind, OpenedOn: opened, Source: p.Source, Note: p.Note, On: on,
 	}); err != nil {
-		return err
-	}
-	if err := writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "add", Delta: delta(false, p.Quantity, p.Portions), Unit: p.Unit, To: &p.LocationID}); err != nil {
 		return err
 	}
 	if p.Source == "manual" || p.Source == "shopping" {
@@ -967,13 +943,39 @@ func (h *handlers) split(ctx context.Context, tx pgx.Tx, p StockSplit) error {
 	if err != nil {
 		return err
 	}
-	if len(p.Parts) == 0 || len(p.Parts) > 50 {
-		return commands.Invalid("split into 1-50 parts")
-	}
 	on, err := day(p.On)
 	if err != nil {
 		return err
 	}
+	return SplitStock(ctx, tx, hh, Split{Item: p.ID, Event: p.EventID, Parts: p.Parts, All: p.All, Location: p.LocationID, On: on})
+}
+
+// Split cuts parts out of an item (inventory.stock.split, and a capture's
+// "split into portions"). With All the parts share what the item holds;
+// otherwise each part gives its own amount.
+type Split struct {
+	Item, Event uuid.UUID
+	Parts       []SplitPart
+	All         bool
+	Location    *uuid.UUID
+	On          time.Time
+	// Capture links the parts and events to a capture commit.
+	CaptureLine, Capture *uuid.UUID
+}
+
+// SplitStock applies s to one of the household's items, inside the caller's
+// command (the household lock is held).
+func SplitStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, s Split) error {
+	if len(s.Parts) == 0 || len(s.Parts) > 50 {
+		return commands.Invalid("split into 1-50 parts")
+	}
+	p := struct {
+		ID, EventID uuid.UUID
+		Parts       []SplitPart
+		All         bool
+		LocationID  *uuid.UUID
+	}{s.Item, s.Event, s.Parts, s.All, s.Location}
+	on := s.On
 	it, err := load(ctx, tx, hh, p.ID)
 	if err != nil {
 		return err
@@ -1017,7 +1019,7 @@ func (h *handlers) split(ctx context.Context, tx pgx.Tx, p StockSplit) error {
 		frozen  = it.FrozenOn
 	)
 	if toKind == Freezer && it.LocKind != Freezer {
-		c, err := h.chain(ctx, tx, hh, it.ProductID)
+		c, err := LoadChain(ctx, tx, hh, it.ProductID)
 		if err != nil {
 			return err
 		}
@@ -1032,11 +1034,11 @@ func (h *handlers) split(ctx context.Context, tx pgx.Tx, p StockSplit) error {
 		if err := insertItem(ctx, tx, hh, newItem{
 			ID: part.ID, Product: it.ProductID, Location: *to, Amount: amounts[i],
 			ExpiresOn: expires, ExpiryKind: kind, OpenedOn: it.OpenedOn, FrozenOn: frozen,
-			Source: "split", Parent: &p.ID, Note: it.Note,
+			Source: "split", Parent: &p.ID, Note: it.Note, CaptureLine: s.CaptureLine,
 		}); err != nil {
 			return err
 		}
-		if err := writeEvent(ctx, tx, hh, event{ID: part.EventID, Item: part.ID, Kind: "split", Delta: delta(false, amounts[i].Quantity, amounts[i].Portions), Unit: amounts[i].Unit, From: it.LocationID, To: to}); err != nil {
+		if err := writeEvent(ctx, tx, hh, event{ID: part.EventID, Item: part.ID, Kind: "split", Delta: delta(false, amounts[i].Quantity, amounts[i].Portions), Unit: amounts[i].Unit, From: it.LocationID, To: to, Capture: s.Capture}); err != nil {
 			return err
 		}
 	}
@@ -1047,5 +1049,5 @@ func (h *handlers) split(ctx context.Context, tx pgx.Tx, p StockSplit) error {
 	} else if _, err := tx.Exec(ctx, `UPDATE stock_item SET quantity = $2::text::numeric, portions = $3 WHERE id = $1`, p.ID, plan.Left.Quantity, plan.Left.Portions); err != nil {
 		return err
 	}
-	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "split", Delta: delta(true, plan.Taken.Quantity, plan.Taken.Portions), Unit: it.Unit, From: it.LocationID, To: to})
+	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "split", Delta: delta(true, plan.Taken.Quantity, plan.Taken.Portions), Unit: it.Unit, From: it.LocationID, To: to, Capture: s.Capture})
 }

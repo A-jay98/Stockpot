@@ -2591,7 +2591,197 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"];
+        /**
+         * @description Split a line into portions (tag capture): `parts` items in
+         *     `locationId` (else the line's location), sharing the amount equally,
+         *     or taking `amounts` (one per part, in the line's unit or portions).
+         */
+        CaptureSplit: {
+            parts: number;
+            /** Format: uuid */
+            locationId?: string | null;
+            amounts?: string[];
+        } | null;
+        /** @description One line of a new capture (client-parsed text, voice or scans). */
+        CaptureLineInput: {
+            /** Format: uuid */
+            id: string;
+            raw: string;
+            name?: string | null;
+            qty?: string | null;
+            unit?: string | null;
+            count?: number | null;
+            priceCents?: number | null;
+            /** @enum {string|null} */
+            kind?: "food" | "not_food" | "unclear" | null;
+            /** Format: uuid */
+            productId?: string | null;
+            /** Format: uuid */
+            ingredientId?: string | null;
+            /** @enum {string|null} */
+            matchSource?: "memory" | "barcode" | "rule" | "llm" | "user" | "none" | null;
+            matchConfidence?: number | null;
+            /** Format: uuid */
+            locationId?: string | null;
+            /** Format: date */
+            expiresOn?: string | null;
+            /** @enum {string|null} */
+            expiryKind?: "use_by" | "best_before" | null;
+            /** @enum {string|null} */
+            amountKind?: "exact" | "portions" | "level" | null;
+            split?: components["schemas"]["CaptureSplit"];
+            /** @enum {string|null} */
+            state?: "proposed" | "needs_you" | "skipped" | null;
+            barcode?: string | null;
+        };
+        /**
+         * @description Start a capture (tag capture). A receipt carries 1-3 photos and is
+         *     read by the receipt job (`queued`); text, voice and barcode captures
+         *     carry the lines the client parsed and land in `review`.
+         */
+        CmdCaptureCreate: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.create";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "receipt" | "text" | "voice" | "barcode";
+                blobRefs?: string[];
+                inputText?: string | null;
+                /** Format: uuid */
+                storeId?: string | null;
+                lines?: components["schemas"]["CaptureLineInput"][];
+            };
+        };
+        /**
+         * @description Fix one line of a capture in review (last writer wins). Picking a
+         *     product or naming one makes it the user's match.
+         */
+        CmdCaptureLineUpdate: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.line.update";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                name?: string | null;
+                /** Format: uuid */
+                productId?: string | null;
+                /** Format: uuid */
+                ingredientId?: string | null;
+                qty?: string | null;
+                unit?: string | null;
+                count?: number | null;
+                /** @enum {string} */
+                amountKind?: "exact" | "portions" | "level";
+                /** Format: uuid */
+                locationId?: string | null;
+                /** Format: date */
+                expiresOn?: string | null;
+                /** @enum {string|null} */
+                expiryKind?: "use_by" | "best_before" | null;
+                split?: components["schemas"]["CaptureSplit"];
+                /** @enum {string} */
+                state?: "proposed" | "needs_you" | "skipped";
+            };
+        };
+        /** @description Add a line the reader missed. */
+        CmdCaptureLineAdd: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.line.add";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                captureId: string;
+                raw: string;
+            };
+        };
+        /** @description Drop a capture that wasn't added. */
+        CmdCaptureCancel: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.cancel";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+            };
+        };
+        /**
+         * @description Add the given lines to inventory in one transaction: ensure each
+         *     product, add the stock (split into portions when asked), record the
+         *     purchase with the capture's store and date, tick matching list items
+         *     (`tickList`), and remember scanned barcodes. Ids are derived from the
+         *     line id (uuidv5 "capture.item", "capture.part.N", "capture.product").
+         *     A line whose product was deleted meanwhile is skipped and listed in
+         *     `summary.gone`.
+         */
+        CmdCaptureCommit: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.commit";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                lines: string[];
+                tickList?: boolean;
+            };
+        };
+        /**
+         * @description Undo a commit within 24 hours: removes the stock it added that nobody
+         *     used or changed since (the rest is kept and listed in `summary.kept`),
+         *     unticks the list items it ticked, and forgets its purchases. Learned
+         *     barcodes stay.
+         */
+        CmdCaptureUndo: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.undo";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+            };
+        };
         CmdCatalogProductCreate: {
             /** Format: uuid */
             id: string;
