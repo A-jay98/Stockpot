@@ -330,6 +330,31 @@ test('split cuts parts off and finishes the parent when nothing is left', async 
   expect(await db.stock_item.count()).toBe(3)
 })
 
+test('an explicit split that no longer fits changes nothing, as the server refuses it', async () => {
+  await seed()
+  // The sheet read 1 kg, but a consume from another device was pulled first.
+  await db.stock_item.put(exact({ quantity: '0.7', unit: 'kg' }))
+  const parts = [1, 2].map((n) => ({
+    ...ids(n),
+    id: `0190a1b2-0000-7000-8000-00000000050${n}`,
+    quantity: n === 1 ? '0.6' : '0.4',
+  }))
+  await dispatch('inventory.stock.split', { id: ids(9).id, eventId: ids(8).eventId, parts }, db)
+  expect((await db.stock_item.get(ids(9).id))?.quantity).toBe('0.7')
+  expect(await db.stock_item.count()).toBe(1)
+  expect(await db.stock_event.get(ids(8).eventId)).toBeUndefined()
+
+  // Amounts that fit leave the rest in the pack.
+  const fits = parts.map((p, i) => ({ ...p, quantity: i === 0 ? '0.25' : '0.4' }))
+  await dispatch(
+    'inventory.stock.split',
+    { id: ids(9).id, eventId: ids(7).eventId, parts: fits },
+    db,
+  )
+  expect((await db.stock_item.get(ids(9).id))?.quantity).toBe('0.05')
+  expect((await db.stock_event.get(ids(7).eventId))?.delta).toBe('-0.65')
+})
+
 test('split all shares what the item holds when it applies', async () => {
   await seed()
   await db.stock_item.put(exact({ quantity: '0.9', unit: 'kg' }))

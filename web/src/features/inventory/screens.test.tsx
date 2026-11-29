@@ -150,6 +150,94 @@ test('item detail uses one less, marks low and discards, all through the outbox'
   expect(await screen.findByRole('heading', { name: 'Inventory', level: 1 })).toBeInTheDocument()
 })
 
+type SplitPayload = { all: boolean; parts: { quantity?: string; portions?: number }[] }
+const lastSplit = async () => {
+  const rows = await db.outbox.toArray()
+  return rows.filter((r) => r.type === 'inventory.stock.split').at(-1)?.payload as SplitPayload
+}
+
+test('split sheet: equal parts send all, set amounts send explicit amounts', async () => {
+  const user = userEvent.setup()
+  await db.stock_item.update('s-milk', { quantity: '1.5', unit: 'kg' })
+  renderApp('/inventory/s-milk')
+  await screen.findByRole('heading', { name: 'Milk', level: 2 })
+  await user.click(screen.getByRole('button', { name: 'Split' }))
+  const sheet = await screen.findByRole('dialog')
+  expect(within(sheet).getByText('About 0.75 kg each')).toBeInTheDocument()
+  await user.click(within(sheet).getByRole('button', { name: 'More parts' }))
+  await user.click(within(sheet).getByRole('button', { name: 'Split' }))
+  await waitFor(async () => expect((await lastSplit())?.all).toBe(true))
+  expect((await lastSplit()).parts).toHaveLength(3)
+  expect((await lastSplit()).parts[0]?.quantity).toBeUndefined()
+})
+
+test('split sheet: set amounts tracks what is left and blocks parts that overflow', async () => {
+  const user = userEvent.setup()
+  await db.stock_item.update('s-milk', { quantity: '1.5', unit: 'kg' })
+  renderApp('/inventory/s-milk')
+  await screen.findByRole('heading', { name: 'Milk', level: 2 })
+  await user.click(screen.getByRole('button', { name: 'Split' }))
+  const sheet = await screen.findByRole('dialog')
+  await user.click(within(sheet).getByRole('radio', { name: 'Set amounts' }))
+  const split = within(sheet).getByRole('button', { name: 'Split' })
+  expect(split).toBeDisabled() // empty parts
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 1 amount' }), '1')
+  expect(within(sheet).getByText('Left in the pack: 0.5 kg')).toBeInTheDocument()
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }), '0.6')
+  expect(within(sheet).getByText('0.1 kg more than the pack has')).toBeInTheDocument()
+  expect(split).toBeDisabled()
+  await user.clear(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }))
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }), '0')
+  expect(split).toBeDisabled() // zero part
+  await user.clear(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }))
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }), '0.25')
+  expect(within(sheet).getByText('Left in the pack: 0.25 kg')).toBeInTheDocument()
+
+  // A consume landed after the sheet opened: the live item no longer holds enough.
+  await db.stock_item.update('s-milk', { quantity: '1' })
+  expect(await within(sheet).findByText('0.25 kg more than the pack has')).toBeInTheDocument()
+  expect(split).toBeDisabled()
+  expect(await lastSplit()).toBeUndefined()
+
+  await user.clear(within(sheet).getByRole('textbox', { name: 'Part 1 amount' }))
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 1 amount' }), '0.5')
+  await user.click(split)
+  await waitFor(async () => expect(await lastSplit()).toMatchObject({ all: false }))
+  expect((await lastSplit()).parts.map((p) => p.quantity)).toEqual(['0.5', '0.25'])
+  await waitFor(async () => expect((await db.stock_item.get('s-milk'))?.quantity).toBe('0.25'))
+})
+
+test('split sheet: portions items take amounts in portions', async () => {
+  const user = userEvent.setup()
+  await db.stock_item.update('s-milk', {
+    amountKind: 'portions',
+    portions: 5,
+    quantity: null,
+    unit: null,
+  })
+  renderApp('/inventory/s-milk')
+  await screen.findByRole('heading', { name: 'Milk', level: 2 })
+  await user.click(screen.getByRole('button', { name: 'Split' }))
+  const sheet = await screen.findByRole('dialog')
+  expect(within(sheet).getByText('About 3 portions each')).toBeInTheDocument()
+  await user.click(within(sheet).getByRole('radio', { name: 'Set amounts' }))
+  expect(within(sheet).getAllByText('portions')).toHaveLength(2)
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 1 amount' }), '3')
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }), '3')
+  expect(within(sheet).getByText('1 portion more than the pack has')).toBeInTheDocument()
+  expect(within(sheet).getByRole('button', { name: 'Split' })).toBeDisabled()
+  await user.clear(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }))
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }), '1.5')
+  expect(within(sheet).getByRole('button', { name: 'Split' })).toBeDisabled() // not a whole count
+  await user.clear(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }))
+  await user.type(within(sheet).getByRole('textbox', { name: 'Part 2 amount' }), '1')
+  expect(within(sheet).getByText('Left in the pack: 1 portion')).toBeInTheDocument()
+  await user.click(within(sheet).getByRole('button', { name: 'Split' }))
+  await waitFor(async () => expect(await lastSplit()).toMatchObject({ all: false }))
+  expect((await lastSplit()).parts.map((p) => p.portions)).toEqual([3, 1])
+  await waitFor(async () => expect((await db.stock_item.get('s-milk'))?.portions).toBe(1))
+})
+
 test('a rough-level item shows level choices instead of a stepper', async () => {
   const user = userEvent.setup()
   renderApp('/inventory/s-rice')
