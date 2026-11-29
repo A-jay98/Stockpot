@@ -424,6 +424,14 @@ func TestPasskeysAndSessions(t *testing.T) {
 	if len(keys) != 2 || keys[1].Name != "Laptop" {
 		t.Fatalf("passkeys %+v", keys)
 	}
+	// Rename: trimmed, validated, only the caller's own keys.
+	admin.ok(http.MethodPatch, "/v1/me/passkeys/"+keys[1].Id, map[string]any{"name": "  Work   laptop "}, nil)
+	admin.fail(http.MethodPatch, "/v1/me/passkeys/"+keys[1].Id, map[string]any{"name": " "}, http.StatusUnprocessableEntity, "invalid_value")
+	admin.fail(http.MethodPatch, "/v1/me/passkeys/nope", map[string]any{"name": "X"}, http.StatusNotFound, "not_found")
+	admin.ok(http.MethodGet, "/v1/me/passkeys", nil, &keys)
+	if keys[1].Name != "Work laptop" {
+		t.Fatalf("renamed passkey %+v", keys[1])
+	}
 	admin.ok(http.MethodDelete, "/v1/me/passkeys/"+keys[0].Id, nil, nil)
 	if rec := admin.login(); rec.Code != http.StatusOK { // signs in with the newest (kept) key
 		t.Fatalf("login with remaining key = %d", rec.Code)

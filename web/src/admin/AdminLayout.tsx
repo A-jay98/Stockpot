@@ -16,8 +16,9 @@ import {
   Timer,
   Users,
 } from 'lucide-react'
-import { NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet } from 'react-router'
 import { Lockup } from '../app/Logo'
+import { Button } from '../ui'
 
 type Section = { to: string; label: string; icon: LucideIcon; end?: boolean }
 
@@ -42,27 +43,41 @@ export const adminSections: Section[] = [
 const link =
   'flex shrink-0 items-center gap-2.5 rounded-md px-2.5 py-[9px] font-semibold whitespace-nowrap text-ink-muted no-underline hover:bg-surface-2 aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand [&_svg]:size-5'
 
-/** Desktop-first: side nav from `md`, a scrolling section strip on phones. */
+/**
+ * Desktop-first: side nav from `md`. On phones a header with a "Back to app"
+ * button (the installed PWA has no browser back) above a scrolling section strip.
+ */
 export function AdminLayout() {
   return (
     <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[232px_minmax(0,1fr)]">
-      <nav
-        aria-label="Admin"
-        className="flex gap-1 overflow-x-auto border-b border-border bg-surface px-3 py-2 md:sticky md:top-0 md:h-dvh md:flex-col md:gap-0.5 md:border-r md:border-b-0 md:py-[18px]"
-      >
-        <Lockup className="mx-2 mb-[18px] hidden md:block" />
-        {adminSections.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={link}>
-            <Icon aria-hidden />
-            {label}
+      <div className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:h-dvh md:border-r md:border-b-0 md:pt-0">
+        <header className="flex items-center gap-2 px-4 pt-2 md:hidden">
+          <span className="t-title m-0 flex-1">Admin</span>
+          <Button asChild variant="secondary" size="sm">
+            <Link to="/">
+              <ArrowLeft aria-hidden />
+              Back to app
+            </Link>
+          </Button>
+        </header>
+        <nav
+          aria-label="Admin"
+          className="flex gap-1 overflow-x-auto px-3 py-2 md:h-full md:flex-col md:gap-0.5 md:py-[18px]"
+        >
+          <Lockup className="mx-2 mb-[18px] hidden md:block" />
+          {adminSections.map(({ to, label, icon: Icon, end }) => (
+            <NavLink key={to} to={to} end={end} className={link}>
+              <Icon aria-hidden />
+              {label}
+            </NavLink>
+          ))}
+          <div className="hidden flex-1 md:block" />
+          <NavLink to="/" className={`${link} hidden md:flex`}>
+            <ArrowLeft aria-hidden />
+            Back to app
           </NavLink>
-        ))}
-        <div className="hidden flex-1 md:block" />
-        <NavLink to="/" className={link}>
-          <ArrowLeft aria-hidden />
-          Back to app
-        </NavLink>
-      </nav>
+        </nav>
+      </div>
       <main className="flex min-w-0 flex-col">
         <Outlet />
       </main>

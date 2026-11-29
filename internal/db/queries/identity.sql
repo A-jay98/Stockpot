@@ -79,6 +79,9 @@ WHERE id = $1;
 -- name: DeleteWebauthnCredential :execrows
 DELETE FROM webauthn_credential WHERE id = $1 AND user_handle = $2;
 
+-- name: RenameWebauthnCredential :execrows
+UPDATE webauthn_credential SET name = $3 WHERE id = $1 AND user_handle = $2;
+
 -- name: CountWebauthnCredentials :one
 SELECT count(*) FROM webauthn_credential WHERE user_handle = $1;
 
