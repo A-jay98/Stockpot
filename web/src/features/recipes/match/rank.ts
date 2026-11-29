@@ -258,11 +258,3 @@ export function cookTonight(ranked: RankedRecipe[]): RankedRecipe | undefined {
       r.soon.some((s) => s.urgency >= URGENT),
   )
 }
-
-/** "200 g", "1.5": a decimal string scaled by factor, trimmed to 2 places. */
-export function scaleQty(qty: string | undefined, factor: number): string | undefined {
-  if (qty === undefined) return undefined
-  const n = Number(qty)
-  if (!Number.isFinite(n)) return qty
-  return String(Math.round(n * factor * 100) / 100)
-}

@@ -67,3 +67,29 @@ export async function requestSwap(
     return null
   }
 }
+
+export type ScaleTip = { step: number; text: string }
+
+/** "Tips for this batch": what else changes at this size. Resolves to the tips, or null on failure. */
+export async function requestScaleTips(
+  recipeId: string,
+  versionId: string,
+  body: { factor: number; servings?: number; lines: string[] },
+): Promise<ScaleTip[] | null> {
+  try {
+    const res = await unwrap(
+      api.POST('/v1/recipes/{id}/scale-tips', {
+        params: { path: { id: recipeId } },
+        body: { ...body, versionId, lines: body.lines.slice(0, 200).map((l) => l.slice(0, 300)) },
+      }),
+    )
+    return res.tips
+  } catch (err) {
+    toast({
+      title: 'No tips this time',
+      description: explain(err, 'Cook to the amounts shown and watch the doneness cues.'),
+      tone: 'error',
+    })
+    return null
+  }
+}

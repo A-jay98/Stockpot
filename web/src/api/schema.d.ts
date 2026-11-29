@@ -477,6 +477,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recipes/{id}/scale-tips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tips for cooking a scaled batch
+         * @description Asks the LLM (feature recipes_scale, cached 30 days on the recipe
+         *     text, factor and scaled lines) what else changes when the recipe is
+         *     cooked at factor times its size: pan sizes, times, batches and amounts
+         *     written inside steps. The app scales ingredient amounts itself and
+         *     sends them as lines. Read-only. 503 llm_unavailable means go without
+         *     tips.
+         */
+        post: operations["getRecipeScaleTips"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recipes/ideas": {
         parameters: {
             query?: never;
@@ -1830,6 +1855,30 @@ export interface components {
             /** Format: uuid */
             id: string;
             note: string;
+        };
+        RecipeScaleTipsRequest: {
+            /**
+             * Format: double
+             * @description Batch size relative to the recipe (2 = double).
+             */
+            factor: number;
+            /** @description The portions wanted, when the recipe states its own. */
+            servings?: number;
+            /**
+             * Format: uuid
+             * @description Default the recipe's current version.
+             */
+            versionId?: string;
+            /** @description The ingredient lines as the app scaled them. */
+            lines?: string[];
+        };
+        RecipeScaleTips: {
+            tips: components["schemas"]["RecipeScaleTip"][];
+        };
+        RecipeScaleTip: {
+            /** @description The 1-based method step the tip is about; 0 for a general tip. */
+            step: number;
+            text: string;
         };
         RecipeIdeasRequest: {
             /** @description Free text for the model, e.g. "vegetarian, under 30 minutes". */
@@ -4457,6 +4506,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecipeSubstitutes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecipeScaleTips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipeScaleTipsRequest"];
+            };
+        };
+        responses: {
+            /** @description The tips (possibly none) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeScaleTips"];
                 };
             };
             default: components["responses"]["Problem"];

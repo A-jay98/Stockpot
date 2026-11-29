@@ -446,3 +446,29 @@ test('editor opens even when the current version is not on this device', async (
   renderApp(`/recipes/${R}/edit`)
   expect(await screen.findByDisplayValue('Khoresh gheymeh')).toBeInTheDocument()
 })
+
+test('recipe page scales portions and carries them to the cook sheet', async () => {
+  await seed()
+  renderApp(`/recipes/${R}`)
+  const ingredients = await screen.findByRole('region', { name: 'Ingredients' })
+  expect(await within(ingredients).findByText('1 cup')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Scaling notes' })).not.toBeInTheDocument()
+
+  // 6 → 9 portions: 1.5×. Onions stay whole-ish, cups land on a measure.
+  for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'More portions' }))
+  expect(within(ingredients).getByLabelText('portions')).toHaveTextContent('9 portions')
+  expect(await within(ingredients).findByText('1½ cup')).toBeInTheDocument()
+  expect(within(ingredients).getByText('3')).toBeInTheDocument()
+  const notes = screen.getByRole('region', { name: 'Scaling notes' })
+  expect(notes).toHaveTextContent('Scaled from 6 to 9 portions.')
+  expect(screen.getByRole('link', { name: /I cooked this/ })).toHaveAttribute(
+    'href',
+    `/recipes/${R}/cook?portions=9`,
+  )
+
+  fireEvent.click(within(notes).getByRole('button', { name: "Back to the recipe's amounts" }))
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Scaling notes' })).not.toBeInTheDocument(),
+  )
+  expect(within(ingredients).getByText('1 cup')).toBeInTheDocument()
+})

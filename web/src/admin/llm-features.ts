@@ -40,6 +40,11 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
     withoutAI: 'Seeded swaps still show; swap it by hand while you cook.',
   },
   {
+    name: 'recipes_scale',
+    what: '"Tips for this batch" on a scaled recipe: pan sizes, times, batches, amounts in steps.',
+    withoutAI: 'Amounts still scale by the built-in rules; times and pans stay as written.',
+  },
+  {
     name: 'recipes_ideas',
     what: '"More ideas": up to 3 new recipes from what is in stock and expiring.',
     withoutAI: 'Saved recipes are still ranked by what you have; import or add one.',

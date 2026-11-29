@@ -24,6 +24,7 @@ import { useRecipeVersions } from './hooks'
 import { needsCheck } from './IngredientPicker'
 import { isRtl, nativeName } from './lang'
 import { useIngredientIcon } from './look'
+import type { ScaledLine } from './scale'
 import { FindSwapButton } from './slots/FindSwapButton'
 
 /** "2–3 clove", "1.5 cup": the parsed amount, or nothing for raw/unquantified lines. */
@@ -37,6 +38,7 @@ const FRACTIONS: [number, string][] = [
   [0.125, '⅛'],
   [0.25, '¼'],
   [1 / 3, '⅓'],
+  [0.375, '⅜'],
   [0.5, '½'],
   [2 / 3, '⅔'],
   [0.75, '¾'],
@@ -100,15 +102,29 @@ type BodyProps = {
   version: RecipeVersion
   /** Tap on a line opens the match picker; omitted on read-only views. */
   onLine?: (line: RecipeLine) => void
+  /** Scaled amounts to show, by line id (see scale.ts). */
+  scaled?: Map<string, ScaledLine>
+  /** Next to the Ingredients heading (the portions stepper). */
+  ingredientsAction?: ReactNode
+  /** Above the ingredient list (scaling notes). */
+  ingredientsNote?: ReactNode
 }
 
 /** Ingredients, method and notes of one version (parsed English text). */
-export function VersionBody({ recipeId, version, onLine }: BodyProps) {
+export function VersionBody({
+  recipeId,
+  version,
+  onLine,
+  scaled,
+  ingredientsAction,
+  ingredientsNote,
+}: BodyProps) {
   const iconOf = useIngredientIcon()
   const parsed = version.rev > 0
   return (
     <>
-      <Section title="Ingredients">
+      <Section title="Ingredients" action={ingredientsAction}>
+        {ingredientsNote}
         {version.ingredients.length === 0 ? (
           <p className="t-body-sm m-0 text-ink-muted">No ingredients listed.</p>
         ) : (
@@ -126,6 +142,7 @@ export function VersionBody({ recipeId, version, onLine }: BodyProps) {
                     <IngredientRow
                       key={l.line_id}
                       line={l}
+                      shown={scaled?.get(l.line_id)}
                       icon={parsed ? iconOf(l.ingredient_id) : null}
                       check={onLine && needsCheck(version.rev, l) ? () => onLine(l) : undefined}
                       onTap={onLine && parsed ? () => onLine(l) : undefined}
@@ -155,25 +172,37 @@ export function VersionBody({ recipeId, version, onLine }: BodyProps) {
 
 function IngredientRow({
   line: l,
+  shown,
   icon,
   check,
   onTap,
   swap,
 }: {
   line: RecipeLine
+  /** The scaled line to show in its place. */
+  shown?: ScaledLine
   icon: string | null
   check?: () => void
   onTap?: () => void
   swap: ReactNode
 }) {
-  const amount = amountOf(l)
-  const sub = [l.note, l.optional && !/to taste/i.test(l.raw) ? 'optional' : '']
+  const amount = amountOf(shown ?? l)
+  const sub = [
+    l.note,
+    l.optional && !/to taste/i.test(l.raw) ? 'optional' : '',
+    shown?.gentle ? 'scaled gently, taste' : '',
+  ]
     .filter(Boolean)
     .join(' · ')
   const text = (
     <span className="flex min-w-0 flex-1 flex-col">
       <span>
-        {amount ? <b className="tabular mr-1.5">{amount}</b> : null}
+        {amount ? (
+          <b className="tabular mr-1.5">
+            {shown?.rounded ? <span title="Rounded to a kitchen measure">≈ </span> : null}
+            {amount}
+          </b>
+        ) : null}
         {l.name || l.raw}
       </span>
       {sub ? <span className="text-[13px] leading-5 text-ink-muted">{sub}</span> : null}

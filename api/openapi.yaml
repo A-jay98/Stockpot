@@ -574,6 +574,41 @@ paths:
                 $ref: "#/components/schemas/RecipeSubstitutes"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/recipes/{id}/scale-tips:
+    post:
+      operationId: getRecipeScaleTips
+      summary: Tips for cooking a scaled batch
+      description: |
+        Asks the LLM (feature recipes_scale, cached 30 days on the recipe
+        text, factor and scaled lines) what else changes when the recipe is
+        cooked at factor times its size: pan sizes, times, batches and amounts
+        written inside steps. The app scales ingredient amounts itself and
+        sends them as lines. Read-only. 503 llm_unavailable means go without
+        tips.
+      tags: [recipes]
+      x-roles: [user]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipeScaleTipsRequest"
+      responses:
+        "200":
+          description: The tips (possibly none)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeScaleTips"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/recipes/ideas:
     post:
       operationId: createRecipeIdeas
@@ -2426,6 +2461,49 @@ components:
           type: string
           format: uuid
         note:
+          type: string
+    RecipeScaleTipsRequest:
+      type: object
+      required: [factor]
+      properties:
+        factor:
+          type: number
+          format: double
+          minimum: 0.1
+          maximum: 10
+          description: Batch size relative to the recipe (2 = double).
+        servings:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: The portions wanted, when the recipe states its own.
+        versionId:
+          type: string
+          format: uuid
+          description: Default the recipe's current version.
+        lines:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            maxLength: 300
+          description: The ingredient lines as the app scaled them.
+    RecipeScaleTips:
+      type: object
+      required: [tips]
+      properties:
+        tips:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeScaleTip"
+    RecipeScaleTip:
+      type: object
+      required: [step, text]
+      properties:
+        step:
+          type: integer
+          description: The 1-based method step the tip is about; 0 for a general tip.
+        text:
           type: string
     RecipeIdeasRequest:
       type: object

@@ -1,7 +1,7 @@
 import type { Product, ProductStat, ShoppingItem } from '../../../offline/replica'
 import { unitFromWord } from '../../catalog/suggest/units'
+import { scaleLine } from '../scale'
 import type { Kitchen, RankedRecipe } from './rank'
-import { scaleQty } from './rank'
 
 /** A shopping line "Missing to list" would add. */
 export type MissingItem = {
@@ -70,14 +70,15 @@ export function missingItems(
     const key = product ? `p:${product.id}` : want ? `i:${want}` : `t:${norm(m.line.name)}`
     if (added.has(key)) continue
     added.add(key)
-    const unit = m.line.unit ? unitFromWord(m.line.unit) : undefined
+    const line = scaleLine(m.line, factor)
+    const unit = line.unit ? unitFromWord(line.unit) : undefined
     const item: MissingItem = { lineId: m.line.line_id, text: product?.name ?? m.line.name }
     if (product) item.productId = product.id
     else if (want) item.ingredientId = want
     // An amount is only useful with a unit the list knows ("1 bunch" has none): the item then
     // goes on without a quantity rather than with a bare number.
-    if (m.line.qty && unit) {
-      item.qty = scaleQty(m.line.qty_max ?? m.line.qty, factor)
+    if (line.qty && unit) {
+      item.qty = line.qty_max ?? line.qty
       item.unit = unit
     }
     out.push(item)
