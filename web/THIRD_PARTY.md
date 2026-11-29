@@ -80,3 +80,24 @@ SOFTWARE.
 [simple-icons](https://github.com/simple-icons/simple-icons) 16.38.1 (`icons/<slug>.svg`), whose
 icon data is released under CC0-1.0. The logos are trademarks of their owners and are shown only
 to identify a store the household named; stores without a glyph get a monogram in brand colours.
+
+`src/features/stores/logos/*.svg` are full store logos (wordmarks) copied unchanged from Wikimedia
+Commons, except `saveon.svg` and `tnt.svg`, which were minified (comments, editor metadata and an
+unused pattern removed; path numbers rounded). They are text logos that Commons hosts as public
+domain (ineligible for copyright); they remain trademarks of their owners and are shown only to
+identify a store the household named.
+
+| File             | Commons file                                |
+| ---------------- | ------------------------------------------- |
+| `costco.svg`     | `File:Costco Wholesale logo 2010-10-26.svg` |
+| `walmart.svg`    | `File:Walmart logo (2025).svg`              |
+| `saveon.svg`     | `File:Save On Foods Logo.svg`               |
+| `tnt.svg`        | `File:T&T Supermarket Logo.svg`             |
+| `sobeys.svg`     | `File:Sobeys logo.svg`                      |
+| `kroger.svg`     | `File:Kroger logo (1961-2019).svg`          |
+| `traderjoes.svg` | `File:Trader Joes Logo.svg`                 |
+| `safeway.svg`    | `File:Safeway logo.svg`                     |
+| `wholefoods.svg` | `File:Whole Foods Market logo.svg`          |
+| `publix.svg`     | `File:Publix Logo.svg`                      |
+| `metro.svg`      | `File:Metro Inc. logo.svg`                  |
+| `sainsburys.svg` | `File:Sainsbury's Logo.svg`                 |

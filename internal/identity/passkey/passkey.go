@@ -246,6 +246,26 @@ func (p *Provider) RemoveCredential(ctx context.Context, tx dbq.DBTX, subject, i
 	return nil
 }
 
+// RenameCredential implements identity.CredentialManager.
+func (p *Provider) RenameCredential(ctx context.Context, tx dbq.DBTX, subject, id, name string) error {
+	h, err := decode(subject)
+	if err != nil {
+		return identity.ErrNotFound
+	}
+	credID, err := decode(id)
+	if err != nil {
+		return identity.ErrNotFound
+	}
+	n, err := dbq.New(tx).RenameWebauthnCredential(ctx, dbq.RenameWebauthnCredentialParams{ID: credID, UserHandle: h, Name: name})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return identity.ErrNotFound
+	}
+	return nil
+}
+
 func (p *Provider) loadUser(ctx context.Context, q *dbq.Queries, handle []byte) (*user, error) {
 	rows, err := q.ListWebauthnCredentials(ctx, handle)
 	if err != nil {

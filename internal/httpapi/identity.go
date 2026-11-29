@@ -366,6 +366,14 @@ func (s *Server) FinishAddPasskey(ctx context.Context, req FinishAddPasskeyReque
 	return FinishAddPasskey204Response{}, nil
 }
 
+// RenameMyPasskey serves renameMyPasskey.
+func (s *Server) RenameMyPasskey(ctx context.Context, req RenameMyPasskeyRequestObject) (RenameMyPasskeyResponseObject, error) {
+	if err := s.identity.RenameMyPasskey(ctx, req.PasskeyId, req.Body.Name); err != nil {
+		return nil, err
+	}
+	return RenameMyPasskey204Response{}, nil
+}
+
 // RemoveMyPasskey serves removeMyPasskey.
 func (s *Server) RemoveMyPasskey(ctx context.Context, req RemoveMyPasskeyRequestObject) (RemoveMyPasskeyResponseObject, error) {
 	if err := s.identity.RemoveMyPasskey(ctx, req.PasskeyId); err != nil {
