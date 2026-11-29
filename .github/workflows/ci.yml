@@ -54,8 +54,6 @@ jobs:
     # Part of CI, so releases wait for it too.
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      E2E_ARTIFACTS: ${{ runner.temp }}/e2e
     steps:
       - uses: actions/checkout@v5
 
@@ -66,6 +64,8 @@ jobs:
 
       - name: End-to-end tests
         run: nix develop .#e2e -c make e2e
+        env:
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e
 
       - name: Screenshots of failed steps
         if: failure()
