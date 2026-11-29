@@ -125,7 +125,8 @@ const parseRules = `Rules:
 - ingredients: one item per ingredient line. text: the line as written (without emojis or bullets). Use groups only when the recipe has sections ("For the sauce"); otherwise one group with an empty name.
 ` + itemRules + `
 - steps: one entry per step, without numbering. minutes: a timer the step states (simmer 20 minutes → 20), else 0. Never invent steps the content doesn't support.
-- servings and total_minutes: as stated, else 0. subtitle: a one-line description if given, else empty.
+- servings: how many people or portions the recipe says it serves or makes, in any language or wording ("serves 4", "for 4 people", "4 portions", "makes 12 cookies", "برای ۴ نفر", "۴ نفره"); for a range ("4-6") the lower number. 0 when the content doesn't say; never guess from the amounts.
+- total_minutes: as stated, else 0. subtitle: a one-line description if given, else empty.
 - notes: tips or variations the author gives, else empty. tags: up to 5 short lower-case tags (cuisine, course, main ingredient).
 Reply with JSON only.`
 

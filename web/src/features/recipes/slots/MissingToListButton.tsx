@@ -12,16 +12,16 @@ import { useRecipeMatch } from '../match/useKitchen'
 
 /**
  * Adds the recipe's missing ingredients to the first shopping list (creating one if there is none),
- * scaled to `servings` when given, each linked to the household's product for that ingredient.
+ * scaled by `factor` (smart scaling, see scale.ts), each linked to the household's product for that ingredient.
  */
 export function MissingToListButton({
   recipeId,
   versionId,
-  servings,
+  factor = 1,
 }: {
   recipeId: string
   versionId: string
-  servings?: number
+  factor?: number
 }) {
   const match = useRecipeMatch(recipeId, versionId)
   const products = useLiveQuery(() => db.product.toArray(), [], [])
@@ -36,8 +36,6 @@ export function MissingToListButton({
         All in stock
       </Button>
     )
-  const base = ranked.version.servings
-  const factor = servings && base ? servings / base : 1
 
   const add = async () => {
     setBusy(true)

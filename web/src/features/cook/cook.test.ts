@@ -19,9 +19,9 @@ import {
   applyTake,
   type Catalog,
   leftAfter,
+  lineQty,
   matchingItems,
   nextLevel,
-  scaledQty,
   suggest,
   usesAll,
 } from './plan'
@@ -150,56 +150,51 @@ describe('plan', () => {
     expect(matchingItems(undefined, stock, cat)).toEqual([])
   })
 
-  test('amounts scale by portions made over servings', () => {
-    const q = scaledQty({ qty: '800' }, 2, 4)
+  test('line amounts read as rationals', () => {
+    const q = lineQty({ qty: '400' })
     expect(q && format(q)).toBe('400')
-    expect(scaledQty({}, 2, 4)).toBeNull()
+    expect(lineQty({})).toBeNull()
   })
 
   test('exact items get the converted amount, clamped to what is there', () => {
     const l = line({ qty: '2', unit: 'ea', ingredient_id: 'onion' })
     const onion = item('o', 'p-onion', { quantity: '1', unit: 'kg' })
-    expect(suggest(onion, l, scaledQty(l, 4, 4), cat).take).toEqual({
+    expect(suggest(onion, l, lineQty(l), cat).take).toEqual({
       kind: 'exact',
       quantity: '0.3',
     })
     const few = item('o2', 'p-onion', { quantity: '200', unit: 'g' })
-    const s = suggest(few, l, scaledQty(l, 4, 4), cat)
+    const s = suggest(few, l, lineQty(l), cat)
     expect(s.take).toEqual({ kind: 'exact', quantity: '200' })
     expect(usesAll(few, s.take)).toBe(true)
     expect(leftAfter(few, s.take)).toBeNull()
     const rice = line({ qty: '1.5', unit: 'cup', ingredient_id: 'rice' })
     const bag = item('r', 'p-rice', { quantity: '2', unit: 'kg' })
-    const t = suggest(bag, rice, scaledQty(rice, 4, 4), cat).take
+    const t = suggest(bag, rice, lineQty(rice), cat).take
     expect(t).toEqual({ kind: 'exact', quantity: '0.278' })
     expect(leftAfter(bag, t)).toBe('1.722')
   })
 
   test('an unknown conversion asks for the amount', () => {
     const l = line({ qty: '2', unit: 'tbsp', ingredient_id: 'oil' })
-    const s = suggest(
-      item('x', 'p-oil', { quantity: '500', unit: 'g' }),
-      l,
-      scaledQty(l, 4, 4),
-      cat,
-    )
+    const s = suggest(item('x', 'p-oil', { quantity: '500', unit: 'g' }), l, lineQty(l), cat)
     expect(s).toEqual({ take: { kind: 'exact', quantity: '0' }, needsAmount: true })
   })
 
   test('portions: ceil through a portion conversion, else 1', () => {
     const l = line({ qty: '800', unit: 'g', ingredient_id: 'chicken' })
     const stew = item('s', 'p-stew', { amountKind: 'portions', portions: 5 })
-    expect(suggest(stew, l, scaledQty(l, 4, 4), cat).take).toEqual({
+    expect(suggest(stew, l, lineQty(l), cat).take).toEqual({
       kind: 'portions',
       portions: 2,
     })
     const l2 = line({ qty: '900', unit: 'g', ingredient_id: 'chicken' })
-    expect(suggest(stew, l2, scaledQty(l2, 4, 4), cat).take).toEqual({
+    expect(suggest(stew, l2, lineQty(l2), cat).take).toEqual({
       kind: 'portions',
       portions: 3,
     })
     const plain = item('p', 'p-chicken', { amountKind: 'portions', portions: 4 })
-    expect(suggest(plain, l, scaledQty(l, 4, 4), cat).take).toEqual({
+    expect(suggest(plain, l, lineQty(l), cat).take).toEqual({
       kind: 'portions',
       portions: 1,
     })

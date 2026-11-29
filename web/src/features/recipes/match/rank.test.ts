@@ -9,15 +9,7 @@ import type {
   Substitution,
 } from '../../../offline/replica'
 import fixture from './fixture.json'
-import {
-  cookTonight,
-  indexKitchen,
-  isCandidate,
-  isLive,
-  rankRecipes,
-  scaleQty,
-  urgency,
-} from './rank'
+import { cookTonight, indexKitchen, isCandidate, isLive, rankRecipes, urgency } from './rank'
 
 const base = { householdId: 'hh', createdAt: '', updatedAt: '', rev: 1 }
 
@@ -203,10 +195,4 @@ test('live stock has something left', () => {
   expect(isLive(s({ quantity: null }))).toBe(true)
   expect(isLive(s({ amountKind: 'portions', portions: 0 }))).toBe(false)
   expect(isLive(s({ amountKind: 'level', level: 'almost_out' }))).toBe(true)
-})
-
-test('quantities scale to servings', () => {
-  expect(scaleQty('2', 1.5)).toBe('3')
-  expect(scaleQty('0.333', 2)).toBe('0.67')
-  expect(scaleQty(undefined, 2)).toBeUndefined()
 })

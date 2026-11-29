@@ -91,16 +91,9 @@ export const byExpiry = (a: StockItem, b: StockItem) =>
   (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999') ||
   a.createdAt.localeCompare(b.createdAt)
 
-/** The line's quantity scaled to the portions made (null when it has none). */
-export function scaledQty(
-  line: Pick<RecipeLine, 'qty'>,
-  made: number,
-  servings: number | null,
-): Rat | null {
-  const q = line.qty ? rat(line.qty) : null
-  if (!q) return null
-  const base = servings && servings > 0 ? servings : made
-  return mul(q, { n: BigInt(made), d: BigInt(base) })
+/** The line's quantity as a rational (null when it has none). Scale lines first (recipes/scale). */
+export function lineQty(line: Pick<RecipeLine, 'qty'>): Rat | null {
+  return line.qty ? rat(line.qty) : null
 }
 
 /** Conversion sets for an item: product, then its ingredient and ancestors, then the line's. */

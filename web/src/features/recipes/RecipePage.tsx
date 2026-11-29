@@ -10,6 +10,7 @@ import { IngredientPicker } from './IngredientPicker'
 import { isRtl } from './lang'
 import { RecipeCover, useRecipeIcon } from './look'
 import { LanguageToggle, OriginalBody, SourceChip, VersionBody, VersionTimeline } from './parts'
+import { ScaleControl, ScaleNotes, scaleSearch, useScale, useScaledLines } from './ScaleControl'
 import { ChatSection } from './slots/ChatSection'
 import { CookButton } from './slots/CookButton'
 import { CooksSection } from './slots/CooksSection'
@@ -17,6 +18,8 @@ import { MissingToListButton } from './slots/MissingToListButton'
 import { formatMinutes } from './slots/SavedTab'
 
 export { amountOf, groupLines } from './parts'
+
+const NO_LINES: RecipeLine[] = []
 
 /**
  * One recipe, read entirely from the replica so it works offline in the kitchen: hero, meta,
@@ -31,6 +34,8 @@ export function RecipePage() {
   const icon = useRecipeIcon(version)
   const [showOriginal, setShowOriginal] = useState(false)
   const [picking, setPicking] = useState<RecipeLine | null>(null)
+  const [scale, setScale] = useScale(version?.servings ?? recipe?.servings)
+  const scaled = useScaledLines(version?.ingredients ?? NO_LINES, scale.factor)
 
   const back = (
     <Button asChild variant="secondary" size="icon" aria-label="Back to recipes">
@@ -126,14 +131,38 @@ export function RecipePage() {
           {viewingOriginal ? (
             <OriginalBody original={original} />
           ) : (
-            <VersionBody recipeId={recipe.id} version={version} onLine={setPicking} />
+            <VersionBody
+              recipeId={recipe.id}
+              version={version}
+              onLine={setPicking}
+              scaled={scale.factor === 1 ? undefined : scaled}
+              ingredientsAction={
+                version.ingredients.length ? (
+                  <ScaleControl scale={scale} onChange={setScale} />
+                ) : null
+              }
+              ingredientsNote={
+                <ScaleNotes
+                  recipeId={recipe.id}
+                  versionId={version.id}
+                  scale={scale}
+                  steps={version.steps}
+                  lines={[...scaled.values()]}
+                  onReset={() => setScale(null)}
+                />
+              }
+            />
           )}
           <CooksSection recipeId={recipe.id} versionId={version.id} />
           <VersionTimeline recipe={recipe} />
           <ChatSection recipeId={recipe.id} versionId={version.id} />
           <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 -mx-4 flex gap-2.5 border-t border-border bg-bg px-4 py-3 empty:hidden md:bottom-0 md:-mx-8 md:px-8 *:flex-1 md:*:flex-none md:justify-end">
-            <MissingToListButton recipeId={recipe.id} versionId={version.id} />
-            <CookButton recipeId={recipe.id} versionId={version.id} />
+            <MissingToListButton
+              recipeId={recipe.id}
+              versionId={version.id}
+              factor={scale.factor}
+            />
+            <CookButton recipeId={recipe.id} versionId={version.id} search={scaleSearch(scale)} />
           </div>
           <IngredientPicker
             versionId={version.id}

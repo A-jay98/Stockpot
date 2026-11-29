@@ -1,6 +1,6 @@
-import { ArrowLeft, Check, Minus, Plus, Refrigerator, Replace, Snowflake, X } from 'lucide-react'
+import { ArrowLeft, Check, Refrigerator, Replace, Snowflake, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { v7 } from 'uuid'
 import { Page } from '../../app/Page'
 import { format } from '../../lib/units'
@@ -8,7 +8,7 @@ import type { CommandPayloads } from '../../offline/commands'
 import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
 import type { Location, RecipeLine, StockItem, StockLevel } from '../../offline/replica'
-import { Badge, Button, cn, Field, Segmented, Switch, Textarea, toast } from '../../ui'
+import { Badge, Button, cn, Field, Segmented, Stepper, Switch, Textarea, toast } from '../../ui'
 import { addDays, today } from '../inventory/dates'
 import { add, cmp, sub } from '../inventory/decimal'
 import { estimate } from '../inventory/estimate'
@@ -17,13 +17,14 @@ import { expiryLabel, levelLabel, unitLabel } from '../inventory/status'
 import { BlobImage } from '../photos/BlobImage'
 import { PhotoPicker } from '../photos/PhotoPicker'
 import { kitchenQty } from '../recipes/parts'
+import { BATCHES, batchLabel, factorFor, type ScaledLine, scaleLines } from '../recipes/scale'
 import { type CookData, useCookData } from './hooks'
 import {
   applyTake,
   boughtRegularly,
   leftAfter,
+  lineQty,
   matchingItems,
-  scaledQty,
   suggest,
   type Take,
   usableSwaps,
@@ -59,8 +60,6 @@ type PlanContext = {
   stock: StockItem[]
   catalog: CookData['catalog']
   substitutions: CookData['substitutions']
-  made: number
-  servings: number | null
 }
 
 type Resolved = {
@@ -93,7 +92,7 @@ function resolveLine(l: RecipeLine, o: Override | undefined, c: PlanContext): Re
   const own = o?.take && o.itemId === item.id ? o.take : undefined
   const sug = own
     ? { take: own, needsAmount: false }
-    : suggest(item, l, scaledQty(l, c.made, c.servings), c.catalog, swap?.ratio)
+    : suggest(item, l, lineQty(l), c.catalog, swap?.ratio)
   return {
     swap,
     candidates,
@@ -163,8 +162,24 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
   const { recipe, version, stock, catalog, locations, lists, substitutions } = data
   const navigate = useNavigate()
   const servings = version.servings ?? recipe.servings ?? null
-  const [made, setMade] = useState(servings && servings > 0 ? Math.min(servings, 100) : 2)
-  const lines = useMemo(() => required(version.ingredients), [version.ingredients])
+  const [params] = useSearchParams()
+  const wanted = Number(params.get('portions'))
+  const [made, setMade] = useState(
+    Number.isInteger(wanted) && wanted >= 1 && wanted <= 100
+      ? wanted
+      : servings && servings > 0
+        ? Math.min(servings, 100)
+        : 2,
+  )
+  // Recipes that don't say how many they serve scale by batch (×2 from the recipe page).
+  const x = Number(params.get('x'))
+  const batch = !servings && BATCHES.includes(x) ? x : 1
+  const factor = servings ? factorFor(servings, made) : batch
+  const { ingredients } = catalog
+  const lines = useMemo(
+    () => scaleLines(required(version.ingredients), factor, (id) => ingredients.get(id)?.slug),
+    [version.ingredients, factor, ingredients],
+  )
   const fridge = locations.find((l) => l.kind === 'fridge')
   const freezer = locations.find((l) => l.kind === 'freezer')
   const [toFridge, setToFridge] = useState<number | null>(null)
@@ -185,8 +200,6 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
       stock: working,
       catalog,
       substitutions,
-      made,
-      servings,
     })
     resolved[l.line_id] = r
     const { item } = r
@@ -305,7 +318,11 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
       <div className="flex items-baseline justify-between gap-2 px-0.5">
         <h2 className="m-0 text-[17px] font-semibold">What you used</h2>
         <span className="t-body-sm text-ink-muted">
-          Scaled to {made} {made === 1 ? 'portion' : 'portions'}
+          {servings
+            ? `Scaled to ${made} ${made === 1 ? 'portion' : 'portions'}`
+            : batch !== 1
+              ? `Scaled ${batchLabel(batch)}`
+              : ''}
         </span>
       </div>
       {lines.length === 0 ? (
@@ -323,8 +340,6 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
               line={l}
               s={state[l.line_id]}
               data={data}
-              made={made}
-              servings={servings}
               plan={resolved[l.line_id] as Resolved}
               onChange={(p) => patch(l.line_id, p)}
             />
@@ -491,51 +506,6 @@ function Row({ label, hint, control }: { label: ReactNode; hint?: string; contro
   )
 }
 
-function Stepper({
-  label,
-  value,
-  onMinus,
-  onPlus,
-  children,
-}: {
-  label: string
-  value: string
-  onMinus: () => void
-  onPlus: () => void
-  children?: ReactNode
-}) {
-  return (
-    <div className="flex shrink-0 items-center gap-1 rounded-full bg-surface-2 p-[3px]">
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={`Less ${label}`}
-        className="size-8 bg-surface shadow-card"
-        onClick={onMinus}
-      >
-        <Minus aria-hidden />
-      </Button>
-      {children ?? (
-        <output
-          aria-label={label}
-          className="tabular min-w-16 px-1 text-center font-bold whitespace-nowrap"
-        >
-          {value}
-        </output>
-      )}
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={`More ${label}`}
-        className="size-8 bg-surface shadow-card"
-        onClick={onPlus}
-      >
-        <Plus aria-hidden />
-      </Button>
-    </div>
-  )
-}
-
 function itemLabel(it: StockItem, data: CookData): string {
   const p = data.catalog.products.get(it.productId)
   const loc = data.locations.find((l) => l.id === it.locationId)
@@ -561,21 +531,17 @@ function UseRow({
   line,
   s,
   data,
-  made,
-  servings,
   plan,
   onChange,
 }: {
-  line: RecipeLine
+  line: ScaledLine
   s: LineState | undefined
   data: CookData
-  made: number
-  servings: number | null
   plan: Resolved
   onChange: (p: Override) => void
 }) {
   const { swap, candidates, item } = plan
-  const need = scaledQty(line, made, servings)
+  const need = lineQty(line)
   const recipeAmount = need ? qtyLabel(format(need), line.unit) : ''
   const swaps = item
     ? []
