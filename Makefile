@@ -24,7 +24,7 @@ export STOCKPOT_SECRET_KEY_FILE := $(CURDIR)/.data/secret-key
 # $(call ensure-db,name): create the database if it doesn't exist yet.
 ensure-db = psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$(1)'" | grep -q 1 || createdb "$(1)"
 
-.PHONY: help db-up db-down psql migrate migration gen serve test lint fmt check web-install web web-check web-fmt web-build release
+.PHONY: help db-up db-down psql migrate migration gen serve test lint fmt check web-install web web-check web-fmt web-build e2e release
 
 help: ## List commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -91,6 +91,9 @@ web-fmt: ## Format the PWA
 
 web-build: ## Production build of the PWA into web/dist
 	cd web && pnpm -s build
+
+e2e: db-up ## Browser end-to-end tests on the real stack (run in `nix develop .#e2e`)
+	scripts/e2e.sh
 
 RELEASE_ARCH ?= amd64
 # Stamped into the binary; CI passes RELEASE_TAG=r<run number>.
