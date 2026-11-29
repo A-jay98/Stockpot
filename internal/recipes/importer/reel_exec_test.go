@@ -59,26 +59,25 @@ func TestReadCarouselWithFFmpeg(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "fake-yt-dlp")
 	body := `#!/bin/sh
-for a in "$@"; do
-  if [ "$a" = "--dump-single-json" ]; then
-    echo '{"_type":"playlist","description":"Kashk 😎","title":"Post","thumbnail":"https://cdn.example/t.jpg","entries":[{"description":""},{"description":""}]}'
-    exit 0
-  fi
-done
-out=""; prev=""
+out=""; prev=""; dl=""
 for a in "$@"; do
   if [ "$prev" = "-o" ]; then out="$a"; fi
+  if [ "$a" = "--no-simulate" ]; then dl=1; fi
   prev="$a"
 done
-d=$(dirname "$out")
-for i in 1 2; do
-  ffmpeg -nostdin -loglevel error -f lavfi -i testsrc=size=320x240:rate=10 -f lavfi -i sine=frequency=440 -t 4 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$d/item-$i.mp4" || exit 1
-done
+if [ -n "$dl" ]; then
+  d=$(dirname "$out")
+  for i in 1 2; do
+    ffmpeg -nostdin -loglevel error -f lavfi -i testsrc=size=320x240:rate=10 -f lavfi -i sine=frequency=440 -t 4 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$d/item-$i.mp4" || exit 1
+  done
+  echo "[download] done"
+fi
+echo '{"_type":"playlist","description":"Kashk 😎","title":"Post","thumbnail":"https://cdn.example/t.jpg","entries":[{"description":""},{"description":""}]}'
 `
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil { //nolint:gosec // test script
 		t.Fatal(err)
 	}
-	y := &YtDLP{Bin: script, TempDir: dir}
+	y := &YtDLP{Bin: script, TempDir: dir, Gap: -1}
 	r, err := y.Read(t.Context(), "https://www.instagram.com/p/C9xAbc123/", ReadOptions{Audio: true, Frames: true})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +125,7 @@ echo '{"description":"cap"}'
 		t.Fatal(err)
 	}
 	cookies := "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc"
-	y := &YtDLP{Bin: script, TempDir: dir, Cookies: func() string { return cookies }}
+	y := &YtDLP{Bin: script, TempDir: dir, Gap: -1, Cookies: func() string { return cookies }}
 	if _, err := y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{}); err != nil {
 		t.Fatal(err)
 	}

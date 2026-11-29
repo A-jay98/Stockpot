@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,22 @@ var (
 			return nil
 		},
 		Description: "Optional cookies.txt (Netscape format) of an Instagram account for yt-dlp. Instagram rate-limits anonymous reads from servers; with cookies, reels are read as that account. Use a spare account. Empty: no login.",
+	})
+	SettingInstagramProxy = settings.Define(settings.Def[string]{
+		Key:     "recipes.instagram_proxy",
+		Default: "",
+		Secret:  true,
+		Validate: func(v string) error {
+			if v == "" {
+				return nil
+			}
+			u, err := url.Parse(v)
+			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" && u.Scheme != "socks5h") {
+				return errors.New("a proxy URL like socks5://user:pass@host:1080 or http://host:3128")
+			}
+			return nil
+		},
+		Description: "Optional proxy for yt-dlp's Instagram requests (one you run or pay for; public free proxies are unreliable and can tamper with traffic). Empty: direct.",
 	})
 	SettingFetchBlockAddrs = settings.Define(settings.Def[string]{
 		Key:     "recipes.fetch_block_addrs",

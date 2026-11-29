@@ -446,8 +446,9 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		}
 		canTranscribe := s.d.TranscriptionAvailable == nil || s.d.TranscriptionAvailable(ctx)
 		opts := ReadOptions{
-			Audio:  r.Script == nil && canTranscribe,
-			Frames: r.Frames == nil && FlagReelFrames.Get(s.d.Settings) && s.visionReady(ctx),
+			Audio:       r.Script == nil && canTranscribe,
+			Frames:      r.Frames == nil && FlagReelFrames.Get(s.d.Settings) && s.visionReady(ctx),
+			HaveCaption: r.Caption != nil,
 		}
 		var reel Reel
 		if r.Caption == nil || opts.Audio || opts.Frames {
@@ -488,7 +489,10 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 				return nil, err
 			}
 			s.trace(ctx, reelEntry(reel, opts))
-			caption, thumbnail = reel.Caption, reel.Thumbnail
+			if reel.Caption != "" || r.Caption == nil {
+				caption = reel.Caption
+			}
+			thumbnail = reel.Thumbnail
 			s.igResume()
 			// Kept before transcribing, so a later attempt can skip what's done.
 			if err := s.saveCaption(ctx, r.ID, caption); err != nil {
