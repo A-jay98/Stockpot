@@ -117,28 +117,54 @@ func unlink(ctx context.Context, tx pgx.Tx, p Unlink) error {
 	return err
 }
 
-// Learn records that key (Parse(raw, format).Key) is product, for commands that link as
-// part of their own work (capture commit). It is a no-op when the code
-// already means that product. The caller holds the household lock.
-func Learn(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, key string) error {
+// Learn records that key (Parse(raw, format).Key) is product, for commands
+// that link as part of their own work (capture commit), and fills the
+// product's empty fields from the Open Food Facts answer for that code:
+// front image (when the household holds the blob, granted at lookup), brand,
+// package size and off_code. id names the link row when one is created (a
+// derived id, so the client's optimistic row is the same). The caller holds
+// the household lock.
+func Learn(ctx context.Context, tx pgx.Tx, hh, id, product uuid.UUID, key string) error {
 	key, err := NormalizeKey(key)
 	if err != nil {
 		return err
 	}
-	var id, cur uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT id, product_id FROM product_barcode WHERE household_id = $1 AND code = $2 AND deleted_at IS NULL`,
-		hh, key).Scan(&id, &cur)
+	if err := remember(ctx, tx, hh, id, product, key); err != nil {
+		return err
+	}
+	if len(key) != 14 { // store-local and other keys never reach OFF
+		return nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE product p SET
+			image_blob = coalesce(p.image_blob, (SELECT o.ref FROM blob_owner o WHERE o.ref = bi.image_ref AND o.household_id = $2)),
+			brand = coalesce(p.brand, CASE WHEN NOT EXISTS (SELECT 1 FROM product q WHERE q.household_id = $2 AND q.id <> p.id
+				AND q.deleted_at IS NULL AND lower(q.name) = lower(p.name) AND lower(coalesce(q.brand, '')) = lower(bi.brand)) THEN bi.brand END),
+			package = coalesce(p.package, bi.quantity_text),
+			default_qty = CASE WHEN p.default_qty IS NULL AND p.default_unit IS NULL THEN bi.qty ELSE p.default_qty END,
+			default_unit = CASE WHEN p.default_qty IS NULL AND p.default_unit IS NULL AND bi.qty IS NOT NULL THEN bi.unit ELSE p.default_unit END,
+			off_code = coalesce(p.off_code, bi.code)
+		FROM barcode_info bi
+		WHERE p.id = $1 AND p.household_id = $2 AND bi.code = $3 AND bi.status = 'found'
+			AND (p.image_blob IS NULL OR p.brand IS NULL OR p.package IS NULL OR p.off_code IS NULL
+				OR (p.default_qty IS NULL AND p.default_unit IS NULL AND bi.qty IS NOT NULL))`, product, hh, key)
+	return err
+}
+
+// remember links key to product: the live link moves, else row id is made.
+func remember(ctx context.Context, tx pgx.Tx, hh, id, product uuid.UUID, key string) error {
+	var live, cur uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id, product_id FROM product_barcode WHERE household_id = $1 AND code = $2 AND deleted_at IS NULL`,
+		hh, key).Scan(&live, &cur)
 	switch {
 	case err == nil && cur == product:
 		return nil
 	case err == nil:
-		_, err = tx.Exec(ctx, `UPDATE product_barcode SET product_id = $2 WHERE id = $1`, id, product)
+		_, err = tx.Exec(ctx, `UPDATE product_barcode SET product_id = $2 WHERE id = $1`, live, product)
 		return err
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
-	id, err = uuid.NewV7()
-	if err != nil {
+	if err := commands.CheckOwned(ctx, tx, "product_barcode", id, hh); err != nil {
 		return err
 	}
 	return put(ctx, tx, hh, id, product, key)

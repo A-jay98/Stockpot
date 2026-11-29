@@ -52,6 +52,34 @@ registerReducer(
   // replays after every pull (it only sets fields).
 )
 
+/**
+ * What capture commit does for a scanned line (internal/barcode Learn): the live link of `key`
+ * moves to `productId`, else row `id` (derived from the line) is made.
+ */
+export async function learnBarcode(
+  db: StockpotDB,
+  id: string,
+  productId: string,
+  key: string,
+  clientTime: string,
+) {
+  const live = await db.product_barcode.where('code').equals(key).first()
+  if (live) {
+    if (live.productId !== productId)
+      await db.product_barcode.put({ ...live, productId, updatedAt: clientTime })
+    return
+  }
+  await db.product_barcode.put({
+    id,
+    householdId: await household(db),
+    createdAt: clientTime,
+    updatedAt: clientTime,
+    rev: 0,
+    productId,
+    code: key,
+  })
+}
+
 registerReducer('catalog.barcode.unlink', (db, p) => db.product_barcode.delete(p.id), {
   targets: (p) => [p.id],
 })

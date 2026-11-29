@@ -2682,6 +2682,7 @@ export interface components {
             split?: components["schemas"]["CaptureSplit"];
             /** @enum {string|null} */
             state?: "proposed" | "needs_you" | "skipped" | null;
+            /** @description The memory key of a scanned code (gs1.ts parseCode(raw, format).key); remembered on commit. */
             barcode?: string | null;
         };
         /**
@@ -2749,7 +2750,10 @@ export interface components {
                 state?: "proposed" | "needs_you" | "skipped";
             };
         };
-        /** @description Add a line the reader missed. */
+        /**
+         * @description Add a line the reader missed, or the next scan of a barcode
+         *     capture (any field of a capture.create line).
+         */
         CmdCaptureLineAdd: {
             /** Format: uuid */
             id: string;
@@ -2766,6 +2770,33 @@ export interface components {
                 /** Format: uuid */
                 captureId: string;
                 raw: string;
+                name?: string | null;
+                qty?: string | null;
+                unit?: string | null;
+                count?: number | null;
+                priceCents?: number | null;
+                /** @enum {string|null} */
+                kind?: "food" | "not_food" | "unclear" | null;
+                /** Format: uuid */
+                productId?: string | null;
+                /** Format: uuid */
+                ingredientId?: string | null;
+                /** @enum {string|null} */
+                matchSource?: "memory" | "barcode" | "rule" | "llm" | "user" | "none" | null;
+                matchConfidence?: number | null;
+                /** Format: uuid */
+                locationId?: string | null;
+                /** Format: date */
+                expiresOn?: string | null;
+                /** @enum {string|null} */
+                expiryKind?: "use_by" | "best_before" | null;
+                /** @enum {string|null} */
+                amountKind?: "exact" | "portions" | "level" | null;
+                split?: components["schemas"]["CaptureSplit"];
+                /** @enum {string|null} */
+                state?: "proposed" | "needs_you" | "skipped" | null;
+                /** @description The memory key of a scanned code (gs1.ts parseCode(raw, format).key); remembered on commit. */
+                barcode?: string | null;
             };
         };
         /** @description Drop a capture that wasn't added. */

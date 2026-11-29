@@ -130,7 +130,7 @@ func Parse(raw, format string) (Code, error) {
 		}
 	}
 	c.Kind = KindOther
-	c.Key = truncate(s, maxOtherKey)
+	c.Key = strings.TrimSpace(truncate(s, maxOtherKey))
 	c.Display = c.Key
 	return c, nil
 }
