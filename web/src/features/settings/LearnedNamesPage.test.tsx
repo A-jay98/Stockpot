@@ -1,0 +1,94 @@
+import 'fake-indexeddb/auto'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { db } from '../../offline/db'
+import type { Ingredient, Product } from '../../offline/replica'
+import { adminMe, renderApp } from '../../test-utils'
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => {
+    throw new TypeError('offline')
+  })
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await Promise.all(db.tables.map((t) => t.clear()))
+})
+
+const base = { householdId: 'h', createdAt: '', updatedAt: '', rev: 1 }
+
+const ingredient = (id: string, name: string): Ingredient => ({
+  ...base,
+  id,
+  slug: id,
+  name,
+  plural: null,
+  parentId: null,
+  categoryId: null,
+  icon: null,
+  aliases: [],
+  shelfLife: {},
+  defaultUnit: null,
+  source: 'seed',
+})
+
+const product = (id: string, name: string, ingredientId: string): Product => ({
+  ...base,
+  id,
+  name,
+  brand: null,
+  ingredientId,
+  extraIngredientIds: [],
+  categoryId: null,
+  icon: null,
+  defaultStoreId: null,
+  defaultQty: null,
+  defaultUnit: null,
+  package: null,
+  defaultLocationKind: null,
+  shelfLife: null,
+  matchSource: 'llm',
+  matchConfidence: 0.9,
+  enrichState: 'done',
+  enrichAttempts: 0,
+  offCode: null,
+  note: null,
+})
+
+test('learned names: re-point a wrong match, then forget the name', async () => {
+  const user = userEvent.setup()
+  renderApp('/settings/names')
+  await waitFor(async () =>
+    expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+  )
+  await db.ingredient.bulkPut([ingredient('i-butter', 'Butter'), ingredient('i-salt', 'Salt')])
+  await db.product.bulkPut([
+    product('p-sal', 'sal', 'i-butter'),
+    product('p-butter', 'Butter', 'i-butter'),
+  ])
+
+  const own = await screen.findByRole('region', { name: 'Your own names' })
+  expect(own).toHaveTextContent('salMeans Butter')
+  expect(screen.getByRole('region', { name: 'Same as the ingredient' })).toHaveTextContent('Butter')
+
+  await user.click(screen.getByRole('button', { name: 'Edit sal' }))
+  const search = await screen.findByLabelText('Search ingredients')
+  await user.clear(search)
+  await user.type(search, 'salt')
+  await user.click(await screen.findByRole('button', { name: /^Salt/ }))
+  await waitFor(async () => expect((await db.product.get('p-sal'))?.ingredientId).toBe('i-salt'))
+  expect(await screen.findByText('Means Salt')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Edit sal' }))
+  await user.click(await screen.findByRole('button', { name: 'Forget this name' }))
+  await waitFor(() => expect(screen.queryByText('Means Salt')).not.toBeInTheDocument())
+  expect((await db.outbox.toArray()).map((r) => [r.type, r.payload])).toEqual([
+    [
+      'catalog.product.set_ingredient',
+      { id: 'p-sal', ingredientId: 'i-salt', extraIngredientIds: [] },
+    ],
+    ['catalog.product.delete', { id: 'p-sal' }],
+  ])
+})

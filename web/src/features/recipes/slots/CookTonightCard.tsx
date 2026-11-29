@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router'
+import { BlobImage } from '../../photos/BlobImage'
 import { daysLabel } from '../match/labels'
 import { cookTonight, URGENT } from '../match/rank'
 import { useRankedRecipes } from '../match/useKitchen'
@@ -22,10 +23,22 @@ export function CookTonightCard() {
       to={`/recipes/${top.recipe.id}`}
       className="flex flex-col gap-2.5 rounded-lg bg-brand p-4 text-on-brand no-underline"
     >
-      <span className="text-[12px] font-bold tracking-[.06em] uppercase opacity-85">
-        Cook tonight
-      </span>
-      <h2 className="m-0 font-display text-[21px] leading-[26px]">{top.recipe.title}</h2>
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+          <span className="text-[12px] font-bold tracking-[.06em] uppercase opacity-85">
+            Cook tonight
+          </span>
+          <h2 className="m-0 font-display text-[21px] leading-[26px]">{top.recipe.title}</h2>
+        </div>
+        {top.recipe.coverBlob ? (
+          <BlobImage
+            blobRef={top.recipe.coverBlob}
+            w={256}
+            alt=""
+            className="size-[64px] shrink-0 rounded-[10px] bg-white/15 object-cover"
+          />
+        ) : null}
+      </div>
       <p className="m-0 text-[14px] opacity-90">
         Uses {list(uses)}. You have {top.have} of {top.required} ingredients.
         {servings ? ` Makes ${servings} ${servings === 1 ? 'portion' : 'portions'}.` : ''}

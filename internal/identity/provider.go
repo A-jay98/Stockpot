@@ -104,4 +104,7 @@ type CredentialManager interface {
 	// RemoveCredential deletes one credential of subject; ErrNotFound if it
 	// isn't theirs.
 	RemoveCredential(ctx context.Context, tx dbq.DBTX, subject, id string) error
+	// RenameCredential relabels one credential of subject; ErrNotFound if it
+	// isn't theirs.
+	RenameCredential(ctx context.Context, tx dbq.DBTX, subject, id, name string) error
 }

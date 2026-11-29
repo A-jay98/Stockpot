@@ -2,15 +2,13 @@ import { LogOut, Monitor, Moon, Settings, Shield, Sun } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { Link } from 'react-router'
 import { useMe, useSignOut, useSwitchHousehold } from '../features/auth/session'
-import { Button, Segmented, Sheet, SheetClose, SheetContent, SheetTrigger, Switch } from '../ui'
-import { FoodIcon, useColourfulIcons } from '../ui/food-icons'
+import { Button, Segmented, Sheet, SheetClose, SheetContent, SheetTrigger } from '../ui'
 import { ServerStatus } from './ServerStatus'
 import { type ThemePreference, useTheme } from './theme'
 
 /** Account menu: who is signed in, household switch, theme, admin entry, sign out, server version. */
 export function AccountSheet({ trigger }: { trigger: ReactElement }) {
   const [theme, setTheme] = useTheme()
-  const [colourful, setColourful] = useColourfulIcons()
   const me = useMe().data
   const switchHousehold = useSwitchHousehold()
   const signOut = useSignOut()
@@ -81,13 +79,6 @@ export function AccountSheet({ trigger }: { trigger: ReactElement }) {
             </Link>
           </Button>
         </SheetClose>
-        <div className="flex items-center justify-between gap-3">
-          <label htmlFor="colourful-icons" className="flex items-center gap-2">
-            <FoodIcon k="tangerine" size={20} />
-            <span className="t-label text-ink-muted">Colourful food icons</span>
-          </label>
-          <Switch id="colourful-icons" checked={colourful} onCheckedChange={setColourful} />
-        </div>
         {me?.user.systemRole === 'admin' && (
           <Button variant="secondary" asChild>
             <Link to="/admin">

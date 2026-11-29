@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from 'react'
 
-// "Colourful food icons": per device for M1 (localStorage), default off.
+// "Colourful food icons": per device (localStorage), default on. Only an
+// explicit "off" is stored, so devices that never chose get the new default.
 const STORAGE_KEY = 'stockpot.colourfulFoodIcons'
 const listeners = new Set<() => void>()
 
 function read(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === '1'
+    return localStorage.getItem(STORAGE_KEY) !== '0'
   } catch {
-    return false
+    return true
   }
 }
 
@@ -17,8 +18,8 @@ let current = read()
 export function setColourfulIcons(on: boolean) {
   current = on
   try {
-    if (on) localStorage.setItem(STORAGE_KEY, '1')
-    else localStorage.removeItem(STORAGE_KEY)
+    if (on) localStorage.removeItem(STORAGE_KEY)
+    else localStorage.setItem(STORAGE_KEY, '0')
   } catch {
     // Storage blocked: the choice lasts for this session only.
   }
