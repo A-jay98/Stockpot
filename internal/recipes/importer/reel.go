@@ -76,6 +76,9 @@ type ReadOptions struct {
 	// HaveCaption: the caption is already known, so Instagram is only asked
 	// for videos no other source had.
 	HaveCaption bool
+	// SkipInstagram: Instagram is rate-limiting the server, so only the
+	// other sources are asked.
+	SkipInstagram bool
 }
 
 // Reels reads Instagram posts.
@@ -271,7 +274,11 @@ func (y *YtDLP) Read(ctx context.Context, postURL string, opts ReadOptions) (Ree
 	// 2. Instagram, through yt-dlp: the caption, and the videos if still missing.
 	gotMeta := opts.HaveCaption
 	var igErr error
-	if !gotMeta || (media && !hasVideos(dir)) {
+	switch {
+	case gotMeta && (!media || hasVideos(dir)): // nothing left to ask Instagram for
+	case opts.SkipInstagram:
+		igErr = fmt.Errorf("%w: paused after a 429, not asked", ErrReelRateLimited)
+	default:
 		igErr = y.readInstagram(ctx, link, dir, media && !hasVideos(dir), opts, &r)
 	}
 	switch {

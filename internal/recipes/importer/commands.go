@@ -266,5 +266,8 @@ func (s *Service) requeue(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `UPDATE recipe_import_detail SET transcribe_tries = 0, reel_waits = 0 WHERE import_id = $1`, id); err != nil {
 		return err
 	}
+	// A retry someone asked for tries Instagram again now, with the current
+	// source settings, instead of waiting out the rate-limit pause.
+	s.igResume()
 	return s.enqueue(ctx, tx, id, false)
 }

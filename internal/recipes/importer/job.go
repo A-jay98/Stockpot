@@ -452,12 +452,18 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		}
 		var reel Reel
 		if r.Caption == nil || opts.Audio || opts.Frames {
-			if until := s.igPaused(); !until.IsZero() {
-				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeSkipped, Detail: "Instagram rate limit: paused until " + until.UTC().Format(time.RFC3339)})
-				return nil, &rateLimited{until: until}
-			}
+			// While Instagram is paused, the other sources are still asked.
+			paused := s.igPaused()
+			opts.SkipInstagram = !paused.IsZero()
 			var err error
 			reel, err = s.d.Reels.Read(ctx, deref0(r.Input), opts)
+			if errors.Is(err, ErrReelRateLimited) && opts.SkipInstagram {
+				s.trace(ctx, LogEntry{
+					Step: StepReel, Outcome: OutcomeSkipped,
+					Detail: "Instagram paused until " + paused.UTC().Format(time.RFC3339) + "; other sources had nothing:\n" + strings.Join(reel.Notes, "\n"),
+				})
+				return nil, &rateLimited{until: paused}
+			}
 			if errors.Is(err, ErrReelRateLimited) {
 				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeError, Detail: err.Error()})
 				if reel.Caption != "" && r.Caption == nil {

@@ -856,9 +856,8 @@ func TestReelRateLimitBacksOffThenUsesCaption(t *testing.T) {
 			t.Fatalf("wait %d: import = %+v", i+1, r)
 		}
 		if i == 0 { // while paused, other reels don't hit Instagram
-			hits := e.reels.hits
-			if err := e.work(t, other); !errors.As(err, &snooze) || e.reels.hits != hits {
-				t.Fatalf("other: err %v, reads %d → %d", err, hits, e.reels.hits)
+			if err := e.work(t, other); !errors.As(err, &snooze) || !e.reels.opts[len(e.reels.opts)-1].SkipInstagram {
+				t.Fatalf("other: err %v, opts %+v", err, e.reels.opts)
 			}
 		}
 		e.svc.igResume()
@@ -890,5 +889,40 @@ func TestReelRateLimitWithoutCaptionNeedsInput(t *testing.T) {
 	}
 	if r := e.row(t, id); r.Status != StatusNeedsInput {
 		t.Fatalf("import = %+v", r)
+	}
+}
+
+// While Instagram is paused the other sources are still asked, and a manual
+// retry lifts the pause.
+func TestPausedInstagramStillAsksOtherSources(t *testing.T) {
+	e := newEnv(t)
+	e.reels.err = fmt.Errorf("%w (HTTP Error 429)", ErrReelRateLimited)
+	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+	var snooze *rivertype.JobSnoozeError
+	if err := e.work(t, id); !errors.As(err, &snooze) {
+		t.Fatalf("err = %v", err)
+	}
+	// Paused: the next read skips Instagram; here no other source has it.
+	other := e.create(t, KindInstagram, "https://www.instagram.com/reel/D9xAbc123/")
+	if err := e.work(t, other); !errors.As(err, &snooze) || !e.reels.opts[len(e.reels.opts)-1].SkipInstagram {
+		t.Fatalf("err %v, opts %+v", err, e.reels.opts)
+	}
+	var waits int
+	_ = e.pool.QueryRow(t.Context(), `SELECT coalesce((SELECT reel_waits FROM recipe_import_detail WHERE import_id = $1), 0)`, other).Scan(&waits)
+	if waits != 0 {
+		t.Fatalf("a skipped read counted as a wait: %d", waits)
+	}
+	// A manual retry asks Instagram again at once (and the sources, say Apify, with their current settings).
+	e.reels.err = nil
+	e.reels.reel = Reel{Caption: "Dal: 1 cup red lentils, 1 onion. Rinse, simmer 20 min."}
+	e.llm.replies[FeatureParse.Name] = []string{parsedDal, parsedDal}
+	if err := e.svc.AdminRetry(e.ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.work(t, other); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, other); r.Status != StatusDone || e.reels.opts[len(e.reels.opts)-1].SkipInstagram {
+		t.Fatalf("import %+v, opts %+v", r, e.reels.opts[len(e.reels.opts)-1])
 	}
 }
