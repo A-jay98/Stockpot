@@ -445,3 +445,23 @@ test('a weighed item offers only remove when swiped left', async () => {
   expect(await screen.findByRole('button', { name: 'Remove' })).toBeVisible()
   expect(screen.queryByRole('button', { name: 'One more' })).not.toBeInTheDocument()
 })
+
+test('with a store filter on, added items go to that store unless one is typed', async () => {
+  const user = userEvent.setup()
+  renderApp('/shopping')
+  await waitFor(async () =>
+    expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+  )
+  await seed()
+  await db.store.put({ ...base, id: 'store-wm', name: 'Walmart', sort: 2, color: null })
+  const filter = await screen.findByRole('group', { name: 'Store filter' })
+  await user.click(await within(filter).findByRole('button', { name: /Walmart/ }))
+  const input = screen.getByLabelText('Item name')
+  // A new item, and one usually bought at Costco: both go to Walmart.
+  await user.type(input, 'Quince{Enter}')
+  await user.type(input, 'manderins{Enter}')
+  await user.type(input, 'Figs costco{Enter}')
+  await waitFor(async () => expect(await db.outbox.count()).toBe(3))
+  const sent = (await db.outbox.toArray()).map((r) => r.payload as { storeIds?: string[] })
+  expect(sent.map((p) => p.storeIds)).toEqual([['store-wm'], ['store-wm'], ['store-costco']])
+})
