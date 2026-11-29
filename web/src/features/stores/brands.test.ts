@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { listQty } from '../catalog/suggest'
-import { brandOf, storeLook } from './brands'
+import { brandOf, nameWithoutBrand, storeLook } from './brands'
 
 test('well-known stores match by name words, others get initials and a steady colour', () => {
   expect(brandOf('Costco Burnaby')?.brand).toBe('Costco')
@@ -17,6 +17,19 @@ test('well-known stores match by name words, others get initials and a steady co
   expect(corner.brand).toBeUndefined()
   expect(storeLook({ name: 'Corner shop', color: null }).bg).toBe(corner.bg)
   expect(storeLook({ name: 'Corner shop', color: '#123456' }).bg).toBe('#123456')
+})
+
+test('logo brands show their logo and the rest of the store name', () => {
+  const costco = storeLook({ name: 'Costco Burnaby', color: null })
+  expect(costco.logo).toBeTruthy()
+  expect(costco.rest).toBe('Burnaby')
+  expect(storeLook({ name: 'Costco', color: null }).rest).toBe('')
+  expect(storeLook({ name: 'Costco Wholesale', color: null }).rest).toBe('')
+  const b = (n: string) => brandOf(n) ?? expect.fail(n)
+  expect(nameWithoutBrand("Trader Joe's - Main St", b("Trader Joe's"))).toBe('Main St')
+  expect(nameWithoutBrand('T&T Supermarket Metrotown', b('T&T Supermarket'))).toBe('Metrotown')
+  expect(nameWithoutBrand('Save-On-Foods', b('Save-On-Foods'))).toBe('')
+  expect(storeLook({ name: 'Lidl', color: null }).logo).toBeUndefined()
 })
 
 test('list amounts: packages as multiples, measures as amounts', () => {

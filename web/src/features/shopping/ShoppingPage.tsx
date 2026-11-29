@@ -20,6 +20,7 @@ import { type PickedItem, ProductPicker } from '../catalog/ProductPicker'
 import { guessList, isCountUnit, listQty, usualPick } from '../catalog/suggest'
 import { recipeReason, useRecipeTitles } from '../recipes/hooks'
 import { ManageList } from '../settings/ManageList'
+import { storeLook } from '../stores/brands'
 import { StoreBadge, StoreChip } from '../stores/StoreChip'
 import { useAllShoppingItems, useShoppingItems, useShoppingLists, useStockItems } from './hooks'
 import { ItemSheet } from './ItemSheet'
@@ -318,7 +319,7 @@ export function ShoppingPage() {
                     })}
                     <span className="truncate">
                       {[
-                        ...r.storeIds.map((id) => storeById.get(id)?.name),
+                        ...r.storeIds.map((id) => storeText(storeById.get(id))),
                         r.note,
                         recipeReason(r.recipeId, recipeTitles),
                       ]
@@ -431,10 +432,7 @@ export function ShoppingPage() {
       {groups.map((g) => (
         <section key={g.key} className="flex flex-col gap-1.5">
           <h3 className="t-label m-0 flex items-center gap-1.5 px-0.5 tracking-wide text-ink-muted uppercase">
-            {by === 'store' && storeById.get(g.key) && (
-              <StoreBadge store={storeById.get(g.key) as Store} size={18} />
-            )}
-            {g.title}
+            <GroupTitle store={by === 'store' ? storeById.get(g.key) : undefined} title={g.title} />
           </h3>
           <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
             {g.rows.map((r) => row(r))}
@@ -484,5 +482,32 @@ export function ShoppingPage() {
         </SheetContent>
       </Sheet>
     </Page>
+  )
+}
+
+/** A store's name in a row's details; a brand with a logo badge needs only the rest ("Metrotown"). */
+const storeText = (s: Store | undefined) => {
+  if (!s) return undefined
+  const look = storeLook(s)
+  return look.logo ? look.rest : s.name
+}
+
+/** A list group's heading: a store's logo (and the rest of its name), else its badge and name. */
+function GroupTitle({ store, title }: { store?: Store; title: string }) {
+  if (!store) return title
+  const look = storeLook(store)
+  if (!look.logo)
+    return (
+      <>
+        <StoreBadge store={store} size={18} />
+        {title}
+      </>
+    )
+  return (
+    <>
+      <StoreBadge store={store} size={20} />
+      <span className="sr-only">{look.brand}</span>
+      {look.rest}
+    </>
   )
 }
