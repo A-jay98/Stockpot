@@ -17,6 +17,7 @@ import { RecipePage } from '../features/recipes/RecipePage'
 import { RecipesPage } from '../features/recipes/RecipesPage'
 import { VersionPage } from '../features/recipes/VersionPage'
 import { FoodRulesPage } from '../features/settings/FoodRulesPage'
+import { LearnedNamesPage } from '../features/settings/LearnedNamesPage'
 import { LocationsPage } from '../features/settings/LocationsPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
 import { StoresPage } from '../features/settings/StoresPage'
@@ -67,6 +68,7 @@ export const routes: RouteObject[] = [
           { path: 'settings/stores', Component: StoresPage },
           { path: 'settings/locations', Component: LocationsPage },
           { path: 'settings/food-rules', Component: FoodRulesPage },
+          { path: 'settings/names', Component: LearnedNamesPage },
           { path: 'settings/notifications', Component: NotificationSettingsPage },
         ],
       },

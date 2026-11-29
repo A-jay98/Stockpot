@@ -506,3 +506,30 @@ test('history without a store keeps its weight when a store row exists', () => {
   }
   expect(top('bread', data)[0].entry.name).toBe('Bread white')
 })
+
+test('a learned name never outranks the ingredient it means, and finds itself first', () => {
+  const rice = ing('i-rice', 'Rice', { plural: null, aliases: ['برنج'] })
+  const data: SuggestData = {
+    stores,
+    ingredients: [rice],
+    // Bought often under the Persian name, so frecency alone would put it on top.
+    products: [prod('p-berenj', 'برنج', { ingredientId: rice.id })],
+    stats: [stat('p-berenj', null, 12, 2)],
+  }
+  const index = buildIndex(data)
+  const names = (q: string) => search(index, q, NOW).suggestions.map((s) => s.entry.name)
+  expect(names('rice')).toEqual(['Rice', 'برنج'])
+  expect(search(index, 'rice', NOW).suggestions[0]?.entry.kind).toBe('ingredient')
+  expect(names('برنج')[0]).toBe('برنج')
+})
+
+test('a product named like its ingredient still stands in for it', () => {
+  const avocado = ing('i-avocado', 'Avocado')
+  const index = buildIndex({
+    stores,
+    ingredients: [avocado],
+    products: [prod('p-avo', 'Avocados', { ingredientId: avocado.id })],
+    stats: [],
+  })
+  expect(search(index, 'avocado', NOW).suggestions.map((s) => s.entry.key)).toEqual(['p:p-avo:'])
+})

@@ -36,7 +36,12 @@ export type Entry = {
   nameNorm: string
 }
 
-type Base = { words: string[]; entries: Entry[] }
+/**
+ * `words` is everything a base matches on; `own` is only its own name (product name and brand,
+ * ingredient name and plural). A match through `own` beats one through the linked ingredient or an
+ * alias, so typing "rice" lists Rice before a learned name like "برنج" that means rice.
+ */
+type Base = { words: string[]; own: string[]; entries: Entry[] }
 
 export type Index = {
   bases: Base[]
@@ -83,20 +88,18 @@ export function buildIndex({ products, ingredients, stats, stores }: SuggestData
   }
 
   const bases: Base[] = []
+  // Ingredients a product already stands for under the same name; others keep their own entry.
   const usedIngredients = new Set<string>()
+  const wordsOf = (fields: string[]) => [...new Set(fields.flatMap((f) => words(normalize(f))))]
   let size = 0
 
   for (const p of products) {
     const ing = p.ingredientId ? ingredientById.get(p.ingredientId) : undefined
-    if (p.ingredientId) usedIngredients.add(p.ingredientId)
-    const fields = [
-      p.name,
-      p.brand ?? '',
-      ing?.name ?? '',
-      ing?.plural ?? '',
-      ...(ing?.aliases ?? []),
-    ]
-    const ws = [...new Set(fields.flatMap((f) => words(normalize(f))))]
+    const nameNorm = normalize(p.name)
+    if (ing && [ing.name, ing.plural].some((n) => n && normalize(n) === nameNorm))
+      usedIngredients.add(ing.id)
+    const own = wordsOf([p.name, p.brand ?? ''])
+    const ws = wordsOf([...own, ing?.name ?? '', ing?.plural ?? '', ...(ing?.aliases ?? [])])
     const rows = statsByProduct.get(p.id) ?? []
     const perStore = rows.filter((r) => r.storeId)
     const all = rows.find((r) => !r.storeId)
@@ -117,21 +120,20 @@ export function buildIndex({ products, ingredients, stats, stores }: SuggestData
       lastBoughtAt: latest(all, st),
       storeShare: st && all && all.timesBought > 0 ? st.timesBought / all.timesBought : 0,
       defaultStoreId: p.defaultStoreId ?? undefined,
-      nameNorm: normalize(p.name),
+      nameNorm,
     })
     // One entry per store it was bought at; the store-less one only when there is no store history.
     const entries = perStore.length ? perStore.map((r) => mk(r, r.storeId)) : [mk(all, null)]
     size += entries.length
-    bases.push({ words: ws, entries })
+    bases.push({ words: ws, own, entries })
   }
 
   for (const i of ingredients) {
     if (usedIngredients.has(i.id)) continue
-    const ws = [
-      ...new Set([i.name, i.plural ?? '', ...i.aliases].flatMap((f) => words(normalize(f)))),
-    ]
+    const own = wordsOf([i.name, i.plural ?? ''])
     bases.push({
-      words: ws,
+      words: wordsOf([...own, ...i.aliases]),
+      own,
       entries: [
         {
           key: `i:${i.id}`,
@@ -159,6 +161,8 @@ export type Suggestion = {
   rank: number
   /** Match tier: 0 every word a prefix, 1 within the typo budget, 2 trigram only. Lower always wins. */
   tier: 0 | 1 | 2
+  /** Matched on its own name, not only through its ingredient or an alias. */
+  direct: boolean
   /** Safe to accept on Enter. */
   confident: boolean
   /** What to show greyed after the caret when the typed text is a prefix of the name. */
@@ -258,6 +262,8 @@ function entriesFor(base: Base, storeId: string | undefined, now: number): Entry
   ]
 }
 
+const tierOf = (min: number): Suggestion['tier'] => (min >= 1 ? 0 : min >= CONFIDENT ? 1 : 2)
+
 /** Rank the index for a typed query. Pure: pass `now` for recency. */
 export function search(index: Index, raw: string, now = Date.now()): SearchResult {
   const parsed = parseQuery(raw, index.stores)
@@ -269,7 +275,9 @@ export function search(index: Index, raw: string, now = Date.now()): SearchResul
   for (const base of index.bases) {
     const { mean: text, min } = textScore(tokens, base.words, memo)
     if (text === 0) continue
-    const tier = min >= 1 ? 0 : min >= CONFIDENT ? 1 : 2
+    const tier = tierOf(min)
+    const own = textScore(tokens, base.own, memo)
+    const direct = own.mean > 0 && tierOf(own.min) === tier
     for (const e of entriesFor(base, parsed.storeId, now)) {
       let t = text
       const coverage = Math.min(1, queryNorm.length / Math.max(1, e.nameNorm.length))
@@ -283,14 +291,20 @@ export function search(index: Index, raw: string, now = Date.now()): SearchResul
         text: t,
         rank,
         tier,
+        direct,
         confident: tier <= 1,
         item: toPicked(e, parsed),
       })
     }
   }
   // Match quality first, so a staple can never outrank an exact or prefix match through frecency.
+  // Then its own name before a learned one: "rice" lists Rice before "برنج".
   out.sort(
-    (a, b) => a.tier - b.tier || b.rank - a.rank || a.entry.name.length - b.entry.name.length,
+    (a, b) =>
+      a.tier - b.tier ||
+      Number(b.direct) - Number(a.direct) ||
+      b.rank - a.rank ||
+      a.entry.name.length - b.entry.name.length,
   )
   const top = out.slice(0, MAX_RESULTS)
   const first = top[0]
