@@ -147,33 +147,40 @@ function PasskeysCard() {
           footer={
             <Button
               block
+              type="submit"
+              form="rename-passkey"
               disabled={!editName.trim() || rename.isPending}
-              onClick={() => {
-                if (!editing) return
-                rename.mutate(
-                  { id: editing.id, name: editName.trim() },
-                  {
-                    onSuccess: () => setEditing(null),
-                    onError: (e) =>
-                      toast({
-                        title: 'Could not rename',
-                        description: errorText(e),
-                        tone: 'error',
-                      }),
-                  },
-                )
-              }}
             >
               Save
             </Button>
           }
         >
-          <Input
-            aria-label="Passkey name"
-            value={editName}
-            onChange={(e) => setEditName(e.target.value)}
-            maxLength={80}
-          />
+          <form
+            id="rename-passkey"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!editing || !editName.trim()) return
+              rename.mutate(
+                { id: editing.id, name: editName.trim() },
+                {
+                  onSuccess: () => setEditing(null),
+                  onError: (err) =>
+                    toast({
+                      title: 'Could not rename',
+                      description: errorText(err),
+                      tone: 'error',
+                    }),
+                },
+              )
+            }}
+          >
+            <Input
+              aria-label="Passkey name"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              maxLength={80}
+            />
+          </form>
         </SheetContent>
       </Sheet>
 
@@ -210,10 +217,15 @@ function SessionsCard() {
   const sessions = useSessions()
   const revoke = useRevokeSession()
   const list = sessions.data ?? []
-  if (list.length === 0) return null
+  if (list.length === 0 && !sessions.isError) return null
   return (
     <section aria-label="Signed-in devices" className={card}>
       <h2 className="t-title m-0">Signed-in devices</h2>
+      {sessions.isError && (
+        <p role="alert" className="t-body-sm m-0 text-expired">
+          {errorText(sessions.error)}
+        </p>
+      )}
       <List className="shadow-none ring-1 ring-border">
         {list.map((s) => (
           <ListItem
