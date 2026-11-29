@@ -220,15 +220,33 @@ func TestCommitSplitAmounts(t *testing.T) {
 	if len(parts) != 3 || *parts[0].Qty != "0.8" || *parts[1].Qty != "0.7" || *parts[2].Qty != "0.5" {
 		t.Fatalf("parts: %+v", parts)
 	}
-	// Too much for the pack: the whole commit is refused, nothing added.
+	// Too much for the pack: that line goes in whole, the rest of the commit still lands.
 	over := line("name", "Pork shoulder", "qty", "1", "unit", "kg", "split", map[string]any{"parts": 2, "amounts": []string{"0.8", "0.7"}})
-	id2 := e.capture(t, nil, over)
-	if r := e.apply(t, cmd("capture.commit", map[string]any{"id": id2, "lines": []any{over["id"]}})); r.Status != commands.StatusRejected {
-		t.Fatalf("over-split: %+v", r)
+	fine := line("name", "Eggs", "qty", "12", "unit", "ea")
+	id2 := e.capture(t, nil, over, fine)
+	e.ok(t, "capture.commit", map[string]any{"id": id2, "lines": []any{over["id"], fine["id"]}})
+	if got := live(e.items(t, over["id"].(uuid.UUID))); len(got) != 1 || *got[0].Qty != "1" {
+		t.Fatalf("over-split line: %+v", got)
 	}
-	if got := e.items(t, over["id"].(uuid.UUID)); len(got) != 0 {
-		t.Fatalf("rejected commit left items: %+v", got)
+	if got := live(e.items(t, fine["id"].(uuid.UUID))); len(got) != 1 {
+		t.Fatalf("other line: %+v", got)
 	}
+}
+
+func TestLineUpdateNamingNotFoodMakesItFood(t *testing.T) {
+	e := newEnv(t)
+	l := line("raw", "CHKN BRST", "kind", "not_food", "state", "skipped")
+	id := e.capture(t, nil, l)
+	e.ok(t, "capture.line.update", map[string]any{"id": l["id"], "name": "Chicken breast", "state": "proposed"})
+	e.ok(t, "capture.commit", map[string]any{"id": id, "lines": []any{l["id"]}})
+	if got := live(e.items(t, l["id"].(uuid.UUID))); len(got) != 1 {
+		t.Fatalf("items: %+v", got)
+	}
+	// A replayed line.add under a new command id is a no-op, not a rejection.
+	id3 := e.capture(t, nil, line("raw", "x", "name", "X"))
+	add := map[string]any{"id": uuid.New(), "captureId": id3, "raw": "MISSED"}
+	e.ok(t, "capture.line.add", add)
+	e.ok(t, "capture.line.add", add)
 }
 
 func TestCommitTicksListAndLearnsBarcode(t *testing.T) {
@@ -338,10 +356,16 @@ func TestUndoKeepsItemsWithLaterEvents(t *testing.T) {
 	if checked {
 		t.Fatal("list item still ticked")
 	}
-	var purchases int
-	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM purchase WHERE household_id = $1`, e.hh).Scan(&purchases)
-	if purchases != 0 {
-		t.Fatalf("purchases left: %d", purchases)
+	// The milk's purchase is forgotten; the kept eggs were really bought.
+	var left []uuid.UUID
+	rows, _ := e.pool.Query(t.Context(), `SELECT capture_line_id FROM purchase WHERE household_id = $1`, e.hh)
+	for rows.Next() {
+		var l uuid.UUID
+		_ = rows.Scan(&l)
+		left = append(left, l)
+	}
+	if len(left) != 1 || left[0] != b["id"].(uuid.UUID) {
+		t.Fatalf("purchases left: %v", left)
 	}
 	_, sum, undone := e.summary(t, id)
 	if k, _ := sum["kept"].([]any); !undone || len(k) != 1 || k[0] != eggs.ID.String() {

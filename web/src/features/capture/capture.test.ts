@@ -137,6 +137,25 @@ describe('commitPlan', () => {
     ])
   })
 
+  test('a split that does not fit is left out and the line goes in whole', () => {
+    const over = line({
+      name: 'Pork',
+      qty: '1',
+      unit: 'kg',
+      split: { parts: 2, amounts: ['0.8', '0.7'] },
+    })
+    const one = line({ name: 'Stew', amountKind: 'portions', split: { parts: 2 } })
+    const plan = commitPlan([over, one], ctx())
+    expect(plan.entries.map((e) => e.parts.length)).toEqual([0, 0])
+    expect(plan.count).toBe(2)
+  })
+
+  test('a new product takes its ingredient category for the location', () => {
+    const l = line({ name: 'Frozen peas', ingredientId: 'i-peas' })
+    const c = { ...ctx(), ingredientCategories: new Map([['i-peas', 'c-frozen']]) }
+    expect(commitPlan([l], c).entries[0]?.locationId).toBe('l-freezer')
+  })
+
   test('a named line uses the household product of that name, else a new product under the derived id', () => {
     const milk = product('p-milk', { name: 'Milk 2%' })
     const a = line({ name: 'milk 2%' })

@@ -7,7 +7,7 @@ import type {
   Product,
   StockItem,
 } from '../../offline/replica'
-import { splitEvenly } from '../inventory/decimal'
+import { planSplit } from '../inventory/split'
 import { itemId, partId, productId } from './ids'
 
 /**
@@ -45,6 +45,8 @@ export type PlanContext = {
   products: Map<string, Product>
   locations: Location[]
   categories: Map<string, Category>
+  /** Ingredient id → its category: a product made here takes it (as the server does). */
+  ingredientCategories?: Map<string, string | null>
 }
 
 export type CommitPlan = {
@@ -101,22 +103,28 @@ export function lineAmount(l: CaptureLine, product?: Product): Amount {
   }
 }
 
-/** The parts a split cuts: given amounts, else the amount shared equally (as the server does). */
+/**
+ * The parts a split cuts: given amounts, else the amount shared equally. A split that doesn't fit
+ * the amount is left out and the line is added whole, as the server does.
+ */
 export function splitParts(l: CaptureLine, amount: Amount): PlanPart[] {
   const n = l.split?.parts ?? 0
   if (n < 2 || amount.amountKind === 'level') return []
   const given = l.split?.amounts?.length === n ? l.split.amounts : undefined
-  if (amount.amountKind === 'exact') {
-    const shares = given ?? splitEvenly(amount.quantity ?? '0', n)
-    return shares.map((q, i) => ({ id: partId(l.id, i + 1), quantity: q }))
-  }
-  const total = amount.portions ?? 0
-  return Array.from({ length: n }, (_, i) => ({
-    id: partId(l.id, i + 1),
-    portions: given
-      ? Number.parseInt(given[i] ?? '0', 10)
-      : Math.floor(total / n) + (i < total % n ? 1 : 0),
-  }))
+  const exact = amount.amountKind === 'exact'
+  if (given && !exact && given.some((g) => !/^\d+$/.test(g))) return []
+  const plan = planSplit(
+    {
+      amountKind: amount.amountKind,
+      quantity: exact ? (amount.quantity ?? null) : null,
+      unit: exact ? (amount.unit ?? null) : null,
+      portions: exact ? null : (amount.portions ?? null),
+    },
+    n,
+    given ? given.map((g) => (exact ? { quantity: g } : { portions: Number(g) })) : null,
+  )
+  if (!plan.ok) return []
+  return plan.parts.map((part, i) => ({ id: partId(l.id, i + 1), ...part }))
 }
 
 /** Products by lower-cased name, brand-less first: what the server's exact-name match finds. */
@@ -150,7 +158,10 @@ export function commitPlan(lines: CaptureLine[], ctx: PlanContext): CommitPlan {
         }
     }
     if (!product && !newProduct) continue // the picked product is gone: the server skips it too
-    const category = product?.categoryId ? ctx.categories.get(product.categoryId) : undefined
+    const categoryId =
+      product?.categoryId ??
+      (newProduct?.ingredientId ? ctx.ingredientCategories?.get(newProduct.ingredientId) : null)
+    const category = categoryId ? ctx.categories.get(categoryId) : undefined
     const kind = product?.defaultLocationKind ?? (category?.slug === 'frozen' ? 'freezer' : null)
     const loc = lineLocation(ctx.locations, line.locationId, kind)
     if (!loc) continue

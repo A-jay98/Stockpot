@@ -557,6 +557,10 @@ func (s *Service) lineUpdate(ctx context.Context, tx pgx.Tx, p LineUpdate) error
 		}
 		set("split", raw)
 	}
+	if (picked && p.ProductID.Value != nil) || (p.Name.Set && p.Name.Value != nil) ||
+		(p.State.Set && p.State.Value != nil && *p.State.Value == StateProposed) {
+		set("kind", "food") // named or kept by the user: it is food, whatever the reader thought
+	}
 	switch {
 	case p.State.Set:
 		if p.State.Value == nil || !userStates[*p.State.Value] {
@@ -579,6 +583,13 @@ func (s *Service) lineAdd(ctx context.Context, tx pgx.Tx, p LineAdd) error {
 	hh, err := identity.HouseholdID(ctx)
 	if err != nil {
 		return err
+	}
+	seen, err := exists(ctx, tx, `SELECT 1 FROM capture_line WHERE id = $1`, p.ID)
+	if err != nil {
+		return err
+	}
+	if seen { // a replay under a new command id
+		return commands.CheckOwned(ctx, tx, "capture_line", p.ID, hh)
 	}
 	if _, err := loadOpen(ctx, tx, hh, p.CaptureID); err != nil {
 		return err

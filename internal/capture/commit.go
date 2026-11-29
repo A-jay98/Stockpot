@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -189,8 +190,8 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 		gone = []uuid.UUID{}
 	}
 	goneJSON, _ := json.Marshal(gone)
-	if _, err := tx.Exec(ctx, `UPDATE capture SET status = 'committed', committed_at = now(), committed_by = $2,
-		summary = summary || jsonb_build_object('gone', $3::jsonb) WHERE id = $1`, p.ID, user, goneJSON); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE capture SET status = 'committed', committed_at = $4, committed_by = $2,
+		summary = summary || jsonb_build_object('gone', $3::jsonb) WHERE id = $1`, p.ID, user, goneJSON, commands.ClientTime(ctx)); err != nil {
 		return err
 	}
 	return refreshSummary(ctx, tx, p.ID)
@@ -279,12 +280,12 @@ func amountOf(ctx context.Context, tx pgx.Tx, l line, d productDefaults) (invent
 }
 
 // location is where a line goes: its own live location, else the product's
-// usual kind, else the category's frozen hint, else the household's first.
+// usual kind, else the category's frozen hint, else the household's first
+// (the web commitPlan picks the same).
 func location(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID, kind *string) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT l.id FROM location l WHERE l.household_id = $1 AND l.deleted_at IS NULL
-		ORDER BY l.id = $2 DESC, coalesce(l.kind = (SELECT kind FROM location WHERE id = $2), false) DESC,
-		         coalesce(l.kind = $3, false) DESC, l.sort, l.created_at LIMIT 1`, hh, want, kind).Scan(&id)
+		ORDER BY l.id = $2 DESC, coalesce(l.kind = $3, false) DESC, l.sort, l.created_at LIMIT 1`, hh, want, kind).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return id, commands.Invalid("add a storage location first")
 	}
@@ -321,7 +322,7 @@ func addLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, prod
 		return nil, err
 	}
 	items := []uuid.UUID{item}
-	if sp := l.Split; sp != nil && sp.Parts > 1 && amount.Kind != "level" {
+	if sp := l.Split; sp != nil && sp.Parts > 1 && fits(amount, sp) {
 		to := loc
 		if sp.LocationID != nil {
 			if to, err = location(ctx, tx, hh, sp.LocationID, nil); err != nil {
@@ -337,10 +338,7 @@ func addLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, prod
 				if amount.Kind == "exact" {
 					parts[i].Quantity = &a
 				} else {
-					var n int
-					if _, err := fmt.Sscan(a, &n); err != nil {
-						return nil, commands.Invalid("portion amounts are whole numbers")
-					}
+					n, _ := strconv.Atoi(a) // fits checked it
 					parts[i].Portions = &n
 				}
 			}
@@ -426,9 +424,8 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 		return err
 	}
 	kept := []uuid.UUID{}
-	ids := make([]uuid.UUID, 0, len(lines))
+	var ids []uuid.UUID // lines whose stock all went: their purchases are forgotten
 	for _, l := range lines {
-		ids = append(ids, l.ID)
 		var removed []uuid.UUID
 		for _, it := range l.Items {
 			ok, err := inventory.UndoCaptureItem(ctx, tx, hh, p.ID, it, EventID(it, "undo"))
@@ -440,6 +437,9 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 			} else {
 				kept = append(kept, it)
 			}
+		}
+		if len(removed) == len(l.Items) {
+			ids = append(ids, l.ID)
 		}
 		if l.ShopItem != nil && len(removed) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, stock_item_id = NULL
@@ -458,3 +458,30 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// fits reports whether a line's split can cut its amount (as the web
+// commitPlan does). A split that doesn't fit is left out, so the line is
+// added whole rather than failing the whole commit.
+func fits(a inventory.Amount, sp *splitJSON) bool {
+	if a.Kind == "level" {
+		return false
+	}
+	var want []inventory.Amount
+	if len(sp.Amounts) == sp.Parts {
+		for _, s := range sp.Amounts {
+			w := inventory.Amount{}
+			if a.Kind == "exact" {
+				w.Quantity = &s
+			} else {
+				n, err := strconv.Atoi(s)
+				if err != nil {
+					return false
+				}
+				w.Portions = &n
+			}
+			want = append(want, w)
+		}
+	}
+	_, err := inventory.PlanSplit(a, sp.Parts, want)
+	return err == nil
+}

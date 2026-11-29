@@ -170,6 +170,7 @@ registerReducer('capture.line.update', async (db, p, { clientTime }) => {
   }
   if (p.expiryKind !== undefined) next.expiryKind = p.expiryKind
   if (p.split !== undefined) next.split = toSplit(p.split)
+  if (p.productId || p.name || p.state === 'proposed') next.kind = 'food' // as the server does
   if (p.state !== undefined) next.state = p.state
   else if (l.state === 'needs_you' && (p.productId || p.name)) next.state = 'proposed'
   await db.capture_line.put(next)
@@ -183,23 +184,23 @@ registerReducer('capture.cancel', async (db, p, { clientTime }) => {
 })
 
 export async function planContext(db: StockpotDB): Promise<PlanContext> {
-  const [products, locations, categories] = await Promise.all([
+  const [products, locations, categories, ingredients] = await Promise.all([
     db.product.toArray(),
     db.location.toArray(),
     db.category.toArray(),
+    db.ingredient.toArray(),
   ])
   return {
     products: new Map(products.map((p) => [p.id, p])),
     locations,
     categories: new Map(categories.map((c) => [c.id, c])),
+    ingredientCategories: new Map(ingredients.map((i) => [i.id, i.categoryId])),
   }
 }
 
-/** The date the food came in: the purchase day (if earlier than now), local. */
-function dayOf(c: Capture, clientTime: string): string {
-  const at = c.purchasedAt && c.purchasedAt < clientTime ? c.purchasedAt : clientTime
-  return today(new Date(at))
-}
+/** When the food came in: the purchase time if earlier than now (the server's `at`). */
+const atOf = (c: Capture, clientTime: string) =>
+  c.purchasedAt && c.purchasedAt < clientTime ? c.purchasedAt : clientTime
 
 /** Stamps the capture on the events the inventory reducers wrote for it (as the server does). */
 async function stampEvents(db: StockpotDB, ids: string[], captureId: string) {
@@ -217,7 +218,8 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
     want.has(l.id),
   )
   const plan = commitPlan(lines, await planContext(db))
-  const on = dayOf(c, clientTime)
+  const at = atOf(c, clientTime)
+  const on = today(new Date(at))
   const ticked = new Set<string>()
   for (const e of plan.entries) {
     if (e.newProduct && !(await db.product.get(e.newProduct.id)))
@@ -294,7 +296,7 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
         shoppingItemId = hit.id
         await db.shopping_item.put({
           ...hit,
-          checkedAt: clientTime,
+          checkedAt: at,
           stockItemId: items[0] ?? null,
           updatedAt: clientTime,
         })
@@ -320,7 +322,8 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
 
 registerReducer('capture.undo', async (db, p, { clientTime }) => {
   const c = await db.capture.get(p.id)
-  if (!c || c.status !== 'committed' || c.undoneAt) return
+  if (c?.status !== 'committed' || c.undoneAt || !c.committedAt) return
+  if (Date.parse(clientTime) - Date.parse(c.committedAt) > UndoWindowMs) return
   const lines = (await db.capture_line.where('captureId').equals(p.id).toArray()).filter(
     (l) => l.state === 'added',
   )
@@ -329,7 +332,10 @@ registerReducer('capture.undo', async (db, p, { clientTime }) => {
     const removed: string[] = []
     for (const id of l.stockItemIds) {
       const it = await db.stock_item.get(id)
-      if (!it) continue
+      if (!it) {
+        kept.push(id) // already gone: the server counts it as kept too
+        continue
+      }
       const events = await db.stock_event.where('stockItemId').equals(id).toArray()
       if (events.some((e) => e.captureId !== p.id)) {
         kept.push(id)
