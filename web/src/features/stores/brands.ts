@@ -1,6 +1,14 @@
 import { normalize } from '../catalog/suggest/text'
 import { brandMarks } from './marks.gen'
 
+// Full brand logos (wordmarks) by file name, drawn on a white chip. See THIRD_PARTY.md.
+const logoFiles = import.meta.glob<string>('./logos/*.svg', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+})
+const logoUrl = (slug: string) => logoFiles[`./logos/${slug}.svg`]
+
 /** How a store is drawn: its brand colours, and a logo glyph or a short monogram. */
 export type StoreLook = {
   bg: string
@@ -11,6 +19,10 @@ export type StoreLook = {
   mono: string
   /** The well-known brand it matched, if any. */
   brand?: string
+  /** URL of the brand's full logo, shown instead of the store name. */
+  logo?: string
+  /** The store name without the brand ("Burnaby" for "Costco Burnaby"), shown beside the logo. */
+  rest?: string
 }
 
 type Brand = {
@@ -23,24 +35,39 @@ type Brand = {
   fg?: string
   mark?: string
   mono?: string
+  /** File name in ./logos of the full logo. */
+  logo?: string
 }
 
 // Brand colours are approximate; well-known grocers in North America, the UK and Europe. A store
 // matches when its normalized name contains one of `names` as whole words ("Costco Burnaby").
 const brands: Brand[] = [
-  { brand: 'Costco', names: ['costco'], bg: '#E31837', mono: 'C' },
-  { brand: 'Walmart', names: ['walmart', 'wal mart'], bg: '#0071CE', mono: 'W' },
+  {
+    brand: 'Costco',
+    names: ['costco', 'costco wholesale'],
+    bg: '#E31837',
+    mono: 'C',
+    logo: 'costco',
+  },
+  { brand: 'Walmart', names: ['walmart', 'wal mart'], bg: '#0071CE', mono: 'W', logo: 'walmart' },
   { brand: 'Target', names: ['target'], bg: '#CC0000', mark: 'target' },
   { brand: "Sam's Club", names: ['sams club', 'sam s club'], bg: '#0067A0', mark: 'samsclub' },
-  { brand: 'Whole Foods', names: ['whole foods', 'wholefoods'], bg: '#00674B', mono: 'WF' },
+  {
+    brand: 'Whole Foods',
+    names: ['whole foods', 'wholefoods'],
+    bg: '#00674B',
+    mono: 'WF',
+    logo: 'wholefoods',
+  },
   {
     brand: "Trader Joe's",
     names: ['trader joe', 'trader joes', 'trader joe s'],
     bg: '#C8102E',
     mono: 'TJ',
+    logo: 'traderjoes',
   },
-  { brand: 'Kroger', names: ['kroger'], bg: '#134B97', mono: 'K' },
-  { brand: 'Safeway', names: ['safeway'], bg: '#E21B23', mono: 'S' },
+  { brand: 'Kroger', names: ['kroger'], bg: '#134B97', mono: 'K', logo: 'kroger' },
+  { brand: 'Safeway', names: ['safeway'], bg: '#E21B23', mono: 'S', logo: 'safeway' },
   { brand: 'Loblaws', names: ['loblaws', 'loblaw'], bg: '#E31837', mono: 'L' },
   {
     brand: 'No Frills',
@@ -56,12 +83,18 @@ const brands: Brand[] = [
     bg: '#E31837',
     mono: 'RC',
   },
-  { brand: 'Sobeys', names: ['sobeys'], bg: '#00704A', mono: 'S' },
-  { brand: 'Save-On-Foods', names: ['save on foods'], bg: '#E31837', mono: 'SO' },
+  { brand: 'Sobeys', names: ['sobeys'], bg: '#00704A', mono: 'S', logo: 'sobeys' },
+  { brand: 'Save-On-Foods', names: ['save on foods'], bg: '#3F9C35', mono: 'SO', logo: 'saveon' },
   { brand: 'FreshCo', names: ['freshco'], bg: '#78BE20', fg: '#111111', mono: 'F' },
-  { brand: 'Metro', names: [], whole: ['metro'], bg: '#E2001A', mono: 'M' },
+  { brand: 'Metro', names: [], whole: ['metro'], bg: '#E2001A', mono: 'M', logo: 'metro' },
   { brand: 'Food Basics', names: ['food basics'], bg: '#00A94F', mono: 'FB' },
-  { brand: 'T&T', names: ['t t', 't and t', 't t supermarket'], bg: '#E60012', mono: 'T&T' },
+  {
+    brand: 'T&T',
+    names: ['t t', 't and t', 't t supermarket'],
+    bg: '#E60012',
+    mono: 'T&T',
+    logo: 'tnt',
+  },
   { brand: 'H Mart', names: ['h mart', 'hmart'], bg: '#E31837', mono: 'H' },
   {
     brand: 'Shoppers Drug Mart',
@@ -69,7 +102,7 @@ const brands: Brand[] = [
     bg: '#D71920',
     mono: 'SDM',
   },
-  { brand: 'Publix', names: ['publix'], bg: '#3E9B3A', mono: 'P' },
+  { brand: 'Publix', names: ['publix'], bg: '#3E9B3A', mono: 'P', logo: 'publix' },
   { brand: 'Wegmans', names: ['wegmans'], bg: '#231F20', mono: 'W' },
   { brand: 'Instacart', names: ['instacart'], bg: '#43B02A', mark: 'instacart' },
   { brand: 'IKEA', names: ['ikea'], bg: '#0058A3', fg: '#FFDB00', mark: 'ikea' },
@@ -82,6 +115,7 @@ const brands: Brand[] = [
     names: ['sainsburys', 'sainsbury', 'sainsbury s'],
     bg: '#F06C00',
     mono: 'S',
+    logo: 'sainsburys',
   },
   { brand: 'Waitrose', names: ['waitrose'], bg: '#5C8B1F', mono: 'W' },
   {
@@ -100,10 +134,12 @@ const brands: Brand[] = [
   { brand: 'Albert Heijn', names: ['albert heijn'], bg: '#04ACE6', mark: 'albertheijn' },
 ]
 
-const padded = (s: string) =>
-  ` ${normalize(s)
+const words = (s: string) =>
+  normalize(s)
     .replace(/[^a-z0-9]+/g, ' ')
-    .trim()} `
+    .trim()
+
+const padded = (s: string) => ` ${words(s)} `
 
 /** The well-known brand a store name is, if any. */
 export function brandOf(name: string): Brand | undefined {
@@ -127,6 +163,25 @@ const initials = (name: string) => {
 
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
+/** The store name with the brand's words taken out: "Costco Burnaby" → "Burnaby". */
+export function nameWithoutBrand(name: string, b: Brand): string {
+  const aliases = [...b.names, ...(b.whole ?? []), b.brand]
+    .map(words)
+    .filter(Boolean)
+    .sort((x, y) => y.length - x.length)
+  // The name is just the brand, maybe spelled with accents ("Métro") the regex below can't see.
+  if (aliases.includes(words(name))) return ''
+  for (const a of aliases) {
+    const re = new RegExp(`(^|[^a-z0-9])${a.split(' ').join('[^a-z0-9]+')}(?![a-z0-9])`, 'i')
+    const m = re.exec(name)
+    if (m) {
+      const cut = name.slice(0, m.index + (m[1]?.length ?? 0)) + name.slice(m.index + m[0].length)
+      return cut.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '').replace(/\s+/g, ' ')
+    }
+  }
+  return name
+}
+
 /** How to draw a store: a known brand's look, else its own colour (or one from its name) and initials. */
 export function storeLook(store: { name: string; color: string | null }): StoreLook {
   const b = brandOf(store.name)
@@ -138,6 +193,8 @@ export function storeLook(store: { name: string; color: string | null }): StoreL
       path: mark?.path,
       mono: b.mono ?? initials(b.brand),
       brand: b.brand,
+      logo: b.logo ? logoUrl(b.logo) : undefined,
+      rest: nameWithoutBrand(store.name, b),
     }
   }
   return {
