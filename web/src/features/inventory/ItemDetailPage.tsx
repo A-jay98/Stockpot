@@ -29,6 +29,7 @@ import {
 } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { useIngredients, useLocations } from '../catalog/hooks'
+import { keyLabel, LinkBarcodeSheet, useProductBarcodes } from '../scan/LinkBarcodeSheet'
 import { today as todayOf } from './dates'
 import { type StockRow, useStockEvents, useStockRow } from './hooks'
 import { amountLabel, expiryLabel, foodState, kindLabel, levelLabel, unitLabel } from './status'
@@ -121,9 +122,10 @@ function Detail({ row }: { row: StockRow }) {
   const locations = useLocations()
   const events = useStockEvents(item.id)
   const navigate = useNavigate()
-  const [sheet, setSheet] = useState<'move' | 'split' | 'discard' | 'ingredient' | 'expiry' | null>(
-    null,
-  )
+  const [sheet, setSheet] = useState<
+    'move' | 'split' | 'discard' | 'ingredient' | 'expiry' | 'barcode' | null
+  >(null)
+  const barcodes = useProductBarcodes(product.id)
   const locName = (lid: string | null) => locations.find((l) => l.id === lid)?.name ?? 'a location'
   const state = foodState(item, now)
   const kind = row.location?.kind
@@ -293,6 +295,17 @@ function Detail({ row }: { row: StockRow }) {
             {row.ingredient?.name ?? 'Choose'}
           </button>
         </Row>
+        <Row k="Barcode">
+          <button
+            type="button"
+            className="border-0 bg-transparent p-0 font-semibold text-brand"
+            onClick={() => setSheet('barcode')}
+          >
+            {barcodes[0]
+              ? `${keyLabel(barcodes[0].code)}${barcodes.length > 1 ? ` +${barcodes.length - 1}` : ''}`
+              : 'Link barcode'}
+          </button>
+        </Row>
       </dl>
       {item.expiryKind === 'estimated' && (
         <p className="t-body-sm m-0 text-ink-muted">
@@ -330,6 +343,11 @@ function Detail({ row }: { row: StockRow }) {
       />
       <ExpirySheet open={sheet === 'expiry'} onClose={() => setSheet(null)} row={row} />
       <IngredientSheet open={sheet === 'ingredient'} onClose={() => setSheet(null)} row={row} />
+      <LinkBarcodeSheet
+        open={sheet === 'barcode'}
+        onClose={() => setSheet(null)}
+        product={product}
+      />
     </Page>
   )
 }

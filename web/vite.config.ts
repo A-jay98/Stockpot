@@ -77,6 +77,19 @@ export default defineConfig({
               cacheableResponse: { statuses: [200] },
             },
           },
+          {
+            // The barcode reader (zxing-wasm, ~1 MB) is not precached: it loads on the first scan
+            // on a phone without BarcodeDetector, then works offline. Hashed name = immutable.
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.wasm'),
+            method: 'GET',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'stockpot-wasm',
+              expiration: { maxEntries: 4, purgeOnQuotaError: true },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
         ],
       },
     }),
