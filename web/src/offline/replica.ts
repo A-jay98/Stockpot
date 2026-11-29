@@ -67,6 +67,8 @@ export type Product = Base & {
   conversions?: Conversions
   /** Set on leftover products ("Leftover chili"): one per recipe. */
   recipeId?: string | null
+  /** Front image from Open Food Facts (a blob ref), used when no food icon fits. Absent before M3. */
+  imageBlob?: string | null
 }
 
 export type ProductBarcode = Base & { productId: string; code: string }
@@ -102,6 +104,8 @@ export type StockItem = Base & {
   parentItemId: string | null
   note: string | null
   cookSessionId?: string | null
+  /** The capture line that added it (receipt, typed list, scan). */
+  captureLineId?: string | null
 }
 
 export type StockEvent = Base & {
@@ -125,6 +129,7 @@ export type StockEvent = Base & {
   actorId: string | null
   commandId: string | null
   cookSessionId?: string | null
+  captureId?: string | null
 }
 
 export type ShoppingList = Base & { name: string; sort: number }
@@ -144,6 +149,10 @@ export type ShoppingItem = Base & {
   stockItemId: string | null
   /** The recipe the item is for ("Recipe: Chicken curry"). */
   recipeId?: string | null
+  /** Shopping trip it was ticked in (shopping mode). */
+  tripId?: string | null
+  /** Best before picked while scanning in the store; put-away uses it. */
+  expiresOn?: string | null
 }
 
 export type RecipeSourceKind = 'manual' | 'url' | 'instagram' | 'photo' | 'text' | 'idea'
@@ -269,6 +278,90 @@ export type Substitution = Base & {
   source: 'seed' | 'llm' | 'user'
 }
 
+export type CaptureKind = 'receipt' | 'text' | 'voice' | 'barcode'
+export type CaptureStatus =
+  | 'queued'
+  | 'reading'
+  | 'matching'
+  | 'review'
+  | 'committed'
+  | 'failed'
+  | 'needs_input'
+  | 'waiting_quota'
+  | 'cancelled'
+
+/** A capture's counts (snake_case jsonb, as the server writes it). */
+export type CaptureSummary = {
+  lines?: number
+  matched?: number
+  needs_you?: number
+  skipped?: number
+  total_cents?: number
+  /** Lines skipped at commit because their product was deleted meanwhile. */
+  gone?: string[]
+  /** Items undo kept because they were used or changed since. */
+  kept?: string[]
+}
+
+/** One way food came in (architecture-m3 §3): a receipt, a typed or dictated list, scans. */
+export type Capture = Base & {
+  kind: CaptureKind
+  status: CaptureStatus
+  blobRefs: string[]
+  inputText: string | null
+  storeId: string | null
+  storeText: string | null
+  purchasedAt: string | null
+  summary: CaptureSummary
+  error: { code?: string; detail?: string } | null
+  attempts: number
+  createdBy: string | null
+  committedAt: string | null
+  committedBy: string | null
+  undoneAt: string | null
+}
+
+/** `capture_line.split` (snake_case jsonb). */
+export type CaptureSplit = { parts: number; location_id?: string | null; amounts?: string[] }
+
+export type CaptureLineState = 'proposed' | 'needs_you' | 'skipped' | 'added'
+
+export type CaptureLine = Base & {
+  captureId: string
+  n: number
+  raw: string
+  name: string | null
+  qty: string | null
+  unit: string | null
+  count: number
+  priceCents: number | null
+  kind: 'food' | 'not_food' | 'unclear'
+  productId: string | null
+  ingredientId: string | null
+  matchSource: 'memory' | 'barcode' | 'rule' | 'llm' | 'user' | 'none'
+  matchConfidence: number | null
+  locationId: string | null
+  expiresOn: string | null
+  expiryKind: 'use_by' | 'best_before' | null
+  amountKind: StockItem['amountKind']
+  split: CaptureSplit | null
+  state: CaptureLineState
+  stockItemIds: string[]
+  shoppingItemId: string | null
+  barcode: string | null
+}
+
+export type ShoppingTrip = Base & {
+  storeId: string | null
+  listId: string | null
+  userId: string
+  startedAt: string
+  finishedAt: string | null
+}
+
+/** Learned walking order of a store: lower positions come first. */
+export type StoreCategoryOrder = Base & { storeId: string; categoryId: string; position: number }
+
 /** Server table name → row type. Keep in step with `syncdb.Tables`. */
 export type ReplicaTables = {
   category: Category
@@ -288,6 +381,10 @@ export type ReplicaTables = {
   cook_session: CookSession
   recipe_import: RecipeImport
   substitution: Substitution
+  capture: Capture
+  capture_line: CaptureLine
+  shopping_trip: ShoppingTrip
+  store_category_order: StoreCategoryOrder
 }
 
 export type ReplicaTable = keyof ReplicaTables
@@ -310,6 +407,10 @@ export const replicaTables: ReplicaTable[] = [
   'cook_session',
   'recipe_import',
   'substitution',
+  'capture',
+  'capture_line',
+  'shopping_trip',
+  'store_category_order',
 ]
 
 const snake = /_([a-z])/g
