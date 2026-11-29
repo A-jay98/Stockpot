@@ -35,6 +35,12 @@ func PlanSplit(have Amount, n int, want []Amount) (SplitPlan, error) {
 	if have.Kind != "exact" && have.Kind != "portions" {
 		return SplitPlan{}, commands.Invalid("a rough-level item can't be split")
 	}
+	if have.Kind == "exact" && (have.Quantity == nil || have.Unit == nil) {
+		return SplitPlan{}, commands.Invalid("an exact amount is a quantity and a unit")
+	}
+	if have.Kind == "portions" && have.Portions == nil {
+		return SplitPlan{}, commands.Invalid("a portions amount is a count of portions")
+	}
 	if n < 1 || (want != nil && len(want) != n) {
 		return SplitPlan{}, commands.Invalid("give one amount per part")
 	}

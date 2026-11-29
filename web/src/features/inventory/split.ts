@@ -20,7 +20,8 @@ export function parsePart(kind: Have['amountKind'], text: string): PartAmount | 
     if (!/^\d{1,6}$/.test(s) || Number(s) <= 0) return null
     return { portions: Number(s) }
   }
-  if (!decimal.test(s) || isZero(s)) return null
+  // Same limits as the server's units.ParseQuantity (at most 18 characters).
+  if (!decimal.test(s) || s.length > 18 || isZero(s)) return null
   return { quantity: s }
 }
 

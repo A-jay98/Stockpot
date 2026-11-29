@@ -55,6 +55,7 @@ func TestPlanSplit(t *testing.T) {
 	}{
 		{"too much", pack, 2, []Amount{{Quantity: q("1")}, {Quantity: q("0.6")}}, "the parts add up to 1.6 kg but only 1.5 kg left"},
 		{"too many portions", soup, 2, []Amount{{Portions: por(4)}, {Portions: por(3)}}, "the parts add up to 7 portions but only 6 portions left"},
+		{"not a plain decimal", pack, 1, []Amount{{Quantity: q("0x10")}}, "invalid quantity"},
 		{"zero part", pack, 2, []Amount{{Quantity: q("1")}, {Quantity: q("0")}}, "above zero"},
 		{"empty part", pack, 2, []Amount{{Quantity: q("1")}, {}}, "quantity and a unit"},
 		{"wrong kind", soup, 1, []Amount{{Quantity: q("1")}}, "count of portions"},

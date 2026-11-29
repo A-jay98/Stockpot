@@ -418,14 +418,24 @@ function SplitSheet({ open, onClose, row }: SheetProps) {
       locationId: loc ?? item.locationId ?? undefined,
       on: todayOf(),
     })
-    onClose()
+    close()
   }
   const changeN = (next: number) => {
     setN(next)
+    setTyped((t) => t.slice(0, next)) // a dropped part's amount doesn't come back
     setError(null)
   }
+  const close = () => {
+    // The next split starts fresh: old amounts were for a bigger item.
+    setN(2)
+    setMode('equal')
+    setTyped([])
+    setError(null)
+    setLoc(undefined)
+    onClose()
+  }
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open={open} onOpenChange={(o) => !o && close()}>
       <SheetContent
         title="Split into portions"
         description="Cut it into parts, e.g. a pack into freezer portions."

@@ -207,6 +207,29 @@ test('split sheet: set amounts tracks what is left and blocks parts that overflo
   await waitFor(async () => expect((await db.stock_item.get('s-milk'))?.quantity).toBe('0.25'))
 })
 
+test('split sheet: fewer parts drop their amounts, and reopening starts fresh', async () => {
+  const user = userEvent.setup()
+  await db.stock_item.update('s-milk', { quantity: '1.5', unit: 'kg' })
+  renderApp('/inventory/s-milk')
+  await screen.findByRole('heading', { name: 'Milk', level: 2 })
+  await user.click(screen.getByRole('button', { name: 'Split' }))
+  let sheet = await screen.findByRole('dialog')
+  await user.click(within(sheet).getByRole('radio', { name: 'Set amounts' }))
+  await user.click(within(sheet).getByRole('button', { name: 'More parts' }))
+  for (const i of [1, 2, 3])
+    await user.type(within(sheet).getByRole('textbox', { name: `Part ${i} amount` }), '0.2')
+  await user.click(within(sheet).getByRole('button', { name: 'Fewer parts' }))
+  await user.click(within(sheet).getByRole('button', { name: 'More parts' }))
+  expect(within(sheet).getByRole('textbox', { name: 'Part 3 amount' })).toHaveValue('')
+  expect(within(sheet).getByText('Left in the pack: 1.1 kg')).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Split' }))
+  sheet = await screen.findByRole('dialog')
+  expect(within(sheet).getByRole('radio', { name: 'Equal parts' })).toBeChecked()
+  expect(within(sheet).getByRole('status', { name: 'Number of parts' })).toHaveTextContent('2')
+})
+
 test('split sheet: portions items take amounts in portions', async () => {
   const user = userEvent.setup()
   await db.stock_item.update('s-milk', {
