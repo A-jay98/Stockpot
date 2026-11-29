@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { Badge, type BadgeProps, Button, Input, toast } from '../ui'
 import { type Setting, useSettings } from './api'
+import { BarcodeTiles } from './BarcodeTiles'
 import {
   type EnrichRun,
   useCatalog,
@@ -158,6 +159,8 @@ export function CatalogPage() {
               }
             />
           </div>
+          {/* Until the Capture admin page exists (m3-3), barcode numbers live with the catalog. */}
+          <BarcodeTiles />
 
           <Section title="Runs">
             <Table aria-label="Enrichment runs">

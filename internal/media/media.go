@@ -295,3 +295,23 @@ func Owned(ctx context.Context, q dbq.DBTX, hh uuid.UUID, ref string) (bool, err
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1 AND household_id = $2)`, ref, hh).Scan(&ok)
 	return ok, err
 }
+
+// GrantFor lets household hh reference ref, a blob some other household (or
+// server-side work for one) already stored, without re-uploading the bytes:
+// e.g. an Open Food Facts image cached once for every household. It reports
+// false when no household owns ref yet.
+func (s *Service) GrantFor(ctx context.Context, hh uuid.UUID, ref blob.Ref) (bool, error) {
+	if !ref.Valid() {
+		return false, nil
+	}
+	tag, err := s.pool.Exec(ctx, `INSERT INTO blob_owner (ref, household_id, size, content_type, width, height)
+		SELECT ref, $2, size, content_type, width, height FROM blob_owner WHERE ref = $1 LIMIT 1
+		ON CONFLICT (ref, household_id) DO NOTHING`, string(ref), hh)
+	if err != nil {
+		return false, fmt.Errorf("grant blob: %w", err)
+	}
+	if tag.RowsAffected() > 0 {
+		return true, nil
+	}
+	return Owned(ctx, s.pool, hh, string(ref))
+}

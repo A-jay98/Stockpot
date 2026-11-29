@@ -1,5 +1,12 @@
 # Third-party notices
 
+## Barcode reader
+
+The barcode scanner falls back to `zxing-wasm` 3.1.6 (MIT, Ze-Zheng Wu,
+https://github.com/Sec-ant/zxing-wasm), a WebAssembly build of zxing-cpp (Apache-2.0,
+https://github.com/zxing-cpp/zxing-cpp), on browsers without `BarcodeDetector`. Its `.wasm`
+file is served by Stockpot itself, never from a CDN.
+
 ## Food icons
 
 Sprites in `src/ui/food-icons/sprites/` are generated (`pnpm icons`) from these packages,

@@ -52,6 +52,8 @@ tags:
     description: Problem reports from the app, reviewed by an LLM and the admin.
   - name: capture
     description: Fast capture (receipts, typed lists, scans); captures sync as commands.
+  - name: barcodes
+    description: Barcode lookups - household memory, the Open Food Facts cache and Open Food Facts.
 paths:
   /health:
     get:
@@ -460,6 +462,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CatalogMatch"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/barcodes/{code}:
+    get:
+      operationId: lookupBarcode
+      summary: What a scanned code is
+      description: |
+        Household memory (product_barcode) first, then the global Open Food
+        Facts cache, then Open Food Facts (rate limited; behind
+        `flag.barcode_lookup`). `code` is the key the client parsed (a
+        GTIN-14) or a raw EAN/UPC; in-store labels and other codes are only
+        matched against memory. A found Open Food Facts product carries a
+        suggestion for a new product (resolver match, package size) and its
+        front image as a household blob.
+      tags: [barcodes]
+      x-roles: [user]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: format
+          in: query
+          description: Scanner symbology (BarcodeDetector names, e.g. upc_e); 8 digits are EAN-8 without it.
+          schema:
+            type: string
+            maxLength: 32
+      responses:
+        "200":
+          description: The lookup
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BarcodeLookup"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/barcodes:
+    get:
+      operationId: getAdminBarcodes
+      summary: Barcode lookup counts
+      description: Lookups over the last 7 days by source and outcome, Open Food Facts calls in 24 h and the size of the cache (Admin → Capture).
+      tags: [admin]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBarcodes"
         default:
           $ref: "#/components/responses/Problem"
   /v1/recipes/{id}/chat:
@@ -2383,6 +2438,217 @@ components:
           format: date-time
         lastError:
           type: string
+    BarcodeLookup:
+      type: object
+      required: [code, source, status]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: "#/components/schemas/BarcodeCode"
+        source:
+          type: string
+          enum: [memory, cache, off, none]
+          description: Where the answer came from; none = not looked up (in-store label, other code, lookups off).
+        status:
+          type: string
+          enum: [found, not_found, error, skipped]
+        householdProduct:
+          $ref: "#/components/schemas/BarcodeProduct"
+        info:
+          $ref: "#/components/schemas/BarcodeInfo"
+        suggestion:
+          $ref: "#/components/schemas/BarcodeSuggestion"
+    BarcodeCode:
+      type: object
+      description: The parsed code (same rules as web/src/lib/gs1.ts).
+      required: [raw, kind, key, display]
+      additionalProperties: false
+      properties:
+        raw:
+          type: string
+        kind:
+          type: string
+          enum: [gtin, variable, gs1, other]
+        key:
+          type: string
+        gtin:
+          type: string
+        display:
+          type: string
+        expiresOn:
+          type: string
+          format: date
+        expiryKind:
+          type: string
+          enum: [use_by, best_before]
+        qty:
+          type: string
+        unit:
+          type: string
+        lot:
+          type: string
+    BarcodeProduct:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        brand:
+          type: string
+          nullable: true
+    BarcodeInfo:
+      type: object
+      description: The Open Food Facts product.
+      required: [name, categories]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        brand:
+          type: string
+          nullable: true
+        quantityText:
+          type: string
+          nullable: true
+        qty:
+          type: string
+          nullable: true
+        unit:
+          type: string
+          nullable: true
+        categories:
+          type: array
+          items:
+            type: string
+        imageRef:
+          type: string
+          nullable: true
+          description: Front image stored as a household blob (GET /v1/blobs/{ref}).
+    BarcodeSuggestion:
+      type: object
+      description: Prefill for a new product. Without a confident ingredient the product is created unmatched and the enrich job finishes it.
+      required: [name, confidence]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        brand:
+          type: string
+          nullable: true
+        ingredientId:
+          type: string
+          format: uuid
+          nullable: true
+        ingredientName:
+          type: string
+          nullable: true
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        confidence:
+          type: number
+          format: float
+        defaultQty:
+          type: string
+          nullable: true
+        defaultUnit:
+          type: string
+          nullable: true
+        locationHint:
+          type: string
+          enum: [fridge, freezer, pantry]
+          nullable: true
+    AdminBarcodes:
+      type: object
+      required: [lookups, memory, cache, off, found, notFound, errors, offCalls24h, cached]
+      additionalProperties: false
+      properties:
+        lookups:
+          type: integer
+          format: int64
+          description: Lookups in the last 7 days.
+        memory:
+          type: integer
+          format: int64
+        cache:
+          type: integer
+          format: int64
+        "off":
+          type: integer
+          format: int64
+        found:
+          type: integer
+          format: int64
+        notFound:
+          type: integer
+          format: int64
+        errors:
+          type: integer
+          format: int64
+        offCalls24h:
+          type: integer
+          format: int64
+        cached:
+          type: integer
+          format: int64
+          description: Codes in the Open Food Facts cache.
+    CmdCatalogBarcodeLink:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [catalog.barcode.link]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, productId, code]
+          description: Links the household's code to a product (the product_barcode row `id`). A code links to one product; linking it again moves it.
+          properties:
+            id:
+              type: string
+              format: uuid
+            productId:
+              type: string
+              format: uuid
+            code:
+              type: string
+              minLength: 1
+              maxLength: 512
+    CmdCatalogBarcodeUnlink:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [catalog.barcode.unlink]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
     CatalogMatch:
       type: object
       required: [products]
@@ -3529,6 +3795,8 @@ components:
         - $ref: "#/components/schemas/CmdCaptureCancel"
         - $ref: "#/components/schemas/CmdCaptureCommit"
         - $ref: "#/components/schemas/CmdCaptureUndo"
+        - $ref: "#/components/schemas/CmdCatalogBarcodeLink"
+        - $ref: "#/components/schemas/CmdCatalogBarcodeUnlink"
       discriminator:
         propertyName: type
         mapping:
@@ -3588,6 +3856,8 @@ components:
           capture.cancel: "#/components/schemas/CmdCaptureCancel"
           capture.commit: "#/components/schemas/CmdCaptureCommit"
           capture.undo: "#/components/schemas/CmdCaptureUndo"
+          catalog.barcode.link: "#/components/schemas/CmdCatalogBarcodeLink"
+          catalog.barcode.unlink: "#/components/schemas/CmdCatalogBarcodeUnlink"
     CaptureSplit:
       description: |
         Split a line into portions (tag capture): `parts` items in

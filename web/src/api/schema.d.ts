@@ -398,6 +398,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/barcodes/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a scanned code is
+         * @description Household memory (product_barcode) first, then the global Open Food
+         *     Facts cache, then Open Food Facts (rate limited; behind
+         *     `flag.barcode_lookup`). `code` is the key the client parsed (a
+         *     GTIN-14) or a raw EAN/UPC; in-store labels and other codes are only
+         *     matched against memory. A found Open Food Facts product carries a
+         *     suggestion for a new product (resolver match, package size) and its
+         *     front image as a household blob.
+         */
+        get: operations["lookupBarcode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/barcodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Barcode lookup counts
+         * @description Lookups over the last 7 days by source and outcome, Open Food Facts calls in 24 h and the size of the cache (Admin → Capture).
+         */
+        get: operations["getAdminBarcodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recipes/{id}/chat": {
         parameters: {
             query?: never;
@@ -1793,6 +1839,128 @@ export interface components {
             lastPollAt?: string;
             lastError?: string;
         };
+        BarcodeLookup: {
+            code: components["schemas"]["BarcodeCode"];
+            /**
+             * @description Where the answer came from; none = not looked up (in-store label, other code, lookups off).
+             * @enum {string}
+             */
+            source: "memory" | "cache" | "off" | "none";
+            /** @enum {string} */
+            status: "found" | "not_found" | "error" | "skipped";
+            householdProduct?: components["schemas"]["BarcodeProduct"];
+            info?: components["schemas"]["BarcodeInfo"];
+            suggestion?: components["schemas"]["BarcodeSuggestion"];
+        };
+        /** @description The parsed code (same rules as web/src/lib/gs1.ts). */
+        BarcodeCode: {
+            raw: string;
+            /** @enum {string} */
+            kind: "gtin" | "variable" | "gs1" | "other";
+            key: string;
+            gtin?: string;
+            display: string;
+            /** Format: date */
+            expiresOn?: string;
+            /** @enum {string} */
+            expiryKind?: "use_by" | "best_before";
+            qty?: string;
+            unit?: string;
+            lot?: string;
+        };
+        BarcodeProduct: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            brand?: string | null;
+        };
+        /** @description The Open Food Facts product. */
+        BarcodeInfo: {
+            name: string;
+            brand?: string | null;
+            quantityText?: string | null;
+            qty?: string | null;
+            unit?: string | null;
+            categories: string[];
+            /** @description Front image stored as a household blob (GET /v1/blobs/{ref}). */
+            imageRef?: string | null;
+        };
+        /** @description Prefill for a new product. Without a confident ingredient the product is created unmatched and the enrich job finishes it. */
+        BarcodeSuggestion: {
+            name: string;
+            brand?: string | null;
+            /** Format: uuid */
+            ingredientId?: string | null;
+            ingredientName?: string | null;
+            /** Format: uuid */
+            categoryId?: string | null;
+            /** Format: float */
+            confidence: number;
+            defaultQty?: string | null;
+            defaultUnit?: string | null;
+            /** @enum {string|null} */
+            locationHint?: "fridge" | "freezer" | "pantry" | null;
+        };
+        AdminBarcodes: {
+            /**
+             * Format: int64
+             * @description Lookups in the last 7 days.
+             */
+            lookups: number;
+            /** Format: int64 */
+            memory: number;
+            /** Format: int64 */
+            cache: number;
+            /** Format: int64 */
+            off: number;
+            /** Format: int64 */
+            found: number;
+            /** Format: int64 */
+            notFound: number;
+            /** Format: int64 */
+            errors: number;
+            /** Format: int64 */
+            offCalls24h: number;
+            /**
+             * Format: int64
+             * @description Codes in the Open Food Facts cache.
+             */
+            cached: number;
+        };
+        CmdCatalogBarcodeLink: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "catalog.barcode.link";
+            /** Format: date-time */
+            clientTime: string;
+            /** @description Links the household's code to a product (the product_barcode row `id`). A code links to one product; linking it again moves it. */
+            payload: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                productId: string;
+                code: string;
+            };
+        };
+        CmdCatalogBarcodeUnlink: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "catalog.barcode.unlink";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+            };
+        };
         CatalogMatch: {
             ingredient?: components["schemas"]["CatalogMatchIngredient"];
             products: components["schemas"]["CatalogMatchProduct"][];
@@ -2423,7 +2591,7 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"];
         /**
          * @description Split a line into portions (tag capture): `parts` items in
          *     `locationId` (else the line's location), sharing the amount equally,
@@ -4550,6 +4718,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogMatch"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookupBarcode: {
+        parameters: {
+            query?: {
+                /** @description Scanner symbology (BarcodeDetector names, e.g. upc_e); 8 digits are EAN-8 without it. */
+                format?: string;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lookup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BarcodeLookup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminBarcodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminBarcodes"];
                 };
             };
             default: components["responses"]["Problem"];
