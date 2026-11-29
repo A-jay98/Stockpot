@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
-import { deviceLabel, meKey } from '../auth/session'
+import { deviceLabel, setMe } from '../auth/session'
 import { createPasskey } from '../auth/webauthn'
 
 export type Passkey = components['schemas']['Passkey']
@@ -14,7 +14,7 @@ export function useUpdateDisplayName() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (displayName: string) => unwrap(api.PATCH('/v1/me', { body: { displayName } })),
-    onSuccess: (me) => qc.setQueryData(meKey, me),
+    onSuccess: (me) => setMe(qc, me),
   })
 }
 
