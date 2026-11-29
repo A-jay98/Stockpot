@@ -488,6 +488,38 @@ func TestSplitAllSurvivesConcurrentConsume(t *testing.T) {
 	}
 }
 
+func TestSplitAmountsThatNoLongerFitAreRejected(t *testing.T) {
+	e := newEnv(t)
+	item := uuid.New()
+	e.ok(t, "inventory.stock.add", map[string]any{
+		"id": item, "newProduct": map[string]any{"id": uuid.New(), "name": "Ground beef"},
+		"locationId": e.loc["fridge"], "amountKind": "exact", "quantity": "1", "unit": "kg", "source": "manual", "on": today(),
+	})
+	// The sheet read 1 kg, but another device's consume synced first.
+	e.ok(t, "inventory.stock.consume", map[string]any{"id": item, "eventId": uuid.New(), "quantity": "0.3"})
+	parts := []map[string]any{
+		{"id": uuid.New(), "eventId": uuid.New(), "quantity": "0.6"},
+		{"id": uuid.New(), "eventId": uuid.New(), "quantity": "0.4"},
+	}
+	r := e.do(t, cmd("inventory.stock.split", map[string]any{"id": item, "parts": parts}))
+	if r.Status != commands.StatusRejected || r.Problem.Code != "invalid" || r.Problem.Detail != "the parts add up to 1 kg but only 0.7 kg left; check the amounts and split again" {
+		t.Fatalf("got %+v %v", r, r.Problem)
+	}
+	if s := e.stock(t, item); s.Deleted || *s.Qty != "0.7" {
+		t.Fatalf("a refused split must leave the item alone: %v", *s.Qty)
+	}
+
+	// Amounts that fit apply and leave the rest in the pack.
+	parts[0]["quantity"] = "0.25"
+	e.ok(t, "inventory.stock.split", map[string]any{"id": item, "parts": parts})
+	if s := e.stock(t, item); s.Deleted || *s.Qty != "0.05" {
+		t.Fatalf("parent keeps the rest: %v", *s.Qty)
+	}
+	if got := e.events(t, item); got[len(got)-1] != "split:-0.65" {
+		t.Fatalf("parent events: %v", got)
+	}
+}
+
 func TestDiscardAndUpdate(t *testing.T) {
 	e := newEnv(t)
 	item, _ := e.addMandarins(t, "fridge", nil)

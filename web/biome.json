@@ -12,7 +12,8 @@
       "!src/api/schema.d.ts",
       "!src/styles/tokens.css",
       "!dev-dist",
-      "!src/ui/food-icons/sprites"
+      "!src/ui/food-icons/sprites",
+      "!src/features/stores/logos"
     ]
   },
   "formatter": {

@@ -3,7 +3,7 @@ package units
 
 import (
 	"fmt"
-	"math/big"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -53,12 +53,14 @@ func OfDimension(d Dimension) []string {
 	return out
 }
 
+var plainDecimal = regexp.MustCompile(`^(\d+(\.\d*)?|\.\d+)$`)
+
 // ParseQuantity accepts a non-negative decimal string ("1.5", "250") and
 // returns it normalized, or an error. Quantities travel as strings.
 func ParseQuantity(s string) (string, error) {
 	s = strings.TrimSpace(s)
-	r, ok := new(big.Rat).SetString(s)
-	if !ok || r.Sign() < 0 || strings.ContainsAny(s, "/eE") || len(s) > 18 {
+	// big.Rat alone would also take "0x10", "1_000" or "1e3"; quantities are plain decimals.
+	if !plainDecimal.MatchString(s) || len(s) > 18 {
 		return "", fmt.Errorf("invalid quantity %q", s)
 	}
 	return s, nil

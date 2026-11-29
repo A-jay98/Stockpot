@@ -1137,6 +1137,29 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
   /v1/me/passkeys/{passkeyId}:
+    patch:
+      operationId: renameMyPasskey
+      summary: Rename a passkey
+      tags: [account]
+      x-roles: [user]
+      parameters:
+        - name: passkeyId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 1400
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyUpdate"
+      responses:
+        "204":
+          description: Renamed
+        default:
+          $ref: "#/components/responses/Problem"
     delete:
       operationId: removeMyPasskey
       summary: Remove a passkey (not the last one)
@@ -3076,6 +3099,12 @@ components:
       required: [displayName]
       properties:
         displayName:
+          $ref: "#/components/schemas/Name"
+    PasskeyUpdate:
+      type: object
+      required: [name]
+      properties:
+        name:
           $ref: "#/components/schemas/Name"
     HouseholdSwitch:
       type: object
