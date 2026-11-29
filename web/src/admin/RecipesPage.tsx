@@ -30,6 +30,7 @@ const isRecipeSetting = (s: Setting) =>
   s.key === 'flag.recipe_web_import' ||
   s.key === 'flag.recipe_instagram' ||
   s.key === 'flag.recipe_reel_frames' ||
+  s.key === 'recipes.instagram_cookies' ||
   s.key === 'recipes.fetch_block_addrs' ||
   s.key === 'retention.recipe_fetch_days'
 

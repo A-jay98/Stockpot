@@ -37,6 +37,10 @@ const (
 // was rate limited); the user pastes the caption instead.
 var ErrReelBlocked = errors.New("instagram did not let us read this post")
 
+// ErrReelRateLimited means Instagram answered 429 (too many requests from
+// this server): the import waits and tries again later.
+var ErrReelRateLimited = errors.New("instagram is rate-limiting this server")
+
 // ErrToolMissing means yt-dlp (or ffmpeg) is not installed on the server.
 var ErrToolMissing = errors.New("yt-dlp is not installed on the server")
 
@@ -116,14 +120,18 @@ func canonicalReel(raw string) (string, error) {
 	return "https://www.instagram.com/" + kind + "/" + m[2] + "/", nil
 }
 
-// YtDLP runs yt-dlp and ffmpeg from PATH. No cookies or login are ever
+// YtDLP runs yt-dlp and ffmpeg from PATH. By default no cookies or login are
 // passed (AJ, 2026-11-27): private or login-walled posts go to needs_input.
+// When Cookies returns a Netscape cookies.txt (recipes.instagram_cookies),
+// yt-dlp reads as that account, which Instagram rate-limits far less.
 type YtDLP struct {
 	// Bin, FFmpeg and FFprobe default to "yt-dlp", "ffmpeg" and "ffprobe"
 	// on PATH.
 	Bin, FFmpeg, FFprobe string
 	// TempDir defaults to os.TempDir().
 	TempDir string
+	// Cookies returns the cookies.txt to read with, "" for none.
+	Cookies func() string
 
 	mu     sync.Mutex
 	cached ToolStatus
@@ -179,9 +187,10 @@ func firstLine(b []byte) string {
 }
 
 // common are flags for every yt-dlp call: no config files, no cache, no
-// cookies, quiet, bounded network.
+// browser cookies, quiet, bounded network. cookieArgs adds the cookie file
+// or --no-cookies.
 var common = []string{
-	"--ignore-config", "--no-cache-dir", "--no-cookies", "--no-cookies-from-browser", "--no-warnings",
+	"--ignore-config", "--no-cache-dir", "--no-cookies-from-browser", "--no-warnings",
 	"--socket-timeout", "15", "--retries", "2", "--no-progress",
 }
 
@@ -207,7 +216,17 @@ func (y *YtDLP) Read(ctx context.Context, postURL string, opts ReadOptions) (Ree
 	if _, err := exec.LookPath(y.bin()); err != nil {
 		return Reel{}, ErrToolMissing
 	}
-	args := append(append([]string{}, common...), "--yes-playlist", "--playlist-items", fmt.Sprintf("1:%d", maxReelItems),
+	dir, err := os.MkdirTemp(y.TempDir, "stockpot-reel-*")
+	if err != nil {
+		return Reel{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	cookies, err := y.cookieArgs(dir)
+	if err != nil {
+		return Reel{}, err
+	}
+	base := append(append([]string{}, common...), cookies...)
+	args := append(append([]string{}, base...), "--yes-playlist", "--playlist-items", fmt.Sprintf("1:%d", maxReelItems),
 		"--skip-download", "--dump-single-json", "--", link)
 	out, err := y.run(ctx, infoTimeout, y.bin(), args...)
 	if err != nil {
@@ -242,23 +261,22 @@ func (y *YtDLP) Read(ctx context.Context, postURL string, opts ReadOptions) (Ree
 		r.Notes = append(r.Notes, "ffmpeg is not installed: no audio or frames")
 		return r, nil // caption only: the rest is a bonus
 	}
-	dir, err := os.MkdirTemp(y.TempDir, "stockpot-reel-*")
-	if err != nil {
-		return r, err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
 	// Small progressive MP4s when offered, else video+audio merged; frames
 	// need the picture, transcripts only the sound.
 	format := []string{"-f", "b[height<=720]/bv*[height<=720]+ba/b/bv*+ba", "--merge-output-format", "mp4"}
 	if !opts.Frames {
 		format = []string{"-f", "ba/b", "-x", "--audio-format", "m4a", "--audio-quality", "5"}
 	}
-	args = append(append(append([]string{}, common...), format...),
+	args = append(append(append([]string{}, base...), format...),
 		"--yes-playlist", "--playlist-items", fmt.Sprintf("1:%d", maxReelItems), "--max-filesize", strconv.Itoa(maxVideoBytes),
 		"--ffmpeg-location", y.ffmpeg(), "-o", filepath.Join(dir, "item-%(playlist_index|1)s.%(ext)s"), "--", link)
 	if _, err := y.run(ctx, mediaTimeout, y.bin(), args...); err != nil {
 		if ctx.Err() != nil {
 			return r, ctx.Err()
+		}
+		if errors.Is(classifyYtDLP(err), ErrReelRateLimited) {
+			// The caption is read; the videos wait for the next attempt.
+			return r, classifyYtDLP(err)
 		}
 		// Keep whatever was downloaded before the failure.
 		r.Notes = append(r.Notes, "download failed: "+truncate(errorTail(err), 300))
@@ -293,6 +311,23 @@ func (y *YtDLP) Read(ctx context.Context, postURL string, opts ReadOptions) (Ree
 		r.Items = append(r.Items, it)
 	}
 	return r, nil
+}
+
+// cookieArgs writes the cookies to dir (yt-dlp rewrites the file it reads)
+// and returns the flags for them.
+func (y *YtDLP) cookieArgs(dir string) ([]string, error) {
+	c := ""
+	if y.Cookies != nil {
+		c = strings.TrimSpace(y.Cookies())
+	}
+	if c == "" {
+		return []string{"--no-cookies"}, nil
+	}
+	path := filepath.Join(dir, "cookies.txt")
+	if err := os.WriteFile(path, []byte(c+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	return []string{"--cookies", path}, nil
 }
 
 func (r *Reel) frameCount() int {
@@ -439,11 +474,18 @@ func toolEnv() []string {
 // maxToolOutput bounds yt-dlp's --dump-single-json (a reel's is ~100 KB).
 const maxToolOutput = 4 << 20
 
-// blockedHints are yt-dlp messages that mean "needs a login or a human".
-var blockedHints = regexp.MustCompile(`(?i)login required|log in|cookies|rate.?limit|private|not available|empty media response|unable to extract|requested content is not available|401|403|429`)
+// blockedHints are yt-dlp messages that mean "needs a login or a human";
+// rateHints mean "too many requests, try later".
+var (
+	blockedHints = regexp.MustCompile(`(?i)login required|log in|cookies|private|not available|empty media response|unable to extract|requested content is not available|401|403`)
+	rateHints    = regexp.MustCompile(`(?i)\b429\b|too many requests|rate.?limit|please wait a few minutes`)
+)
 
 func classifyYtDLP(err error) error {
 	var re *runError
+	if errors.As(err, &re) && rateHints.MatchString(re.stderr) {
+		return fmt.Errorf("%w (%s)", ErrReelRateLimited, truncate(lastLine(re.stderr), 200))
+	}
 	if errors.As(err, &re) && blockedHints.MatchString(re.stderr) {
 		return fmt.Errorf("%w (%s)", ErrReelBlocked, truncate(lastLine(re.stderr), 200))
 	}

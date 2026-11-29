@@ -169,7 +169,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	imports := importer.New(importer.Deps{
 		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs,
 		Fetcher: importer.NewFetcher(importer.PublicOnly(ownAddrs)),
-		Reels:   &importer.YtDLP{},
+		Reels:   &importer.YtDLP{Cookies: func() string { return importer.SettingInstagramCookies.Get(store) }},
 		Covers:  importer.MediaCovers{Media: photos}, Owned: importer.MediaOwned,
 		Writer: recipeCmds.W, TranscriptionAvailable: gateway.TranscriptionAvailable,
 	})

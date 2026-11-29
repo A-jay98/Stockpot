@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -94,5 +95,52 @@ done
 	r, err = y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{})
 	if err != nil || len(r.Items) != 0 || r.Caption == "" {
 		t.Fatalf("caption only: %+v %v", r, err)
+	}
+}
+
+func TestRateLimitIsNotBlocked(t *testing.T) {
+	err := classifyYtDLP(&runError{err: errors.New("exit status 1"), stderr: "ERROR: [Instagram] X: Unable to download webpage: HTTP Error 429: Too Many Requests"})
+	if !errors.Is(err, ErrReelRateLimited) || errors.Is(err, ErrReelBlocked) {
+		t.Fatalf("429: %v", err)
+	}
+	err = classifyYtDLP(&runError{err: errors.New("exit status 1"), stderr: "ERROR: [Instagram] X: login required"})
+	if !errors.Is(err, ErrReelBlocked) {
+		t.Fatalf("login: %v", err)
+	}
+}
+
+// With cookies set, yt-dlp gets a cookies file instead of --no-cookies.
+func TestReadPassesCookies(t *testing.T) {
+	dir := t.TempDir()
+	seen := filepath.Join(dir, "seen")
+	script := filepath.Join(dir, "fake-yt-dlp")
+	body := `#!/bin/sh
+prev=""; for a in "$@"; do
+  if [ "$prev" = "--cookies" ]; then cat "$a" > ` + seen + `; fi
+  if [ "$a" = "--no-cookies" ]; then echo none > ` + seen + `; fi
+  prev="$a"
+done
+echo '{"description":"cap"}'
+`
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil { //nolint:gosec // test script
+		t.Fatal(err)
+	}
+	cookies := "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc"
+	y := &YtDLP{Bin: script, TempDir: dir, Cookies: func() string { return cookies }}
+	if _, err := y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "sessionid\tabc") { //nolint:gosec // test temp file
+		t.Fatalf("cookies seen %q", b)
+	}
+	y.Cookies = func() string { return "" }
+	if _, err := y.Read(t.Context(), "https://www.instagram.com/reel/C9xAbc123/", ReadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(seen); strings.TrimSpace(string(b)) != "none" { //nolint:gosec // test temp file
+		t.Fatalf("without cookies: %q", b)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "stockpot-reel-*")); len(left) != 0 {
+		t.Fatalf("temp dirs left: %v", left)
 	}
 }

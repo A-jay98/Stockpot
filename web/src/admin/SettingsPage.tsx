@@ -211,6 +211,9 @@ export function parseDraft(setting: Setting, draft: string): Parsed {
   }
 }
 
+/** Multi-line text values (a pasted cookies.txt) get a text area; an input would drop the newlines. */
+const multiline = (setting: Setting) => setting.kind === 'string' && /cookies$/.test(setting.key)
+
 function toDraft(setting: Setting) {
   if (setting.secret) return ''
   if (setting.kind === 'json') return JSON.stringify(setting.value, null, 2)
@@ -317,13 +320,15 @@ export function SettingEditor({ setting }: { setting: Setting }) {
                 />
               )
             }
-            if (setting.kind === 'json') {
+            if (setting.kind === 'json' || multiline(setting)) {
               return (
                 <Textarea
                   {...a11y}
                   className="font-mono text-[13px]"
                   rows={6}
                   spellCheck={false}
+                  autoComplete="off"
+                  placeholder={setting.secret && setting.isSet ? '••••••••' : undefined}
                   value={draft}
                   onChange={(e) => onChange(e.target.value)}
                 />

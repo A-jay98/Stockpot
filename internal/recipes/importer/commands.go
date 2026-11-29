@@ -263,7 +263,7 @@ func (s *Service) requeue(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `UPDATE recipe_import SET status = 'queued', error = NULL, attempts = 0 WHERE id = $1`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE recipe_import_detail SET transcribe_tries = 0 WHERE import_id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE recipe_import_detail SET transcribe_tries = 0, reel_waits = 0 WHERE import_id = $1`, id); err != nil {
 		return err
 	}
 	return s.enqueue(ctx, tx, id, false)
