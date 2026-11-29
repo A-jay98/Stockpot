@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,7 +61,7 @@ type Worker struct {
 }
 
 // Timeout bounds one attempt: a page, a reel download and transcription, and two LLM calls.
-func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 8 * time.Minute }
+func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 12 * time.Minute }
 
 // NextRetry backs off 30 s, then 2 min.
 func (*Worker) NextRetry(job *river.Job[Args]) time.Time {
@@ -109,9 +110,10 @@ type row struct {
 	Status    string
 	Deleted   bool
 	Provided  *string
-	Caption   *string // nil: the reel hasn't been read
-	Script    *string // transcript; nil: transcription not settled
-	Tries     int     // transcription attempts that found no provider
+	Caption   *string  // nil: the reel hasn't been read
+	Script    *string  // transcript; nil: transcription not settled
+	Tries     int      // transcription attempts that found no provider
+	Frames    []string // reel frames stored for the vision model; nil: not read
 }
 
 // Work runs one attempt of the stage machine.
@@ -133,6 +135,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 	defer s.release(r.Household)
 
 	ctx = reqctx.With(ctx, &reqctx.Info{HouseholdID: r.Household, RequestID: fmt.Sprintf("job-%d", job.ID)})
+	ctx = withTrace(ctx, r.ID, job.Attempt)
 	prio := llm.Interactive
 	if job.Args.Background {
 		prio = llm.Background
@@ -143,6 +146,10 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 		perm *permanent
 		need *needsInput
 	)
+	s.logResult(ctx, recipeID, err)
+	if err == nil || errors.As(err, &perm) || errors.As(err, &need) || errors.Is(err, errCancelled) || job.Attempt >= job.MaxAttempts {
+		s.dropFrames(ctx, r.ID)
+	}
 	switch {
 	case err == nil:
 		slog.InfoContext(ctx, "recipe imported", "import", r.ID, "recipe", recipeID)
@@ -225,9 +232,9 @@ func userMessage(err error) string {
 func (s *Service) load(ctx context.Context, id uuid.UUID) (row, error) {
 	var r row
 	err := s.d.Pool.QueryRow(ctx, `SELECT i.id, i.household_id, i.kind, i.input, i.blob_refs, i.status, i.deleted_at IS NOT NULL,
-			d.provided_text, d.caption, d.transcript, coalesce(d.transcribe_tries, 0)
+			d.provided_text, d.caption, d.transcript, coalesce(d.transcribe_tries, 0), d.frame_refs
 		FROM recipe_import i LEFT JOIN recipe_import_detail d ON d.import_id = i.id WHERE i.id = $1`, id).
-		Scan(&r.ID, &r.Household, &r.Kind, &r.Input, &r.Refs, &r.Status, &r.Deleted, &r.Provided, &r.Caption, &r.Script, &r.Tries)
+		Scan(&r.ID, &r.Household, &r.Kind, &r.Input, &r.Refs, &r.Status, &r.Deleted, &r.Provided, &r.Caption, &r.Script, &r.Tries, &r.Frames)
 	return r, err
 }
 
@@ -289,6 +296,7 @@ func (s *Service) run(ctx context.Context, r row, prio llm.Priority) (uuid.UUID,
 		return uuid.Nil, err
 	}
 
+	d.scrub()
 	var original *Draft
 	if d.Lang != "" && d.Lang != "en" {
 		if err := s.stage(ctx, r.ID, StatusTranslating); err != nil {
@@ -298,6 +306,7 @@ func (s *Service) run(ctx context.Context, r row, prio llm.Priority) (uuid.UUID,
 		if err != nil {
 			return uuid.Nil, err
 		}
+		en.scrub()
 		original, d = d, en
 	}
 	cover := s.cover(ctx, r, d.ImageURL)
@@ -417,8 +426,9 @@ func (s *Service) fromText(ctx context.Context, r row, text string, prio llm.Pri
 const maxTranscribeTries = 3
 
 func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draft, error) {
-	caption, transcript := deref0(r.Caption), deref0(r.Script)
-	if r.Provided == nil && (r.Caption == nil || r.Script == nil) {
+	caption, transcript, frames := deref0(r.Caption), deref0(r.Script), r.Frames
+	thumbnail := ""
+	if r.Provided == nil && (r.Caption == nil || r.Script == nil || r.Frames == nil) {
 		if !FlagInstagram.Get(s.d.Settings) {
 			return nil, &needsInput{why: "Paste the reel's caption (and what it shows) to import it."}
 		}
@@ -426,22 +436,35 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 			return nil, err
 		}
 		canTranscribe := s.d.TranscriptionAvailable == nil || s.d.TranscriptionAvailable(ctx)
+		opts := ReadOptions{
+			Audio:  r.Script == nil && canTranscribe,
+			Frames: r.Frames == nil && FlagReelFrames.Get(s.d.Settings) && s.visionReady(ctx),
+		}
 		var reel Reel
-		if r.Caption == nil || canTranscribe {
+		if r.Caption == nil || opts.Audio || opts.Frames {
 			var err error
-			reel, err = s.d.Reels.Read(ctx, deref0(r.Input), canTranscribe)
+			reel, err = s.d.Reels.Read(ctx, deref0(r.Input), opts)
 			switch {
 			case errors.Is(err, ErrReelBlocked), errors.Is(err, ErrToolMissing):
+				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeError, Detail: err.Error()})
 				slog.InfoContext(ctx, "recipe import: reel unreadable", "import", r.ID, "err", err)
 				return nil, &needsInput{why: "Instagram didn't let us read this reel. Paste its caption (and what it shows) instead."}
 			case errors.Is(err, ErrBadURL):
 				return nil, fail("bad_url", err)
 			case err != nil:
+				s.trace(ctx, LogEntry{Step: StepReel, Outcome: OutcomeError, Detail: err.Error()})
 				return nil, err
 			}
-			caption = reel.Caption
+			s.trace(ctx, reelEntry(reel, opts))
+			caption, thumbnail = reel.Caption, reel.Thumbnail
 			// Kept before transcribing, so a later attempt can skip what's done.
 			if err := s.saveCaption(ctx, r.ID, caption); err != nil {
+				return nil, err
+			}
+		}
+		if r.Frames == nil {
+			var err error
+			if frames, err = s.storeFrames(ctx, r.ID, reel, opts.Frames); err != nil {
 				return nil, err
 			}
 		}
@@ -449,7 +472,7 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		if transcript, err = s.transcribeReel(ctx, r, reel, caption, canTranscribe, prio); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(caption+transcript) == "" {
+		if strings.TrimSpace(caption+transcript) == "" && len(frames) == 0 {
 			return nil, &needsInput{why: "This reel has no caption or speech to read. Paste the recipe instead."}
 		}
 	}
@@ -467,7 +490,7 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		return nil, err
 	}
 	text := b.String()
-	d, err := s.parseText(ctx, text, "An Instagram cooking reel. Use the caption and the transcript together.", prio)
+	d, err := s.parseReel(ctx, text, frames, prio)
 	if err != nil {
 		if errors.Is(err, ErrNotARecipe) {
 			return nil, &needsInput{why: "We couldn't find a recipe in this reel. Paste it, or describe what it shows."}
@@ -475,35 +498,199 @@ func (s *Service) fromReel(ctx context.Context, r row, prio llm.Priority) (*Draf
 		return nil, err
 	}
 	d.Lang = llmLang(d.Lang, text)
+	if d.ImageURL == "" {
+		d.ImageURL = thumbnail
+	}
 	return d, nil
 }
 
+// parseReel reads the caption and transcript together with the frames when
+// there are any, falling back to the text alone when no vision model can.
+func (s *Service) parseReel(ctx context.Context, text string, frames []string, prio llm.Priority) (*Draft, error) {
+	if text == "" {
+		text = "(no caption or speech)"
+	}
+	if len(frames) > 0 {
+		msg := llm.Message{Role: llm.RoleUser, Text: capText(text, maxLLMText) + "\n\nFrames from the video(s), in order:"}
+		for _, f := range frames {
+			msg.Images = append(msg.Images, llm.Image{Ref: blob.Ref(f), MIME: "image/jpeg"})
+		}
+		resp, err := s.complete(ctx, StepParse, llm.Request{
+			Feature: FeatureReel, Schema: parseSchema, SchemaName: "recipe", Priority: prio, MaxTokens: 6144,
+			Messages: []llm.Message{{Role: llm.RoleSystem, Text: reelSystem}, msg},
+		})
+		if err == nil {
+			return decodeParsed(resp.JSON, "reel")
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		slog.InfoContext(ctx, "recipe import: reel frames not read, using the text", "err", err)
+	}
+	return s.parseText(ctx, text, "An Instagram cooking reel. Use the caption and the transcript together; write the steps from what the cook says.", prio)
+}
+
+// visionReady reports whether a vision model has quota now (true when the
+// LLM can't say).
+func (s *Service) visionReady(ctx context.Context) bool {
+	h, ok := s.d.LLM.(interface {
+		Headroom(context.Context, llm.Needs) (bool, time.Time)
+	})
+	if !ok {
+		return true
+	}
+	ready, _ := h.Headroom(ctx, llm.Needs{Vision: true})
+	return ready
+}
+
+func reelEntry(reel Reel, opts ReadOptions) LogEntry {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d video(s), %.0f s; caption %d chars; asked audio=%v frames=%v", len(reel.Items), reel.Seconds,
+		len([]rune(reel.Caption)), opts.Audio, opts.Frames)
+	for _, it := range reel.Items {
+		fmt.Fprintf(&b, "\nvideo %d: %.0f s, audio %d KB, %d frames", it.Index, it.Seconds, len(it.Audio)>>10, len(it.Frames))
+	}
+	for _, n := range reel.Notes {
+		b.WriteString("\n" + n)
+	}
+	return LogEntry{Step: StepReel, Outcome: OutcomeOK, Detail: b.String(), Response: ptr(reel.Caption)}
+}
+
+// storeFrames keeps the reel's frames in the blob store for the vision
+// request (and its retries) and records their refs; dropFrames deletes them
+// when the import settles.
+func (s *Service) storeFrames(ctx context.Context, id uuid.UUID, reel Reel, asked bool) ([]string, error) {
+	refs := []string{}
+	if s.d.Blobs != nil {
+		for _, it := range reel.Items {
+			for _, f := range it.Frames {
+				ref, _, err := s.d.Blobs.Put(ctx, bytes.NewReader(f))
+				if err != nil {
+					return nil, err
+				}
+				refs = append(refs, string(ref))
+			}
+		}
+	}
+	switch {
+	case len(refs) > 0:
+		s.trace(ctx, LogEntry{Step: StepFrames, Outcome: OutcomeOK, Detail: fmt.Sprintf("%d frames stored for the vision model", len(refs))})
+	case !asked:
+		s.trace(ctx, LogEntry{Step: StepFrames, Outcome: OutcomeSkipped, Detail: "no vision model with quota (or flag.recipe_reel_frames is off)"})
+	default:
+		s.trace(ctx, LogEntry{Step: StepFrames, Outcome: OutcomeSkipped, Detail: "no frames extracted"})
+	}
+	_, err := s.d.Pool.Exec(ctx, `INSERT INTO recipe_import_detail (import_id, frame_refs) VALUES ($1, $2)
+		ON CONFLICT (import_id) DO UPDATE SET frame_refs = excluded.frame_refs, updated_at = now()`, id, refs)
+	return refs, err
+}
+
+// dropFrames deletes an import's stored frames.
+func (s *Service) dropFrames(ctx context.Context, id uuid.UUID) {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var refs []string
+	err := s.d.Pool.QueryRow(wctx, `UPDATE recipe_import_detail d SET frame_refs = '{}', updated_at = now()
+		FROM recipe_import_detail old WHERE d.import_id = $1 AND old.import_id = d.import_id AND cardinality(old.frame_refs) > 0
+		RETURNING old.frame_refs`, id).Scan(&refs)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			slog.WarnContext(ctx, "recipe import: drop frames", "import", id, "err", err)
+		}
+		return
+	}
+	s.deleteBlobs(wctx, refs)
+}
+
+func (s *Service) deleteBlobs(ctx context.Context, refs []string) {
+	if s.d.Blobs == nil {
+		return
+	}
+	for _, ref := range refs {
+		if err := s.d.Blobs.Delete(ctx, blob.Ref(ref)); err != nil && !errors.Is(err, blob.ErrNotFound) {
+			slog.WarnContext(ctx, "recipe import: delete frame", "ref", ref, "err", err)
+		}
+	}
+}
+
+// logResult records how the attempt ended.
+func (s *Service) logResult(ctx context.Context, recipeID uuid.UUID, err error) {
+	if err == nil {
+		s.trace(ctx, LogEntry{Step: StepResult, Outcome: OutcomeOK, Detail: "recipe " + recipeID.String()})
+		return
+	}
+	if errors.Is(err, errCancelled) {
+		s.trace(ctx, LogEntry{Step: StepResult, Outcome: OutcomeSkipped, Detail: "cancelled"})
+		return
+	}
+	s.trace(ctx, LogEntry{Step: StepResult, Outcome: OutcomeError, Detail: err.Error()})
+}
+
 // transcribeReel settles the reel's transcript ("" when there is no speech
-// or the caption is enough without it) and records it. With no caption,
-// transcription is the only source: a missing provider snoozes the job, at
-// most maxTranscribeTries times.
+// or the caption is enough without it) and records it. Every video of a
+// post is transcribed. With no caption, transcription is the only source: a
+// missing provider snoozes the job, at most maxTranscribeTries times.
 func (s *Service) transcribeReel(ctx context.Context, r row, reel Reel, caption string, canTranscribe bool, prio llm.Priority) (string, error) {
 	if r.Script != nil {
 		return *r.Script, nil
 	}
-	var err error
-	if canTranscribe && len(reel.Audio) > 0 {
-		var t llm.Transcription
-		t, err = s.d.LLM.Transcribe(ctx, llm.TranscribeRequest{
-			Feature: FeatureTranscribe, Audio: reel.Audio, Filename: "audio.m4a", MIME: "audio/mp4",
-			Prompt: truncate(reel.Title, 200), Priority: prio,
-		})
-		switch {
-		case err == nil:
-			return t.Text, s.saveTranscript(ctx, r.ID, t.Text)
-		case errors.Is(err, llm.ErrBadOutput), errors.Is(err, llm.ErrInvalidRequest):
-			// No speech, or audio the provider can't decode: retrying won't help.
-			slog.InfoContext(ctx, "recipe import: no transcript", "import", r.ID, "err", err)
-			return "", s.saveTranscript(ctx, r.ID, "")
-		case !errors.Is(err, llm.ErrUnavailable):
-			return "", err
+	var audios []ReelItem
+	for _, it := range reel.Items {
+		if len(it.Audio) > 0 {
+			audios = append(audios, it)
 		}
-	} else if canTranscribe || caption != "" {
+	}
+	var err error
+	switch {
+	case canTranscribe && len(audios) > 0:
+		var parts []string
+		for _, it := range audios {
+			var t llm.Transcription
+			t, err = s.d.LLM.Transcribe(ctx, llm.TranscribeRequest{
+				Feature: FeatureTranscribe, Audio: it.Audio, Filename: "audio.m4a", MIME: "audio/mp4",
+				Prompt: truncate(reel.Title, 200), Priority: prio,
+			})
+			e := LogEntry{Step: StepTranscribe, Outcome: OutcomeOK, Detail: fmt.Sprintf("video %d (%d KB)", it.Index, len(it.Audio)>>10)}
+			if err != nil {
+				e.Outcome, e.Detail = OutcomeError, e.Detail+": "+err.Error()
+			} else {
+				ms := int(t.Latency.Milliseconds())
+				e.Provider, e.Model, e.LatencyMs, e.Cached, e.Response = nilIfEmpty(t.Provider), nilIfEmpty(t.Model), &ms, t.Cached, ptr(t.Text)
+				if t.Language != "" {
+					e.Detail += ", language " + t.Language
+				}
+			}
+			s.trace(ctx, e)
+			switch {
+			case err == nil:
+				if text := strings.TrimSpace(t.Text); text != "" {
+					if len(audios) > 1 {
+						text = fmt.Sprintf("Video %d:\n%s", it.Index, text)
+					}
+					parts = append(parts, text)
+				}
+			case errors.Is(err, llm.ErrBadOutput), errors.Is(err, llm.ErrInvalidRequest):
+				// No speech, or audio the provider can't decode: retrying won't help.
+				slog.InfoContext(ctx, "recipe import: no transcript", "import", r.ID, "video", it.Index, "err", err)
+				err = nil
+			case errors.Is(err, llm.ErrUnavailable):
+			default:
+				return "", err
+			}
+			if errors.Is(err, llm.ErrUnavailable) {
+				break
+			}
+		}
+		if err == nil {
+			text := strings.Join(parts, "\n\n")
+			return text, s.saveTranscript(ctx, r.ID, text)
+		}
+	case canTranscribe || caption != "":
+		why := "no audio track downloaded"
+		if !canTranscribe {
+			why = "no transcription provider ready: needs a provider with transcription_model and an API key (Admin → LLM)"
+		}
+		s.trace(ctx, LogEntry{Step: StepTranscribe, Outcome: OutcomeSkipped, Detail: why})
 		return "", s.saveTranscript(ctx, r.ID, "") // no audio track, or the caption will do
 	}
 	if caption != "" {
@@ -615,7 +802,7 @@ func (s *Service) write(ctx context.Context, r row, d *Draft, original *Draft, s
 		lang = original.Lang
 		b, err := json.Marshal(Original{
 			Lang: original.Lang, Title: original.Title, Subtitle: original.Subtitle,
-			Ingredients: original.Ingredients, Steps: original.Steps, Notes: original.Notes,
+			Ingredients: dropEmpty(mapStrings(original.written(), cleanField)), Steps: original.Steps, Notes: original.Notes,
 		})
 		if err != nil {
 			return uuid.Nil, err
@@ -695,6 +882,14 @@ func nilIfEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func mapStrings(in []string, f func(string) string) []string {
+	out := make([]string, len(in))
+	for i, v := range in {
+		out[i] = f(v)
+	}
+	return out
 }
 
 func blobRef(s string) blob.Ref { return blob.Ref(s) }

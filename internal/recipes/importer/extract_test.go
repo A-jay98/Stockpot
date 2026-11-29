@@ -209,7 +209,8 @@ Freezes well.`
 func TestCanonicalReel(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://www.instagram.com/reel/C9xAbc_12-/?igsh=abc": "https://www.instagram.com/reel/C9xAbc_12-/",
-		"https://instagram.com/p/DAbCdEf123/":                 "https://www.instagram.com/reel/DAbCdEf123/",
+		"https://instagram.com/p/DAbCdEf123/":                 "https://www.instagram.com/p/DAbCdEf123/",
+		"https://www.instagram.com/tv/DAbCdEf123/":            "https://www.instagram.com/reel/DAbCdEf123/",
 		"https://www.instagram.com/chef.sam/reel/C9xAbc12/":   "https://www.instagram.com/reel/C9xAbc12/",
 	} {
 		if got, err := canonicalReel(in); err != nil || got != want {
@@ -217,7 +218,7 @@ func TestCanonicalReel(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"https://www.instagram.com/chef.sam/", "https://evil.example/reel/abcdef/", "https://www.instagram.com/reel/--exec/"} {
-		if got, err := canonicalReel(bad); err == nil && !strings.HasPrefix(got, "https://www.instagram.com/reel/") {
+		if got, err := canonicalReel(bad); err == nil && !strings.HasPrefix(got, "https://www.instagram.com/reel/") && !strings.HasPrefix(got, "https://www.instagram.com/p/") {
 			t.Errorf("%s accepted as %q", bad, got)
 		}
 	}

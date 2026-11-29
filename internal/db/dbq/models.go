@@ -500,6 +500,23 @@ type RecipeImportDetail struct {
 	Transcript      *string
 	UpdatedAt       time.Time
 	TranscribeTries int32
+	FrameRefs       []string
+}
+
+type RecipeImportLog struct {
+	ID        int64
+	CreatedAt time.Time
+	ImportID  uuid.UUID
+	Attempt   int32
+	Step      string
+	Outcome   string
+	Detail    *string
+	Provider  *string
+	Model     *string
+	LatencyMs *int32
+	Cached    bool
+	Request   *string
+	Response  *string
 }
 
 type RecipePhoto struct {

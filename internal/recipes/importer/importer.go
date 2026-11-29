@@ -36,7 +36,12 @@ var (
 	FlagInstagram = settings.Define(settings.Def[bool]{
 		Key:         "flag.recipe_instagram",
 		Default:     true,
-		Description: "Read Instagram reels with yt-dlp (caption and spoken transcript, no login). Off: the user pastes the caption.",
+		Description: "Read Instagram reels and posts with yt-dlp (caption, spoken transcript of every video, no login). Off: the user pastes the caption.",
+	})
+	FlagReelFrames = settings.Define(settings.Def[bool]{
+		Key:         "flag.recipe_reel_frames",
+		Default:     true,
+		Description: "Watch Instagram videos: send a few frames of each video to the vision model with the caption and transcript, so steps shown on screen are read too.",
 	})
 	SettingFetchBlockAddrs = settings.Define(settings.Def[string]{
 		Key:     "recipes.fetch_block_addrs",
@@ -51,7 +56,7 @@ var (
 		Key:         "retention.recipe_fetch_days",
 		Default:     30,
 		Validate:    settings.Between(1, 3650),
-		Description: "Days to keep the recipe fetch log.",
+		Description: "Days to keep the recipe fetch log and the import log.",
 	})
 )
 

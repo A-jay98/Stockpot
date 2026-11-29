@@ -2,6 +2,8 @@ package importer
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -81,13 +83,22 @@ type fakeReels struct {
 	reel Reel
 	err  error
 	hits int
+	opts []ReadOptions
 }
 
-func (f *fakeReels) Read(_ context.Context, _ string, withAudio bool) (Reel, error) {
+func (f *fakeReels) Read(_ context.Context, _ string, opts ReadOptions) (Reel, error) {
 	f.hits++
+	f.opts = append(f.opts, opts)
 	r := f.reel
-	if !withAudio {
-		r.Audio = nil
+	r.Items = nil
+	for _, it := range f.reel.Items {
+		if !opts.Audio {
+			it.Audio = nil
+		}
+		if !opts.Frames {
+			it.Frames = nil
+		}
+		r.Items = append(r.Items, it)
 	}
 	return r, f.err
 }
@@ -239,7 +250,7 @@ func (e *env) row(t *testing.T, id uuid.UUID) importRow {
 }
 
 const parsedDal = `{"is_recipe":true,"lang":"en","title":"Grandma's dal","subtitle":"","servings":4,"total_minutes":30,
- "ingredients":[{"group":"","items":["1 cup red lentils","1 onion","1 tsp cumin seeds"]}],
+ "ingredients":[{"group":"","items":[{"text":"1 cup red lentils","qty":"1","unit":"cup","name":"red lentils","note":""},{"text":"1 onion","qty":"1","unit":"","name":"onion","note":""},{"text":"1 tsp cumin seeds","qty":"1","unit":"tsp","name":"cumin seeds","note":""}]}],
  "steps":[{"text":"Rinse the lentils.","minutes":0},{"text":"Simmer with 3 cups water.","minutes":20}],"notes":"","tags":["indian"]}`
 
 func TestURLWithRecipeDataNeedsNoLLM(t *testing.T) {
@@ -304,7 +315,7 @@ func TestURLWithRecipeDataNeedsNoLLM(t *testing.T) {
 func TestForeignRecipeIsTranslatedAndOriginalKept(t *testing.T) {
 	e := newEnv(t)
 	e.llm.replies[FeatureTranslate.Name] = []string{`{"lang":"en","title":"Simple crêpe batter","subtitle":"","servings":20,"total_minutes":45,
-	 "ingredients":[{"group":"","items":["5 eggs","500 g flour","1 l semi-skimmed milk","2 tbsp oil","1 dash beer"]}],
+	 "ingredients":[{"group":"","items":[{"text":"5 eggs","qty":"5","unit":"","name":"eggs","note":""},{"text":"500 g flour","qty":"500","unit":"g","name":"flour","note":""},{"text":"1 l semi-skimmed milk","qty":"1","unit":"l","name":"semi-skimmed milk","note":""},{"text":"2 tbsp oil","qty":"2","unit":"tbsp","name":"oil","note":""},{"text":"1 dash beer","qty":"1","unit":"dash","name":"beer","note":""}]}],
 	 "steps":[{"text":"Put half the flour in a bowl, then add the eggs one by one.","minutes":0},{"text":"Add the rest.","minutes":0},{"text":"Rest for 1 hour.","minutes":60}],"notes":""}`}
 	id := e.create(t, KindURL, e.site.URL+"/marmiton")
 	if err := e.work(t, id); err != nil {
@@ -455,7 +466,7 @@ func TestBlockedReelNeedsInputThenUsesPastedCaption(t *testing.T) {
 
 func TestReelCaptionAndTranscript(t *testing.T) {
 	e := newEnv(t)
-	e.reels.reel = Reel{Caption: "Easy dal 🍲 recipe below", Title: "Dal", Seconds: 40, Audio: []byte("m4a")}
+	e.reels.reel = Reel{Caption: "Easy dal 🍲 recipe below", Title: "Dal", Items: []ReelItem{{Index: 1, Seconds: 40, Audio: []byte("m4a")}}}
 	e.llm.script = "Today we rinse one cup of lentils and simmer them twenty minutes."
 	e.llm.replies[FeatureParse.Name] = []string{parsedDal}
 	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
@@ -488,7 +499,7 @@ func TestReelWithoutCaptionOrSpeechNeedsInput(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
-			e.reels.reel = Reel{Title: "Dal", Seconds: 40, Audio: []byte("m4a")}
+			e.reels.reel = Reel{Title: "Dal", Items: []ReelItem{{Index: 1, Seconds: 40, Audio: []byte("m4a")}}}
 			e.llm.audioErr = terr
 			id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
 			if err := e.work(t, id); err != nil {
@@ -505,7 +516,7 @@ func TestReelWithoutCaptionOrSpeechNeedsInput(t *testing.T) {
 // times, then asks for the text; the caption read is kept between tries.
 func TestReelWaitingForTranscriptionGivesUp(t *testing.T) {
 	e := newEnv(t)
-	e.reels.reel = Reel{Title: "Dal", Seconds: 40, Audio: []byte("m4a")}
+	e.reels.reel = Reel{Title: "Dal", Items: []ReelItem{{Index: 1, Seconds: 40, Audio: []byte("m4a")}}}
 	e.llm.audioErr = fmtErr(llm.ErrUnavailable)
 	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
 	for i := range maxTranscribeTries - 1 {
@@ -547,7 +558,7 @@ func TestReelWaitingForTranscriptionGivesUp(t *testing.T) {
 // settled so a later attempt doesn't download the audio again.
 func TestReelCaptionWithoutTranscription(t *testing.T) {
 	e := newEnv(t)
-	e.reels.reel = Reel{Caption: "Dal: 1 cup red lentils, 1 onion, cumin. Rinse, simmer 20 min.", Title: "Dal", Audio: []byte("m4a")}
+	e.reels.reel = Reel{Caption: "Dal: 1 cup red lentils, 1 onion, cumin. Rinse, simmer 20 min.", Title: "Dal", Items: []ReelItem{{Index: 1, Audio: []byte("m4a")}}}
 	e.llm.audioErr = fmtErr(llm.ErrUnavailable)
 	e.llm.replies[FeatureParse.Name] = []string{parsedDal}
 	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
@@ -711,7 +722,7 @@ func TestAdminStatusAndRetry(t *testing.T) {
 // A translation that drops a line is bad output, not a recipe missing an ingredient.
 func TestTranslationMustKeepEveryLine(t *testing.T) {
 	f := &fakeLLM{replies: map[string][]string{FeatureTranslate.Name: {
-		`{"lang":"en","title":"Dal","subtitle":"","servings":0,"total_minutes":0,"ingredients":[{"group":"","items":["1 cup lentils"]}],
+		`{"lang":"en","title":"Dal","subtitle":"","servings":0,"total_minutes":0,"ingredients":[{"group":"","items":[{"text":"1 cup lentils","qty":"1","unit":"cup","name":"lentils","note":""}]}],
 		  "steps":[{"text":"Simmer.","minutes":0}],"notes":"","tags":["lentils"]}`,
 	}}}
 	s := &Service{d: Deps{LLM: f}}
@@ -719,4 +730,108 @@ func TestTranslationMustKeepEveryLine(t *testing.T) {
 	if _, err := s.translate(t.Context(), d, llm.Interactive); !errors.Is(err, llm.ErrBadOutput) {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// A carousel post: every video is transcribed, frames go to the vision
+// model with the caption and transcript, the original keeps the written
+// lines, every step is logged and the frames are deleted afterwards.
+func TestCarouselReelWithFramesAndLog(t *testing.T) {
+	e := newEnv(t)
+	e.reels.reel = Reel{Caption: "کشک بادمجون 😎\nدوکیلو بادمجون\n۱ ق غ سیر", Title: "Kashk", Seconds: 60, Items: []ReelItem{
+		{Index: 1, Seconds: 30, Audio: []byte("a1"), Frames: [][]byte{[]byte("\xff\xd8 f1"), []byte("\xff\xd8 f2")}},
+		{Index: 2, Seconds: 30, Audio: []byte("a2"), Frames: [][]byte{[]byte("\xff\xd8 f3")}},
+	}}
+	e.llm.script = "بادمجان ها رو سرخ کنید"
+	e.llm.replies[FeatureReel.Name] = []string{`{"is_recipe":true,"lang":"fa","title":"کشک بادمجان 😎","subtitle":"","servings":4,"total_minutes":0,
+	 "ingredients":[{"group":"","items":[{"text":"دوکیلو بادمجون","qty":"2","unit":"kg","name":"بادمجان","note":""},
+	   {"text":"۱ ق غ سیر 😎","qty":"1","unit":"tbsp","name":"سیر","note":"رنده شده"}]}],
+	 "steps":[{"text":"بادمجان ها را سرخ کنید.","minutes":0}],"notes":"دست و دلباز باشید 😍","tags":[]}`}
+	e.llm.replies[FeatureTranslate.Name] = []string{`{"lang":"en","title":"Kashk bademjan","subtitle":"","servings":4,"total_minutes":0,
+	 "ingredients":[{"group":"","items":[{"text":"2 kg eggplant","qty":"2","unit":"kg","name":"eggplant","note":""},
+	   {"text":"1 tbsp grated garlic","qty":"1","unit":"tbsp","name":"garlic","note":"grated"}]}],
+	 "steps":[{"text":"Fry the eggplants. 🍆","minutes":0}],"notes":"Be generous 😍","tags":["persian"]}`}
+	id := e.create(t, KindInstagram, "https://www.instagram.com/p/C9xAbc123/")
+	if err := e.work(t, id); err != nil {
+		t.Fatal(err)
+	}
+	r := e.row(t, id)
+	if r.Status != StatusDone {
+		t.Fatalf("import = %+v", r)
+	}
+	if len(e.llm.audio) != 2 || !e.reels.opts[0].Audio || !e.reels.opts[0].Frames {
+		t.Fatalf("transcribe calls %d, read %+v", len(e.llm.audio), e.reels.opts)
+	}
+	req := e.llm.requests[0]
+	if req.Feature.Name != FeatureReel.Name || len(req.Messages[1].Images) != 3 || !strings.Contains(req.Messages[1].Text, "Video 2:") {
+		t.Fatalf("reel request %s images %d text %q", req.Feature.Name, len(req.Messages[1].Images), req.Messages[1].Text)
+	}
+	var raw, orig []byte
+	var notes string
+	if err := e.pool.QueryRow(t.Context(), `SELECT v.ingredients, v.original, v.notes FROM recipe r JOIN recipe_version v ON v.id = r.current_version_id WHERE r.id = $1`,
+		*r.RecipeID).Scan(&raw, &orig, &notes); err != nil {
+		t.Fatal(err)
+	}
+	var ls []struct {
+		Raw  string  `json:"raw"`
+		Qty  *string `json:"qty"`
+		Unit *string `json:"unit"`
+		Name string  `json:"name"`
+	}
+	_ = json.Unmarshal(raw, &ls)
+	if len(ls) != 2 || ls[1].Raw != "1 tbsp garlic, grated" || *ls[1].Qty != "1" || *ls[1].Unit != "tbsp" || ls[0].Name != "eggplant" {
+		t.Fatalf("lines %s", raw)
+	}
+	var o Original
+	_ = json.Unmarshal(orig, &o)
+	if o.Ingredients[0] != "دوکیلو بادمجون" || o.Ingredients[1] != "۱ ق غ سیر" || o.Title != "کشک بادمجان" || notes != "Be generous" {
+		t.Fatalf("original %+v notes %q", o, notes)
+	}
+	// Log: reel, frames, 2× transcribe, parse, translate, result.
+	log, err := e.svc.AdminLog(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	for _, l := range log {
+		steps = append(steps, l.Step+":"+l.Outcome)
+	}
+	want := "reel:ok frames:ok transcribe:ok transcribe:ok parse:ok translate:ok result:ok"
+	if strings.Join(steps, " ") != want {
+		t.Fatalf("log %v", steps)
+	}
+	if !strings.Contains(*log[4].Request, "[+3 images]") || !strings.Contains(*log[4].Response, "کشک") {
+		t.Fatalf("parse log %+v", log[4])
+	}
+	// Frames are gone once the import is done.
+	var refs []string
+	_ = e.pool.QueryRow(t.Context(), `SELECT frame_refs FROM recipe_import_detail WHERE import_id = $1`, id).Scan(&refs)
+	if len(refs) != 0 {
+		t.Fatalf("frame refs %v", refs)
+	}
+	if rc, err := e.blobs.Open(t.Context(), blob.Ref(sha256Hex([]byte("\xff\xd8 f1")))); err == nil {
+		_ = rc.Close()
+		t.Fatal("frame blob kept")
+	}
+}
+
+// Without a vision model the reel is read from the text alone.
+func TestReelFramesFallBackToText(t *testing.T) {
+	e := newEnv(t)
+	e.reels.reel = Reel{Caption: "Dal: 1 cup red lentils", Title: "Dal", Items: []ReelItem{{Index: 1, Frames: [][]byte{[]byte("\xff\xd8 x")}}}}
+	e.llm.replies[FeatureParse.Name] = []string{parsedDal}
+	id := e.create(t, KindInstagram, "https://www.instagram.com/reel/C9xAbc123/")
+	if err := e.work(t, id); err != nil { // no FeatureReel reply: that call fails, text parse follows
+		t.Fatal(err)
+	}
+	if r := e.row(t, id); r.Status != StatusDone {
+		t.Fatalf("import = %+v", r)
+	}
+	if f := e.llm.features(); len(f) != 2 || f[0] != FeatureReel.Name || f[1] != FeatureParse.Name {
+		t.Fatalf("llm calls %v", f)
+	}
+}
+
+func sha256Hex(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
 }

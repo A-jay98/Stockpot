@@ -28,3 +28,18 @@ export function useRetryImport() {
     onSettled: () => void qc.invalidateQueries({ queryKey: key() }),
   })
 }
+
+export type AdminImportLogEntry = components['schemas']['AdminRecipeImportLogEntry']
+
+export function useImportLog(importId: string | null) {
+  return useQuery({
+    queryKey: [...key(), 'log', importId] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/admin/recipes/imports/{importId}/log', {
+          params: { path: { importId: importId ?? '' } },
+        }),
+      ),
+    enabled: importId !== null,
+  })
+}

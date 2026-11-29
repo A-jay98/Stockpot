@@ -224,6 +224,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/recipes/imports/{importId}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An import's step log
+         * @description Every step of every attempt, oldest first, with the prompts sent and the raw replies.
+         */
+        get: operations["getAdminRecipeImportLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/recipes/imports/{importId}/retry": {
         parameters: {
             query?: never;
@@ -1835,6 +1855,8 @@ export interface components {
                 [key: string]: number;
             };
             failures: components["schemas"]["AdminRecipeImport"][];
+            /** @description The latest imports of any status, newest first. */
+            recent: components["schemas"]["AdminRecipeImport"][];
             fetches: components["schemas"]["AdminRecipeFetch"][];
             tools: components["schemas"]["AdminRecipeTools"];
             /** @description A provider with a transcription model is ready. */
@@ -1852,6 +1874,25 @@ export interface components {
             attempts: number;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @description One step of an import attempt. */
+        AdminRecipeImportLogEntry: {
+            /** Format: date-time */
+            at: string;
+            attempt: number;
+            /** @description reel, transcribe, frames, parse, translate or result. */
+            step: string;
+            /** @enum {string} */
+            outcome: "ok" | "skipped" | "error";
+            detail: string;
+            provider?: string;
+            model?: string;
+            latencyMs?: number;
+            cached: boolean;
+            /** @description The prompt sent (system and user messages). */
+            request?: string;
+            /** @description The raw reply, transcript or caption. */
+            response?: string;
         };
         AdminRecipeFetch: {
             /** Format: date-time */
@@ -4115,6 +4156,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminRecipes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminRecipeImportLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Log entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRecipeImportLogEntry"][];
                 };
             };
             default: components["responses"]["Problem"];
