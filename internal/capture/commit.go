@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,7 +170,11 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 			}
 		}
 		if l.Barcode != nil {
-			if err := barcode.Learn(ctx, tx, hh, BarcodeID(l.ID), product, *l.Barcode); err != nil {
+			// Lines stored before keys were checked may carry a bad code: skip
+			// learning it rather than block the commit.
+			if _, kerr := barcode.NormalizeKey(*l.Barcode); kerr != nil {
+				slog.WarnContext(ctx, "capture line barcode not learned", "line", l.ID, "err", kerr)
+			} else if err := barcode.Learn(ctx, tx, hh, BarcodeID(l.ID), product, *l.Barcode); err != nil {
 				return err
 			}
 		}

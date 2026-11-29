@@ -56,28 +56,33 @@ export function ScanTab() {
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const hit = hitOf(state, byId, named)
 
-  // Commit what was scanned when the tab goes away without "Done".
+  // The capture being filled. Ids go in before any await, so leaving the tab mid-save still
+  // commits every scan; `busy` stops a double tap from adding one pack twice.
   const pending = useRef<{ id?: string; lines: string[]; committed: boolean }>({
     lines: [],
     committed: false,
   })
-  useEffect(
-    () => () => {
+  const busy = useRef(false)
+  const alive = useRef(false)
+  // Commit what was scanned when the tab goes away without "Done".
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
       const p = pending.current
       if (!p.id || !p.lines.length || p.committed) return
       const id = p.id
       const n = p.lines.length
       p.committed = true
-      void dispatch('capture.commit', { id, lines: p.lines, tickList: true }).then(() =>
+      void dispatch('capture.commit', { id, lines: [...p.lines], tickList: true }).then(() =>
         toast({
           title: `Added ${n} scanned ${n === 1 ? 'item' : 'items'}`,
           tone: 'success',
           action: { label: 'Review', onClick: () => nav.current(`/add/captures/${id}`) },
         }),
       )
-    },
-    [],
-  )
+    }
+  }, [])
 
   const reset = () => {
     setScan(null)
@@ -88,22 +93,29 @@ export function ScanTab() {
     const p = pending.current
     if (!p.id || !p.lines.length || p.committed) return
     p.committed = true
-    await dispatch('capture.commit', { id: p.id, lines: p.lines, tickList: true })
-    navigate(`/add/captures/${p.id}`)
+    await dispatch('capture.commit', { id: p.id, lines: [...p.lines], tickList: true })
+    if (alive.current) navigate(`/add/captures/${p.id}`)
   }
 
   const add = async (line: ScanLine, next: boolean) => {
     const p = pending.current
-    if (!p.id) {
-      const id = uuidv7()
-      p.id = id
-      await dispatch('capture.create', { id, kind: 'barcode', lines: [line] })
-      setCaptureId(id)
-    } else {
-      await dispatch('capture.line.add', { ...line, captureId: p.id })
-    }
-    p.lines.push(line.id)
+    if (busy.current || p.committed) return
+    busy.current = true
     reset()
+    const first = !p.id
+    const id = p.id ?? uuidv7()
+    p.id = id
+    p.lines.push(line.id)
+    try {
+      if (first) {
+        await dispatch('capture.create', { id, kind: 'barcode', lines: [line] })
+        if (alive.current) setCaptureId(id)
+      } else {
+        await dispatch('capture.line.add', { ...line, captureId: id })
+      }
+    } finally {
+      busy.current = false
+    }
     if (next) toast({ title: `Added ${line.name ?? hit?.name ?? 'it'}`, tone: 'success' })
     else await commit()
   }

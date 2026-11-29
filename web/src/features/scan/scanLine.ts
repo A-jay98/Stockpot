@@ -1,6 +1,7 @@
 import type { components } from '../../api/schema'
 import type { Location, LocationKind, Product } from '../../offline/replica'
 import { lineLocation } from '../capture/plan'
+import { barcodeKey } from './commands'
 import type { BarcodeState } from './useBarcode'
 
 /** A line of a barcode capture, as `capture.create` / `capture.line.add` take it. */
@@ -88,6 +89,15 @@ export function defaultLocation(
   return lineLocation(locations, null, kind)
 }
 
+/** The key as the server stores it, or null for one it refuses (a QR that reads "store-local:…"). */
+function storable(key: string): string | null {
+  try {
+    return barcodeKey(key)
+  } catch {
+    return null
+  }
+}
+
 /** The capture line for a hit. */
 export function scanLine(
   id: string,
@@ -112,6 +122,6 @@ export function scanLine(
     expiresOn: expiry?.on ?? null,
     expiryKind: expiry?.kind ?? null,
     state: 'proposed',
-    barcode: c.key,
+    barcode: storable(c.key),
   }
 }

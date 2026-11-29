@@ -140,6 +140,28 @@ describe('Scan tab', () => {
   })
 })
 
+test('the same new product scanned twice makes one product, linked to its code', async () => {
+  renderTab()
+  for (let i = 0; i < 2; i++) {
+    const user = await type('4006381333931')
+    await screen.findByText('Pencils, 12 ea')
+    await user.click(screen.getByRole('button', { name: /Add & scan next/ }))
+    await waitFor(async () => expect(await db.capture_line.count()).toBe(i + 1))
+  }
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Done' }))
+  await screen.findByText('Review page')
+  const pencils = (await db.product.toArray()).filter((p) => p.name === 'Pencils')
+  expect(pencils).toHaveLength(1)
+  expect(
+    await db.stock_item
+      .where('productId')
+      .equals(pencils[0]?.id ?? '')
+      .count(),
+  ).toBe(2)
+  const links = await db.product_barcode.where('code').equals('04006381333931').toArray()
+  expect(links.map((l) => l.productId)).toEqual([pencils[0]?.id])
+})
+
 test('leaving the tab commits what was scanned', async () => {
   const { unmount } = renderTab()
   const user = await type('068700115202')
