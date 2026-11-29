@@ -257,6 +257,46 @@ func (s *Service) RemoveMyPasskey(ctx context.Context, id string) error {
 	})
 }
 
+// RenameMyPasskey relabels one of the caller's passkeys.
+func (s *Service) RenameMyPasskey(ctx context.Context, id, name string) error {
+	p, err := requireActive(ctx)
+	if err != nil {
+		return err
+	}
+	name, err = cleanName("name", name)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		links, err := q.ListIdentityLinks(ctx, p.UserID)
+		if err != nil {
+			return err
+		}
+		for _, l := range links {
+			cm, ok := s.providers[l.Provider].(CredentialManager)
+			if !ok {
+				continue
+			}
+			creds, err := cm.ListCredentials(ctx, l.Subject)
+			if err != nil {
+				return err
+			}
+			for _, c := range creds {
+				if c.ID != id {
+					continue
+				}
+				if err := cm.RenameCredential(ctx, tx, l.Subject, id, name); err != nil {
+					return err
+				}
+				return audit.Record(ctx, tx, "auth.passkey.rename", audit.UserTarget(p.UserID),
+					map[string]any{"id": id, "name": c.Name}, map[string]any{"id": id, "name": name})
+			}
+		}
+		return ErrNotFound
+	})
+}
+
 // subjectFor is the user's subject at provider, or "" if not linked yet.
 func (s *Service) subjectFor(ctx context.Context, user uuid.UUID, provider string) (string, error) {
 	links, err := s.q.ListIdentityLinks(ctx, user)

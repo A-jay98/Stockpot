@@ -52,3 +52,16 @@ func TestFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestParseQuantity(t *testing.T) {
+	for _, ok := range []string{"1", "1.5", " 0.250 ", ".5", "5."} {
+		if _, err := ParseQuantity(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "-1", "1e3", "1/2", "0x10", "0b11", "1_000", "0x1p4", "1.2.3", "1234567890123456789"} {
+		if _, err := ParseQuantity(bad); err == nil {
+			t.Errorf("%q should be refused", bad)
+		}
+	}
+}

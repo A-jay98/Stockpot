@@ -955,7 +955,8 @@ export interface paths {
         delete: operations["removeMyPasskey"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename a passkey */
+        patch: operations["renameMyPasskey"];
         trace?: never;
     };
     "/v1/invites": {
@@ -2202,6 +2203,9 @@ export interface components {
         };
         MeUpdate: {
             displayName: components["schemas"]["Name"];
+        };
+        PasskeyUpdate: {
+            name: components["schemas"]["Name"];
         };
         HouseholdSwitch: {
             /** Format: uuid */
@@ -5287,6 +5291,31 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameMyPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkeyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
             204: {
                 headers: {
                     [name: string]: unknown;

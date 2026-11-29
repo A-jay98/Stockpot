@@ -15,6 +15,7 @@ const titles: Record<string, string> = {
   'catalog.location.update': 'Edit location',
   'catalog.location.delete': 'Delete location',
   'catalog.ingredient.create': 'Add ingredient',
+  'inventory.stock.split': 'Split into portions',
 }
 
 const reasons: Record<string, string> = {

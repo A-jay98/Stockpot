@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -976,7 +974,7 @@ func SplitStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, s Split) error {
 		Parts       []SplitPart
 		All         bool
 		LocationID  *uuid.UUID
-	}{s.Item, s.Event, slices.Clone(s.Parts), s.All, s.Location}
+	}{s.Item, s.Event, s.Parts, s.All, s.Location}
 	on := s.On
 	it, err := load(ctx, tx, hh, p.ID)
 	if err != nil {
@@ -997,48 +995,22 @@ func SplitStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, s Split) error {
 		return err
 	}
 
-	if p.All {
-		if err := shareAll(it, p.Parts); err != nil {
-			return err
-		}
-	}
-
-	// Validate every part and total them before writing anything.
-	amounts := make([]Amount, len(p.Parts))
-	sumQ, sumP := "0", 0
-	for i, part := range p.Parts {
-		a := Amount{Kind: it.Kind, Quantity: part.Quantity, Portions: part.Portions}
-		if it.Kind == "exact" {
-			a.Unit = it.Unit
-		}
-		if err := a.validate(false); err != nil {
-			return err
-		}
-		amounts[i] = a
-		if it.Kind == "exact" {
-			if err := tx.QueryRow(ctx, `SELECT ($1::text::numeric + $2::text::numeric)::text`, sumQ, *a.Quantity).Scan(&sumQ); err != nil {
-				return err
+	// With All the parts share what the item holds now; otherwise each brings its own amount.
+	var want []Amount
+	for _, part := range p.Parts {
+		if p.All {
+			if part.Quantity != nil || part.Portions != nil {
+				return commands.Invalid("a split of everything takes no part amounts")
 			}
-		} else {
-			sumP += *a.Portions
+			continue
 		}
+		want = append(want, Amount{Quantity: part.Quantity, Portions: part.Portions})
 	}
-	left := ""
-	if it.Kind == "exact" {
-		taken, rest, err := numOps(ctx, tx, *it.Quantity, sumQ)
-		if err != nil {
-			return err
-		}
-		if taken != sumQ && !sameNum(ctx, tx, taken, sumQ) {
-			return commands.Invalid("the parts add up to more than the item has")
-		}
-		left = rest
-	} else {
-		if sumP > *it.Portions {
-			return commands.Invalid("the parts add up to more than the item has")
-		}
-		left = fmt.Sprint(*it.Portions - sumP)
+	plan, err := PlanSplit(it.Amount, len(p.Parts), want)
+	if err != nil {
+		return err
 	}
+	amounts := plan.Parts
 
 	// Parts that cross the freezer boundary get its clocks; otherwise they keep the parent's dates.
 	var (
@@ -1070,112 +1042,12 @@ func SplitStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, s Split) error {
 			return err
 		}
 	}
-	var gone bool
-	if it.Kind == "exact" {
-		gone = isZero(left)
-		if !gone {
-			_, err = tx.Exec(ctx, `UPDATE stock_item SET quantity = $2::text::numeric WHERE id = $1`, p.ID, left)
-		}
-	} else {
-		gone = left == "0"
-		if !gone {
-			_, err = tx.Exec(ctx, `UPDATE stock_item SET portions = $2::int WHERE id = $1`, p.ID, left)
-		}
-	}
-	if err != nil {
-		return err
-	}
-	if gone {
+	if plan.Gone() {
 		if err := finish(ctx, tx, p.ID); err != nil {
 			return err
 		}
+	} else if _, err := tx.Exec(ctx, `UPDATE stock_item SET quantity = $2::text::numeric, portions = $3 WHERE id = $1`, p.ID, plan.Left.Quantity, plan.Left.Portions); err != nil {
+		return err
 	}
-	total := sumQ
-	var totalP *int
-	if it.Kind != "exact" {
-		totalP = &sumP
-	}
-	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "split", Delta: delta(true, ptrIf(it.Kind == "exact", total), totalP), Unit: it.Unit, From: it.LocationID, To: to, Capture: s.Capture})
-}
-
-// shareAll fills in the parts' amounts: the item's current amount, shared
-// evenly. Every part must get something.
-func shareAll(it *item, parts []SplitPart) error {
-	for _, part := range parts {
-		if part.Quantity != nil || part.Portions != nil {
-			return commands.Invalid("a split of everything takes no part amounts")
-		}
-	}
-	n := len(parts)
-	if it.Kind == "exact" {
-		shares, ok := splitEvenly(*it.Quantity, n, 3)
-		if !ok {
-			return commands.Invalid("too little left to split into %d parts", n)
-		}
-		for i := range parts {
-			parts[i].Quantity = &shares[i]
-		}
-		return nil
-	}
-	total := *it.Portions
-	if total < n {
-		return commands.Invalid("too little left to split into %d parts", n)
-	}
-	for i := range parts {
-		share := total / n
-		if i < total%n {
-			share++
-		}
-		parts[i].Portions = &share
-	}
-	return nil
-}
-
-// splitEvenly cuts the decimal string total into n parts, each rounded down
-// to places decimals, the last taking the rest (the web client's splitEvenly
-// does the same). ok is false when a part would be zero.
-func splitEvenly(total string, n, places int) (parts []string, ok bool) {
-	intPart, frac, _ := strings.Cut(strings.TrimSpace(total), ".")
-	scale := max(len(frac), places)
-	whole, valid := new(big.Int).SetString(intPart+frac+strings.Repeat("0", scale-len(frac)), 10)
-	if !valid || n < 1 {
-		return nil, false
-	}
-	unit := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale-places)), nil)
-	share := new(big.Int).Quo(whole, big.NewInt(int64(n)))
-	share.Quo(share, unit).Mul(share, unit)
-	last := new(big.Int).Sub(whole, new(big.Int).Mul(share, big.NewInt(int64(n-1))))
-	if (n > 1 && share.Sign() <= 0) || last.Sign() <= 0 {
-		return nil, false
-	}
-	for range n - 1 {
-		parts = append(parts, formatScaled(share, scale))
-	}
-	return append(parts, formatScaled(last, scale)), true
-}
-
-// formatScaled prints n / 10^scale without trailing zeros.
-func formatScaled(n *big.Int, scale int) string {
-	digits := n.String()
-	if scale == 0 {
-		return digits
-	}
-	if len(digits) <= scale {
-		digits = strings.Repeat("0", scale-len(digits)+1) + digits
-	}
-	out := strings.TrimRight(digits[:len(digits)-scale]+"."+digits[len(digits)-scale:], "0")
-	return strings.TrimSuffix(out, ".")
-}
-
-func ptrIf(ok bool, s string) *string {
-	if !ok {
-		return nil
-	}
-	return &s
-}
-
-func sameNum(ctx context.Context, tx pgx.Tx, a, b string) bool {
-	var eq bool
-	_ = tx.QueryRow(ctx, `SELECT $1::text::numeric = $2::text::numeric`, a, b).Scan(&eq)
-	return eq
+	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "split", Delta: delta(true, plan.Taken.Quantity, plan.Taken.Portions), Unit: it.Unit, From: it.LocationID, To: to, Capture: s.Capture})
 }

@@ -974,6 +974,24 @@ func (q *Queries) PruneExpiredCeremonies(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const renameWebauthnCredential = `-- name: RenameWebauthnCredential :execrows
+UPDATE webauthn_credential SET name = $3 WHERE id = $1 AND user_handle = $2
+`
+
+type RenameWebauthnCredentialParams struct {
+	ID         []byte
+	UserHandle []byte
+	Name       string
+}
+
+func (q *Queries) RenameWebauthnCredential(ctx context.Context, arg RenameWebauthnCredentialParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameWebauthnCredential, arg.ID, arg.UserHandle, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeInvite = `-- name: RevokeInvite :one
 UPDATE invite SET revoked_at = now()
 WHERE id = $1 AND revoked_at IS NULL AND accepted_at IS NULL
