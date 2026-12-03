@@ -114,6 +114,11 @@ func TestOneOpenTripPerUser(t *testing.T) {
 	}
 	e.mustDo(t, "shopping.trip.finish", map[string]any{"id": second})
 	e.mustDo(t, "shopping.trip.finish", map[string]any{"id": second}) // idempotent
+	other := e.store(t, "Costco")
+	e.mustDo(t, "shopping.trip.set_store", map[string]any{"id": second, "storeId": other}) // finished: no-op
+	if s := e.trip(t, second).store; s == nil || *s != store {
+		t.Fatalf("a finished trip moved to %v", s)
+	}
 	if r := e.do(t, "shopping.trip.set_store", map[string]any{"id": second, "storeId": uuid.New()}); r.Status != commands.StatusRejected {
 		t.Fatalf("unknown store: %+v", r)
 	}
@@ -196,6 +201,14 @@ func TestExpiryPickedWhileShoppingIsPutAway(t *testing.T) {
 	if r := e.do(t, "shopping.item.update", map[string]any{"id": id, "expiresOn": "soon"}); r.Status != commands.StatusRejected {
 		t.Fatalf("bad date: %+v", r)
 	}
+	// Ticked, then put back: the date picked in the store goes with it.
+	e.mustDo(t, "shopping.item.check", map[string]any{"id": id})
+	e.mustDo(t, "shopping.item.uncheck", map[string]any{"id": id})
+	var kept *string
+	if err := e.pool.QueryRow(t.Context(), `SELECT expires_on::text FROM shopping_item WHERE id = $1`, id).Scan(&kept); err != nil || kept != nil {
+		t.Fatalf("expiry after uncheck = %v (%v)", kept, err)
+	}
+	e.mustDo(t, "shopping.item.update", map[string]any{"id": id, "expiresOn": "2027-01-15"})
 	stock := uuid.New()
 	e.mustDo(t, "shopping.item.check", map[string]any{"id": id, "inventory": map[string]any{"stockItemId": stock}})
 	var on, kind string

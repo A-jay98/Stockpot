@@ -204,10 +204,15 @@ describe('scan matching', () => {
   ]
 
   test('the same product first, then the same ingredient', () => {
-    expect(matchScan(rows, 'p-milk', 'i-milk')).toMatchObject({ kind: 'open', row: { id: 'milk' } })
+    expect(matchScan(rows, 'p-milk', 'i-milk')).toMatchObject({
+      kind: 'open',
+      row: { id: 'milk' },
+      by: 'product',
+    })
     expect(matchScan(rows, storeMilk.id, storeMilk.ingredientId)).toMatchObject({
       kind: 'open',
       row: { id: 'milk' },
+      by: 'ingredient',
     })
     expect(matchScan(rows, 'p-chips', null)).toEqual({ kind: 'none' })
   })
@@ -294,9 +299,10 @@ describe('shopping mode', () => {
     const field = await screen.findByLabelText('Barcode number')
     await user.type(field, '068700115202')
     await user.click(screen.getByRole('button', { name: 'Look up' }))
-    const card = await screen.findByRole('region', { name: 'Scanned code' })
-    await within(card).findByText('On your list')
-    expect(card).toHaveTextContent('Ticked off · goes to the Fridge')
+    // The card swaps from "Looking it up" to the result: find it once it has the result.
+    await screen.findByText('On your list')
+    const card = screen.getByRole('region', { name: 'Scanned code' })
+    await waitFor(() => expect(card).toHaveTextContent('Ticked off · goes to the Fridge'))
     await waitFor(async () =>
       expect(await sent('shopping.item.check')).toEqual([
         expect.objectContaining({ id: 'i-milk', tripId: started?.id, storeId: 'nofrills' }),

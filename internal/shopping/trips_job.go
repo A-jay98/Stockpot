@@ -2,6 +2,8 @@ package shopping
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -89,7 +91,9 @@ func FinishIdleTrips(ctx context.Context, pool *pgxpool.Pool, now time.Time) (in
 		return 0, err
 	}
 	n := 0
+	var errs []error
 	for _, t := range trips {
+		closed := false
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			if err := syncdb.LockHousehold(ctx, tx, t.hh); err != nil {
 				return err
@@ -100,16 +104,20 @@ func FinishIdleTrips(ctx context.Context, pool *pgxpool.Pool, now time.Time) (in
 				t.id, now.Add(-TripIdle)).Scan(&still); err != nil || !still {
 				return err
 			}
-			if err := FinishTrip(ctx, tx, t.hh, t.id, t.last); err != nil {
+			var err error
+			if closed, err = FinishTrip(ctx, tx, t.hh, t.id, t.last); err != nil || !closed {
 				return err
 			}
 			actx := audit.WithActor(ctx, uuid.Nil, t.hh)
 			return audit.Record(actx, tx, "shopping.trip.idle_finish", audit.Target{Type: "shopping_trip", ID: t.id.String()}, nil, map[string]any{"lastActivity": t.last})
 		})
-		if err != nil {
-			return n, err
+		if err != nil { // one bad trip must not keep the others open
+			errs = append(errs, fmt.Errorf("trip %s: %w", t.id, err))
+			continue
 		}
-		n++
+		if closed {
+			n++
+		}
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }

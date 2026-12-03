@@ -26,6 +26,11 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
 
   const confirm = async () => {
     for (const r of rows) {
+      // The date as shown: picked here, else the best before saved while scanning ('' = cleared).
+      const date = expiry[r.id] ?? r.expiresOn ?? ''
+      // Cleared here: forget the saved one too, or the server falls back to it.
+      if (!date && r.expiresOn)
+        await dispatch('shopping.item.update', { id: r.id, expiresOn: null })
       const locationId = loc[r.id] ?? defaultLocation(r, locations)?.id
       await dispatch('shopping.item.check', {
         id: r.id,
@@ -34,7 +39,7 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
         inventory: {
           stockItemId: uuidv7(),
           ...(locationId ? { locationId } : {}),
-          ...((expiry[r.id] ?? r.expiresOn) ? { expiresOn: expiry[r.id] ?? r.expiresOn } : {}),
+          ...(date ? { expiresOn: date } : {}),
         },
       })
     }

@@ -108,7 +108,9 @@ export function walkingGroups(
 }
 
 /** What a scanned product is on the list: an open item, one already in the cart, or neither. */
-export type ListMatch = { kind: 'open' | 'cart'; row: Row } | { kind: 'none' }
+export type ListMatch =
+  | { kind: 'open' | 'cart'; row: Row; by: 'product' | 'ingredient' }
+  | { kind: 'none' }
 
 /**
  * The list item a scanned product ticks: an open item with that product, else an open item of
@@ -121,13 +123,14 @@ export function matchScan(
 ): ListMatch {
   const open = rows.filter((r) => !r.checkedAt)
   const cart = rows.filter((r) => r.checkedAt && !r.stockItemId)
-  const find = (list: Row[]) =>
-    (productId && list.find((r) => r.productId === productId)) ||
-    (ingredientId && list.find((r) => r.product?.ingredientId === ingredientId)) ||
-    undefined
-  const o = find(open)
-  if (o) return { kind: 'open', row: o }
-  const c = find(cart)
-  if (c) return { kind: 'cart', row: c }
+  for (const [kind, list] of [
+    ['open', open],
+    ['cart', cart],
+  ] as const) {
+    const same = productId && list.find((r) => r.productId === productId)
+    if (same) return { kind, row: same, by: 'product' }
+    const like = ingredientId && list.find((r) => r.product?.ingredientId === ingredientId)
+    if (like) return { kind, row: like, by: 'ingredient' }
+  }
   return { kind: 'none' }
 }

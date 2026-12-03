@@ -90,7 +90,7 @@ func (h *handlers) tripStart(ctx context.Context, tx pgx.Tx, p TripStart) error 
 		return err
 	}
 	for _, id := range open {
-		if err := FinishTrip(ctx, tx, hh, id, at); err != nil {
+		if _, err := FinishTrip(ctx, tx, hh, id, at); err != nil {
 			return err
 		}
 	}
@@ -111,7 +111,8 @@ func (h *handlers) tripFinish(ctx context.Context, tx pgx.Tx, p IDPayload) error
 	if !ok {
 		return commands.Gone("trip no longer exists")
 	}
-	return FinishTrip(ctx, tx, hh, p.ID, commands.ClientTime(ctx))
+	_, err = FinishTrip(ctx, tx, hh, p.ID, commands.ClientTime(ctx))
+	return err
 }
 
 func (h *handlers) tripSetStore(ctx context.Context, tx pgx.Tx, p TripSetStore) error {
@@ -122,30 +123,33 @@ func (h *handlers) tripSetStore(ctx context.Context, tx pgx.Tx, p TripSetStore) 
 	if err := checkStore(ctx, tx, hh, p.StoreID); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE shopping_trip SET store_id = $3 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, p.ID, hh, p.StoreID)
+	ok, err := exists(ctx, tx, `SELECT 1 FROM shopping_trip WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, p.ID, hh)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if !ok {
 		return commands.Gone("trip no longer exists")
 	}
-	return nil
+	// A finished trip already taught its store: a late switch leaves it as it was.
+	_, err = tx.Exec(ctx, `UPDATE shopping_trip SET store_id = $2 WHERE id = $1 AND finished_at IS NULL`, p.ID, p.StoreID)
+	return err
 }
 
 // FinishTrip closes an open trip at `at` and teaches its store the walking
-// order of the trip's ticks. Finishing a finished trip does nothing.
-func FinishTrip(ctx context.Context, tx pgx.Tx, hh, trip uuid.UUID, at time.Time) error {
+// order of the trip's ticks. It reports whether it closed the trip: finishing
+// a finished trip does nothing.
+func FinishTrip(ctx context.Context, tx pgx.Tx, hh, trip uuid.UUID, at time.Time) (bool, error) {
 	var store *uuid.UUID
 	err := tx.QueryRow(ctx, `UPDATE shopping_trip SET finished_at = greatest($3, started_at)
 		WHERE id = $1 AND household_id = $2 AND finished_at IS NULL AND deleted_at IS NULL
 		RETURNING store_id`, trip, hh, at).Scan(&store)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return false, nil
 	}
 	if err != nil || store == nil {
-		return err
+		return err == nil, err
 	}
-	return learnOrder(ctx, tx, hh, trip, *store)
+	return true, learnOrder(ctx, tx, hh, trip, *store)
 }
 
 // learnOrder blends the trip's category order into the store's.

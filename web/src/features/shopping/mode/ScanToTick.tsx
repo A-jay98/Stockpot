@@ -178,6 +178,9 @@ function ScanResult({ state, hit, rows, products, trip, listId, onName }: Result
       <Ticked
         itemId={id}
         wasInCart={m.kind === 'cart'}
+        // Only a code scanned for this very product is remembered for it; a same-ingredient
+        // match (another brand of milk) must not teach the list item's product that code.
+        learnCode={m.kind !== 'none' && m.by === 'product'}
         state={state}
         hit={hit}
         rows={rows}
@@ -223,6 +226,7 @@ function ScanResult({ state, hit, rows, products, trip, listId, onName }: Result
 type TickedProps = {
   itemId: string
   wasInCart: boolean
+  learnCode: boolean
   state: Extract<BarcodeState, { code: unknown }>
   hit: Hit
   rows: Row[]
@@ -230,7 +234,7 @@ type TickedProps = {
   trip: ShoppingTrip
 }
 
-function Ticked({ itemId, wasInCart, state, hit, rows, products, trip }: TickedProps) {
+function Ticked({ itemId, wasInCart, learnCode, state, hit, rows, products, trip }: TickedProps) {
   const locations = useLocations()
   const categories = useCategories()
   const row = rows.find((r) => r.id === itemId)
@@ -252,10 +256,10 @@ function Ticked({ itemId, wasInCart, state, hit, rows, products, trip }: TickedP
         ...(trip.storeId ? { storeId: trip.storeId } : {}),
         ...pick,
       })
-    learn(state, row.productId ?? pick.productId)
+    if (learnCode) learn(state, row.productId ?? pick.productId)
     if (gs1 && !row.expiresOn)
       void dispatch('shopping.item.update', { id: row.id, expiresOn: gs1.on })
-  }, [row, products, trip, state, gs1])
+  }, [row, products, trip, state, gs1, learnCode])
 
   const frozen = categories.find((c) => c.slug === 'frozen')?.id
   const loc = row ? defaultLocation(row, locations) : hitLocation(hit, locations, frozen)

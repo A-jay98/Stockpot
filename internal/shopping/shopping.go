@@ -454,7 +454,7 @@ func (h *handlers) itemUncheck(ctx context.Context, tx pgx.Tx, p IDPayload) erro
 	if stock != nil {
 		return commands.Invalid("the item is already in inventory")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, trip_id = NULL WHERE id = $1`, p.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, trip_id = NULL, expires_on = NULL WHERE id = $1`, p.ID); err != nil {
 		return err
 	}
 	return ForgetPurchase(ctx, tx, hh, p.ID)

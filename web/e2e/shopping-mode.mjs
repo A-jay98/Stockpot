@@ -122,11 +122,12 @@ try {
 
     await page.getByRole('button', { name: 'Scan to tick off' }).click()
     const field = page.getByLabel('Barcode number')
-    // No camera in headless Chromium: the typed-code form shows; else open it.
-    if (!(await field.isVisible().catch(() => false))) {
-      const type = page.getByRole('button', { name: 'Type the code instead' })
-      await Promise.race([field.waitFor(), type.waitFor()])
-      if (await type.isVisible()) await type.click()
+    // Headless Chromium has no camera, so the typed-code form shows once the camera fails to
+    // start; while it is still starting, open the form by hand (the link can vanish under us).
+    const type = page.getByRole('button', { name: 'Type the code instead' })
+    for (let i = 0; i < 50 && !(await field.isVisible()); i++) {
+      if (await type.isVisible()) await type.click({ timeout: 1000 }).catch(() => {})
+      await page.waitForTimeout(200)
     }
     await field.fill(MILK_CODE)
     await page.getByRole('button', { name: 'Look up' }).click()
