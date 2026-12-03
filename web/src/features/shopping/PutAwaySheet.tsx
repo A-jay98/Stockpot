@@ -16,8 +16,9 @@ type Props = {
 }
 
 /**
- * "Move N checked to inventory": a location and an optional expiry per item. Leaving the date
- * empty lets the server estimate it from the ingredient's shelf life.
+ * "Move N checked to inventory": a location and an optional expiry per item, starting from the
+ * best before picked while scanning it in the store. Leaving the date empty lets the server
+ * estimate it from the ingredient's shelf life.
  */
 export function PutAwaySheet({ open, onOpenChange, rows, products, locations, storeId }: Props) {
   const [loc, setLoc] = useState<Record<string, string>>({})
@@ -33,7 +34,7 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
         inventory: {
           stockItemId: uuidv7(),
           ...(locationId ? { locationId } : {}),
-          ...(expiry[r.id] ? { expiresOn: expiry[r.id] } : {}),
+          ...((expiry[r.id] ?? r.expiresOn) ? { expiresOn: expiry[r.id] ?? r.expiresOn } : {}),
         },
       })
     }
@@ -74,7 +75,7 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
                   type="date"
                   aria-label={`Expiry for ${r.title}`}
                   className="min-w-0 flex-1"
-                  value={expiry[r.id] ?? ''}
+                  value={expiry[r.id] ?? r.expiresOn ?? ''}
                   onChange={(e) => setExpiry({ ...expiry, [r.id]: e.target.value })}
                 />
               </div>

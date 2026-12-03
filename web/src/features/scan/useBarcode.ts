@@ -63,11 +63,14 @@ export function useBarcode(scan: Scan | null): BarcodeState {
   const online = useOnline()
   const parsed = useMemo(() => parse(scan), [scan])
   const code = parsed && 'code' in parsed ? parsed.code : undefined
-  const memory = useLiveQuery(
-    () => (code ? remembered(code.key) : Promise.resolve(null)),
+  // useLiveQuery keeps the previous answer until the new key's query resolves: tag answers with
+  // their key, so a new code reads as "still loading" rather than "not remembered".
+  const answer = useLiveQuery(
+    async () => ({ key: code?.key, hit: code ? await remembered(code.key) : null }),
     [code?.key],
     undefined,
   )
+  const memory = answer && answer.key === code?.key ? answer.hit : undefined
   const ask = !!code && memory === null && lookupable(code) && online
   const query = useQuery({
     queryKey: ['barcode', code?.key],
