@@ -283,7 +283,7 @@ describe('shopping mode', () => {
 
     const header = await screen.findByRole('region', { name: 'Shopping now' })
     expect(header).toHaveTextContent('No Frills')
-    const [started] = await sent('shopping.trip.start')
+    const [started] = (await sent('shopping.trip.start')) as { id: string }[]
     expect(started).toMatchObject({ listId: 'list-1', storeId: 'nofrills' })
     // Bananas are a Costco item: folded away.
     const fold = screen.getByRole('button', { name: /1 item not usually at No Frills/ })
