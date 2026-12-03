@@ -49,6 +49,8 @@ type ItemFields struct {
 	CategoryID Opt[uuid.UUID]   `json:"categoryId"`
 	StoreIDs   Opt[[]uuid.UUID] `json:"storeIds"`
 	Note       Opt[string]      `json:"note"`
+	// ExpiresOn is the best before picked while shopping (YYYY-MM-DD); put-away uses it.
+	ExpiresOn Opt[string] `json:"expiresOn"`
 }
 
 // ItemAdd is shopping.item.add. A ProductID the household doesn't have yet is
@@ -94,8 +96,11 @@ type InventoryMove struct {
 // pick for an item with no product: an existing household product, or the id
 // for a new one, so an offline client can show it before syncing.
 type ItemCheck struct {
-	ID        uuid.UUID      `json:"id"`
-	StoreID   *uuid.UUID     `json:"storeId"`
+	ID      uuid.UUID  `json:"id"`
+	StoreID *uuid.UUID `json:"storeId"`
+	// TripID is the shopping trip the tick happens in (shopping mode); its
+	// store is the purchase's store unless StoreID says otherwise.
+	TripID    *uuid.UUID     `json:"tripId"`
 	ProductID *uuid.UUID     `json:"productId"`
 	Inventory *InventoryMove `json:"inventory"`
 }
@@ -119,6 +124,9 @@ func Register(r *commands.Registry, res catalog.Resolver) {
 	commands.Register(r, "shopping.item.check", h.itemCheck)
 	commands.Register(r, "shopping.item.uncheck", h.itemUncheck)
 	commands.Register(r, "shopping.item.clear_checked", h.clearChecked)
+	commands.Register(r, "shopping.trip.start", h.tripStart)
+	commands.Register(r, "shopping.trip.finish", h.tripFinish)
+	commands.Register(r, "shopping.trip.set_store", h.tripSetStore)
 }
 
 type handlers struct{ res catalog.Resolver }
@@ -242,6 +250,11 @@ func checkItemRefs(ctx context.Context, tx pgx.Tx, hh uuid.UUID, f *ItemFields) 
 	if f.Note.Set && f.Note.Value != nil && len([]rune(*f.Note.Value)) > 1000 {
 		return commands.Invalid("note is too long")
 	}
+	if f.ExpiresOn.Set && f.ExpiresOn.Value != nil {
+		if _, err := time.Parse(time.DateOnly, *f.ExpiresOn.Value); err != nil {
+			return commands.Invalid("expiresOn must be YYYY-MM-DD")
+		}
+	}
 	return nil
 }
 
@@ -279,6 +292,9 @@ func itemCols(f *ItemFields, args []any) (cols []string, out []any) {
 	}
 	if f.Note.Set {
 		add("note", "", f.Note.Value)
+	}
+	if f.ExpiresOn.Set {
+		add("expires_on", "::text::date", f.ExpiresOn.Value)
 	}
 	return cols, args
 }
@@ -438,7 +454,7 @@ func (h *handlers) itemUncheck(ctx context.Context, tx pgx.Tx, p IDPayload) erro
 	if stock != nil {
 		return commands.Invalid("the item is already in inventory")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL WHERE id = $1`, p.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, trip_id = NULL, expires_on = NULL WHERE id = $1`, p.ID); err != nil {
 		return err
 	}
 	return ForgetPurchase(ctx, tx, hh, p.ID)
@@ -456,10 +472,11 @@ func (h *handlers) itemCheck(ctx context.Context, tx pgx.Tx, p ItemCheck) error 
 		qty, unit      *string
 		stores         []uuid.UUID
 		checked        *time.Time
+		expires        *string
 	)
-	err = tx.QueryRow(ctx, `SELECT product_id, text, qty::text, unit, store_ids, checked_at, stock_item_id
+	err = tx.QueryRow(ctx, `SELECT product_id, text, qty::text, unit, store_ids, checked_at, stock_item_id, to_char(expires_on, 'YYYY-MM-DD')
 		FROM shopping_item WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, p.ID, hh).
-		Scan(&product, &text, &qty, &unit, &stores, &checked, &stock)
+		Scan(&product, &text, &qty, &unit, &stores, &checked, &stock, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return commands.Gone("item no longer exists")
 	}
@@ -473,6 +490,19 @@ func (h *handlers) itemCheck(ctx context.Context, tx pgx.Tx, p ItemCheck) error 
 		}
 		if !ok {
 			return commands.Invalid("unknown store")
+		}
+	}
+	if p.TripID != nil {
+		var tripStore *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT store_id FROM shopping_trip WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, *p.TripID, hh).Scan(&tripStore)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return commands.Invalid("unknown trip")
+		}
+		if err != nil {
+			return err
+		}
+		if p.StoreID == nil {
+			p.StoreID = tripStore
 		}
 	}
 	if checked == nil {
@@ -491,7 +521,7 @@ func (h *handlers) itemCheck(ctx context.Context, tx pgx.Tx, p ItemCheck) error 
 		if pr != nil {
 			by = &pr.UserID
 		}
-		if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = $4, checked_by = $2, product_id = $3 WHERE id = $1`, p.ID, by, product, at); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = $4, checked_by = $2, product_id = $3, trip_id = $5 WHERE id = $1`, p.ID, by, product, at, p.TripID); err != nil {
 			return err
 		}
 		store := p.StoreID
@@ -503,6 +533,10 @@ func (h *handlers) itemCheck(ctx context.Context, tx pgx.Tx, p ItemCheck) error 
 		}
 	}
 	if p.Inventory != nil && stock == nil && product != nil {
+		// No date given: the best before picked while scanning it in the store.
+		if p.Inventory.ExpiresOn == nil {
+			p.Inventory.ExpiresOn = expires
+		}
 		return h.addToInventory(ctx, tx, hh, p.ID, *product, qty, unit, p.Inventory)
 	}
 	return nil

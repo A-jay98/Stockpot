@@ -196,7 +196,13 @@ registerReducer('shopping.item.check', async (db, p, { clientTime }) => {
 registerReducer('shopping.item.uncheck', async (db, p) => {
   const row = await db.shopping_item.get(p.id)
   if (row && !row.stockItemId)
-    await db.shopping_item.put({ ...row, checkedAt: null, checkedBy: null })
+    await db.shopping_item.put({
+      ...row,
+      checkedAt: null,
+      checkedBy: null,
+      tripId: null,
+      expiresOn: null,
+    })
 })
 
 registerReducer('shopping.item.clear_checked', async (db, p) => {

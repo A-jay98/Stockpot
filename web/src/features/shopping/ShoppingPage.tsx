@@ -1,4 +1,13 @@
-import { Check, Link2, ListPlus, PackageCheck, Plus, Trash2, Undo2 } from 'lucide-react'
+import {
+  Check,
+  Link2,
+  ListPlus,
+  PackageCheck,
+  Plus,
+  ShoppingCart,
+  Trash2,
+  Undo2,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { v7 as uuidv7 } from 'uuid'
 import { Page } from '../../app/Page'
@@ -7,6 +16,7 @@ import type { Product, ProductStat, Store } from '../../offline/replica'
 import { Button, cn, Segmented, Sheet, SheetContent, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { SwipeRow } from '../../ui/swipe-row'
+import { useMe } from '../auth/session'
 import {
   useCategories,
   useLocations,
@@ -25,6 +35,10 @@ import { StoreBadge, StoreChip } from '../stores/StoreChip'
 import { useAllShoppingItems, useShoppingItems, useShoppingLists, useStockItems } from './hooks'
 import { ItemSheet } from './ItemSheet'
 import { buyUnit, groupRows, productNamed, productPick, type Row, toRows } from './items'
+import { useOpenTrip, useTrips } from './mode/hooks'
+import { lastStore, storeOrder } from './mode/logic'
+import { ShoppingMode } from './mode/ShoppingMode'
+import { StorePicker } from './mode/StorePicker'
 import { PutAwaySheet } from './PutAwaySheet'
 
 export function ShoppingPage() {
@@ -47,6 +61,14 @@ export function ShoppingPage() {
   const [putAway, setPutAway] = useState(false)
   const [managing, setManaging] = useState(false)
   const [swiped, setSwiped] = useState<string | null>(null)
+  // Shopping mode: on while the user has an open trip (architecture-m3 §8).
+  const me = useMe().data
+  const trip = useOpenTrip(me?.user.id)
+  const trips = useTrips()
+  const [picking, setPicking] = useState(false)
+  const [putAwayStore, setPutAwayStore] = useState<string | null>(null)
+  const pickerStores = useMemo(() => storeOrder(stores, trips, stats), [stores, trips, stats])
+  const shopStore = trip ? trip.storeId : storeFilter
 
   const icons = useIconLookup()
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
@@ -85,7 +107,7 @@ export function ShoppingPage() {
     if (!list) return
     const product = knownProduct(picked)
     // Shopping one store: what's added goes to that store, unless one was typed.
-    let p = storeFilter && !picked.storeTyped ? { ...picked, storeIds: [storeFilter] } : picked
+    let p = shopStore && !picked.storeTyped ? { ...picked, storeIds: [shopStore] } : picked
     if (product) {
       const usual = usualPick(product, statsByProduct.get(product.id))
       p = {
@@ -139,9 +161,23 @@ export function ShoppingPage() {
       ? dispatch('shopping.item.uncheck', { id: r.id })
       : dispatch('shopping.item.check', {
           id: r.id,
-          ...(storeFilter ? { storeId: storeFilter } : {}),
+          ...(trip ? { tripId: trip.id } : {}),
+          ...(shopStore ? { storeId: shopStore } : {}),
           ...productPick(r, products, uuidv7),
         }))
+
+  const start = (storeId: string | null) => {
+    if (!list) return
+    void dispatch('shopping.trip.start', { id: uuidv7(), listId: list.id, storeId })
+    setPicking(false)
+  }
+  // Finish: the trip ends (teaching the store's walking order) and the cart goes to put-away.
+  const finish = () => {
+    if (!trip) return
+    void dispatch('shopping.trip.finish', { id: trip.id })
+    setPutAwayStore(trip.storeId)
+    if (cart.length) setPutAway(true)
+  }
 
   // Swipe left: one more of it (packages and pieces only), or remove it with an undo.
   const countable = (r: Row) => isCountUnit(r.unit ?? 'ea')
@@ -362,90 +398,112 @@ export function ShoppingPage() {
         />
       )}
       <ProductPicker context="shopping" onPick={add} />
-      {guesses.length > 0 && (
-        <section aria-label="Suggested" className="flex flex-col gap-1.5">
-          <h2 className="t-label m-0 text-ink-muted">Suggested</h2>
-          <div className="flex flex-wrap gap-1.5">
-            {guesses.map((g) => (
-              <button
-                key={g.productId}
-                type="button"
-                onClick={() => add(g.item)}
-                className="flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-surface-2"
-              >
-                <ListPlus aria-hidden className="size-4 text-brand" />
-                {g.name}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      <Segmented
-        aria-label="Group by"
-        value={by}
-        onValueChange={setBy}
-        options={[
-          { value: 'type', label: 'By type' },
-          { value: 'store', label: 'By store' },
-        ]}
-      />
-      {stores.length > 0 && (
-        <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0" aria-label="Store filter">
-          <button
-            type="button"
-            aria-pressed={storeFilter === null}
-            onClick={() => setStoreFilter(null)}
-            className={cn(
-              'rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink-muted',
-              storeFilter === null && 'border-brand bg-brand-soft text-brand',
-            )}
-          >
-            All stores
-          </button>
-          {stores.map((s) => (
-            <StoreChip
-              key={s.id}
-              store={s}
-              pressed={storeFilter === s.id}
-              onClick={() => setStoreFilter(s.id)}
-            />
-          ))}
-        </fieldset>
-      )}
-      {cart.length > 0 && (
-        <div className="flex items-center gap-3 rounded-lg bg-brand-soft p-3">
-          <PackageCheck aria-hidden className="shrink-0 text-brand" />
-          <div className="flex-1 text-[14px]">
-            <b className="block">{cart.length} in your cart</b>
-            Put them away to add them to inventory.
-          </div>
-          <Button size="sm" onClick={() => setPutAway(true)}>
-            Move {cart.length} to inventory
+      {trip && list ? (
+        <ShoppingMode
+          trip={trip}
+          rows={rows}
+          stores={stores}
+          categories={categories}
+          stats={stats}
+          listId={list.id}
+          renderRow={(r, done) => row(r, done)}
+          onFinish={finish}
+        />
+      ) : (
+        <>
+          {guesses.length > 0 && (
+            <section aria-label="Suggested" className="flex flex-col gap-1.5">
+              <h2 className="t-label m-0 text-ink-muted">Suggested</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {guesses.map((g) => (
+                  <button
+                    key={g.productId}
+                    type="button"
+                    onClick={() => add(g.item)}
+                    className="flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-surface-2"
+                  >
+                    <ListPlus aria-hidden className="size-4 text-brand" />
+                    {g.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          <Button block onClick={() => setPicking(true)} disabled={!list}>
+            <ShoppingCart aria-hidden />
+            Start shopping
           </Button>
-        </div>
-      )}
-      {open.length === 0 && cart.length === 0 && (
-        <p className="t-body-sm m-0 text-ink-muted">
-          Nothing on the list. Type above to add something.
-        </p>
-      )}
-      {groups.map((g) => (
-        <section key={g.key} className="flex flex-col gap-1.5">
-          <h3 className="t-label m-0 flex items-center gap-1.5 px-0.5 tracking-wide text-ink-muted uppercase">
-            <GroupTitle store={by === 'store' ? storeById.get(g.key) : undefined} title={g.title} />
-          </h3>
-          <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
-            {g.rows.map((r) => row(r))}
-          </ul>
-        </section>
-      ))}
-      {cart.length > 0 && (
-        <section className="flex flex-col gap-1.5">
-          <h3 className="t-label m-0 px-0.5 tracking-wide text-ink-muted uppercase">In cart</h3>
-          <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
-            {cart.map((r) => row(r, true))}
-          </ul>
-        </section>
+          <Segmented
+            aria-label="Group by"
+            value={by}
+            onValueChange={setBy}
+            options={[
+              { value: 'type', label: 'By type' },
+              { value: 'store', label: 'By store' },
+            ]}
+          />
+          {stores.length > 0 && (
+            <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0" aria-label="Store filter">
+              <button
+                type="button"
+                aria-pressed={storeFilter === null}
+                onClick={() => setStoreFilter(null)}
+                className={cn(
+                  'rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink-muted',
+                  storeFilter === null && 'border-brand bg-brand-soft text-brand',
+                )}
+              >
+                All stores
+              </button>
+              {stores.map((s) => (
+                <StoreChip
+                  key={s.id}
+                  store={s}
+                  pressed={storeFilter === s.id}
+                  onClick={() => setStoreFilter(s.id)}
+                />
+              ))}
+            </fieldset>
+          )}
+          {cart.length > 0 && (
+            <div className="flex items-center gap-3 rounded-lg bg-brand-soft p-3">
+              <PackageCheck aria-hidden className="shrink-0 text-brand" />
+              <div className="flex-1 text-[14px]">
+                <b className="block">{cart.length} in your cart</b>
+                Put them away to add them to inventory.
+              </div>
+              <Button size="sm" onClick={() => setPutAway(true)}>
+                Move {cart.length} to inventory
+              </Button>
+            </div>
+          )}
+          {open.length === 0 && cart.length === 0 && (
+            <p className="t-body-sm m-0 text-ink-muted">
+              Nothing on the list. Type above to add something.
+            </p>
+          )}
+          {groups.map((g) => (
+            <section key={g.key} className="flex flex-col gap-1.5">
+              <h3 className="t-label m-0 flex items-center gap-1.5 px-0.5 tracking-wide text-ink-muted uppercase">
+                <GroupTitle
+                  store={by === 'store' ? storeById.get(g.key) : undefined}
+                  title={g.title}
+                />
+              </h3>
+              <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
+                {g.rows.map((r) => row(r))}
+              </ul>
+            </section>
+          ))}
+          {cart.length > 0 && (
+            <section className="flex flex-col gap-1.5">
+              <h3 className="t-label m-0 px-0.5 tracking-wide text-ink-muted uppercase">In cart</h3>
+              <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
+                {cart.map((r) => row(r, true))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
       <ItemSheet
         row={editing && (rows.find((x) => x.id === editing.id) ?? editing)}
@@ -455,13 +513,23 @@ export function ShoppingPage() {
       {list && (
         <PutAwaySheet
           open={putAway}
-          onOpenChange={setPutAway}
+          onOpenChange={(o) => {
+            setPutAway(o)
+            if (!o) setPutAwayStore(null)
+          }}
           rows={cart}
           products={products}
           locations={locations}
-          storeId={storeFilter}
+          storeId={putAwayStore ?? storeFilter}
         />
       )}
+      <StorePicker
+        open={picking}
+        onOpenChange={setPicking}
+        stores={pickerStores}
+        initial={lastStore(pickerStores, trips, me?.user.id)}
+        onStart={start}
+      />
       <Sheet open={managing} onOpenChange={setManaging}>
         <SheetContent title="Shopping lists">
           <ManageList
