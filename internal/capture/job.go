@@ -131,8 +131,16 @@ func EnqueueReceipt(ctx context.Context, client *jobs.Client, tx pgx.Tx, id uuid
 	if client == nil {
 		return ErrNotAttached
 	}
-	if _, err := client.InsertTx(ctx, tx, ReceiptArgs{CaptureID: id}, nil); err != nil {
+	res, err := client.InsertTx(ctx, tx, ReceiptArgs{CaptureID: id}, nil)
+	if err != nil {
 		return fmt.Errorf("queue receipt: %w", err)
+	}
+	// A live job already holds the capture: a snoozed or retrying one would
+	// otherwise wait out its backoff, so run it now.
+	if res.UniqueSkippedAsDuplicate && res.Job != nil && (res.Job.State == rivertype.JobStateScheduled || res.Job.State == rivertype.JobStateRetryable) {
+		if _, err := client.JobRetryTx(ctx, tx, res.Job.ID); err != nil {
+			return fmt.Errorf("queue receipt: %w", err)
+		}
 	}
 	return nil
 }

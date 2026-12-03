@@ -67,6 +67,9 @@ func (f *fakeLLM) features() []string {
 func reply(r Receipt) func(llm.Request) (llm.Response, error) {
 	return func(req llm.Request) (llm.Response, error) {
 		b, _ := json.Marshal(r)
+		if req.Sanitize != nil { // as the router does
+			b = req.Sanitize(b)
+		}
 		if req.Check != nil {
 			if err := req.Check(b); err != nil {
 				return llm.Response{}, llm.ErrBadOutput
@@ -300,6 +303,10 @@ func TestVisionReadMatchesLines(t *testing.T) {
 	if _, ok := ls["VISA ************4821"]; ok {
 		t.Error("a payment line was stored")
 	}
+	var logged bool
+	if err := e.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM capture_log WHERE capture_id = $1 AND response LIKE '%4821%')`, id).Scan(&logged); err != nil || logged {
+		t.Errorf("a payment line was logged: %v %v", logged, err)
+	}
 	if l := ls["PC BLK BEANS 540ML"]; l.Product == nil || *l.Product != beans || l.Source != SourceLLM || l.Count != 2 || l.State != stateProposed {
 		t.Errorf("beans = %+v", l)
 	}
@@ -446,6 +453,19 @@ func TestHandBacks(t *testing.T) {
 		if c := e.capture(t, id); c.Status != capture.StatusWaitingQuota {
 			t.Fatalf("capture = %+v", c)
 		}
+		// The live job is snoozed; an admin retry runs it now instead of
+		// being skipped as a duplicate.
+		q := `UPDATE river_job SET state = 'scheduled', scheduled_at = now() + interval '6 hours' WHERE args->>'capture_id' = $1`
+		if tag, err := e.pool.Exec(t.Context(), q, id.String()); err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("snooze job: %v %v", tag, err)
+		}
+		if err := e.svc.AdminRetry(e.ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		var state string
+		if err := e.pool.QueryRow(t.Context(), `SELECT state FROM river_job WHERE args->>'capture_id' = $1`, id.String()).Scan(&state); err != nil || state != "available" {
+			t.Fatalf("job state = %q %v", state, err)
+		}
 	})
 	t.Run("not a receipt", func(t *testing.T) {
 		e := newEnv(t)
@@ -498,5 +518,32 @@ func TestPhotoRetention(t *testing.T) {
 	}
 	if _, err := e.blobs.Open(t.Context(), blob.Ref(ref)); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("photo still stored: %v", err)
+	}
+	// Its photos are gone, so it can't be read again.
+	if _, err := e.pool.Exec(t.Context(), `UPDATE capture SET status = 'failed' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.AdminRetry(e.ctx, id); !errors.Is(err, ErrNoPhotos) {
+		t.Errorf("retry without photos = %v", err)
+	}
+}
+
+func TestPhotoRetentionKeepsSharedBytes(t *testing.T) {
+	e := newEnv(t)
+	id := e.receipt(t)
+	var ref string
+	_ = e.pool.QueryRow(t.Context(), `SELECT blob_refs[1] FROM capture WHERE id = $1`, id).Scan(&ref)
+	// The same bytes are also a product's picture.
+	p := e.product(t, "Black beans")
+	if tag, err := e.pool.Exec(t.Context(), `UPDATE product SET image_blob = $1 WHERE id = $2`, ref, p); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("product picture: %v %v", tag, err)
+	}
+	e.do(t, "capture.cancel", map[string]any{"id": id})
+	e.set(t, SettingPhotoDays.Key(), `7`)
+	if n, err := e.svc.Sweepers()[1].Sweep(t.Context(), time.Now().Add(time.Hour)); err != nil || n != 1 {
+		t.Fatalf("sweep: %d %v", n, err)
+	}
+	if _, err := e.blobs.Open(t.Context(), blob.Ref(ref)); err != nil {
+		t.Errorf("shared photo deleted: %v", err)
 	}
 }

@@ -112,6 +112,19 @@ func TestFindDate(t *testing.T) {
 	}
 }
 
+func TestDropPayment(t *testing.T) {
+	raw, _ := json.Marshal(Receipt{IsReceipt: true, Store: "VISA ****1234", Lines: []Line{
+		{Raw: "BANANAS", Name: "Bananas"}, {Raw: "VISA ************1234"}, {Raw: "x", Name: "AUTH CODE 004211"},
+	}})
+	got := string(dropPayment(raw))
+	if strings.Contains(got, "1234") || strings.Contains(got, "AUTH") || !strings.Contains(got, "BANANAS") {
+		t.Fatalf("dropPayment = %s", got)
+	}
+	if err := checkReceipt(json.RawMessage(got)); err != nil {
+		t.Fatalf("sanitized reply refused: %v", err)
+	}
+}
+
 func TestScrub(t *testing.T) {
 	r := scrub(Receipt{
 		IsReceipt: true, Store: "NO FRILLS", PurchasedAt: "2031-01-01", TotalCents: 4910,

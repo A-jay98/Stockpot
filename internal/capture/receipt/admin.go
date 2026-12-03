@@ -52,6 +52,10 @@ type AdminCapture struct {
 // ErrCaptureNotFound means no live receipt capture has that id.
 var ErrCaptureNotFound = errors.New("receipt capture not found")
 
+// ErrNoPhotos means the receipt's photos are gone (retention), so it can't be
+// read again.
+var ErrNoPhotos = errors.New("the receipt's photos are no longer kept")
+
 // AdminStatus gathers the page.
 func (s *Service) AdminStatus(ctx context.Context) (AdminStatus, error) {
 	st := AdminStatus{
@@ -134,9 +138,9 @@ func (s *Service) adminCaptures(ctx context.Context, where string) ([]AdminCaptu
 func (s *Service) AdminRetry(ctx context.Context, id uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
 		var status string
-		var lines int
-		err := tx.QueryRow(ctx, `SELECT status, (SELECT count(*) FROM capture_line l WHERE l.capture_id = c.id)
-			FROM capture c WHERE id = $1 AND kind = 'receipt' AND deleted_at IS NULL FOR UPDATE`, id).Scan(&status, &lines)
+		var lines, photos int
+		err := tx.QueryRow(ctx, `SELECT status, (SELECT count(*) FROM capture_line l WHERE l.capture_id = c.id), cardinality(blob_refs)
+			FROM capture c WHERE id = $1 AND kind = 'receipt' AND deleted_at IS NULL FOR UPDATE`, id).Scan(&status, &lines, &photos)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrCaptureNotFound
 		}
@@ -150,6 +154,9 @@ func (s *Service) AdminRetry(ctx context.Context, id uuid.UUID) error {
 		}
 		if lines > 0 {
 			return nil
+		}
+		if photos == 0 {
+			return ErrNoPhotos
 		}
 		if _, err := tx.Exec(ctx, `UPDATE capture SET status = 'queued', error = NULL, attempts = 0 WHERE id = $1`, id); err != nil {
 			return err
@@ -186,6 +193,14 @@ func (s *Service) Sweepers() []jobs.Sweeper {
 		},
 	}}
 }
+
+// blobInUse reports whether household $1 still refers to blob $2 anywhere
+// that keeps photos.
+const blobInUse = `SELECT EXISTS (SELECT 1 FROM capture WHERE household_id = $1 AND $2 = ANY(blob_refs))
+	OR EXISTS (SELECT 1 FROM recipe_import WHERE household_id = $1 AND $2 = ANY(blob_refs))
+	OR EXISTS (SELECT 1 FROM recipe WHERE household_id = $1 AND cover_blob = $2)
+	OR EXISTS (SELECT 1 FROM recipe_photo WHERE household_id = $1 AND blob_ref = $2)
+	OR EXISTS (SELECT 1 FROM product WHERE household_id = $1 AND image_blob = $2)`
 
 // sweepPhotos forgets the photos of settled receipts last changed before
 // before: the capture keeps its lines, the household loses the photo, and
@@ -227,9 +242,10 @@ func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, err
 			for _, g := range all {
 				n++
 				for _, ref := range g.refs {
-					// Still used by another capture of the household (a retake of the same photo)?
+					// Still used elsewhere in the household (a retake of the same
+					// photo, a product or recipe picture of the same bytes)?
 					var used bool
-					if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM capture WHERE household_id = $1 AND $2 = ANY(blob_refs))`, g.hh, ref).Scan(&used); err != nil {
+					if err := tx.QueryRow(ctx, blobInUse, g.hh, ref).Scan(&used); err != nil {
 						return err
 					}
 					if used {
@@ -263,6 +279,11 @@ func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, err
 
 // deleteBlob removes a photo's bytes and thumbnails.
 func (s *Service) deleteBlob(ctx context.Context, ref string) {
+	// The same bytes may have been uploaded again since the sweep's commit.
+	var held bool
+	if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1)`, ref).Scan(&held); err != nil || held {
+		return
+	}
 	var variants []string
 	rows, err := s.d.Pool.Query(ctx, `DELETE FROM blob_variant WHERE ref = $1 RETURNING variant_ref`, ref)
 	if err == nil {

@@ -70,6 +70,10 @@ func (s *Server) RetryAdminCapture(ctx context.Context, req RetryAdminCaptureReq
 			p := problemCtx(ctx, http.StatusNotFound, CodeNotFound, "Receipt not found.")
 			return RetryAdminCapturedefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
 		}
+		if errors.Is(err, receipt.ErrNoPhotos) {
+			p := problemCtx(ctx, http.StatusConflict, CodeNotChanged, "This receipt's photos are no longer kept, so it can't be read again.")
+			return RetryAdminCapturedefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
+		}
 		return nil, err
 	}
 	return RetryAdminCapture202Response{}, nil

@@ -82,6 +82,7 @@ func (s *Service) readVision(ctx context.Context, photos []photo, prio llm.Prior
 		Feature: FeatureVision, Schema: readSchema, SchemaName: "receipt", Priority: prio, MaxTokens: 8192,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: visionSystem}, msg},
 		Check:    checkReceipt,
+		Sanitize: dropPayment,
 	})
 	if err != nil {
 		return Receipt{}, err
@@ -96,7 +97,8 @@ func (s *Service) readText(ctx context.Context, text string, prio llm.Priority) 
 			{Role: llm.RoleSystem, Text: textSystem},
 			{Role: llm.RoleUser, Text: "The receipt text:\n\n" + text},
 		},
-		Check: checkReceipt,
+		Check:    checkReceipt,
+		Sanitize: dropPayment,
 	})
 	if err != nil {
 		return Receipt{}, err
@@ -111,15 +113,48 @@ func checkReceipt(raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	if !r.IsReceipt {
-		return nil
-	}
 	for _, l := range r.Lines {
-		if strings.TrimSpace(l.Raw) == "" && strings.TrimSpace(l.Name) == "" {
+		if r.IsReceipt && strings.TrimSpace(l.Raw) == "" && strings.TrimSpace(l.Name) == "" {
 			return errors.New("a line has neither raw text nor a name")
 		}
 	}
 	return nil
+}
+
+// dropPayment removes payment and loyalty data from a reply before the router
+// caches it or it is logged (the prompt forbids it; this is the guarantee).
+// The rest of the reply is kept as the model sent it.
+func dropPayment(raw json.RawMessage) json.RawMessage {
+	var r map[string]json.RawMessage
+	if json.Unmarshal(raw, &r) != nil {
+		return raw
+	}
+	text := func(v json.RawMessage) string {
+		var s string
+		_ = json.Unmarshal(v, &s)
+		return s
+	}
+	if IsPayment(text(r["store"])) {
+		r["store"] = json.RawMessage(`""`)
+	}
+	var lines []map[string]json.RawMessage
+	if json.Unmarshal(r["lines"], &lines) == nil {
+		kept := make([]map[string]json.RawMessage, 0, len(lines))
+		for _, l := range lines {
+			if IsPayment(text(l["raw"])) || IsPayment(text(l["name"])) {
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if b, err := json.Marshal(kept); err == nil {
+			r["lines"] = b
+		}
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return raw
+	}
+	return b
 }
 
 func decodeReceipt(raw json.RawMessage) (Receipt, error) {
