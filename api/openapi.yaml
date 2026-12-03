@@ -4079,6 +4079,9 @@ components:
         - $ref: "#/components/schemas/CmdShoppingItemCheck"
         - $ref: "#/components/schemas/CmdShoppingItemUncheck"
         - $ref: "#/components/schemas/CmdShoppingItemClearChecked"
+        - $ref: "#/components/schemas/CmdShoppingTripStart"
+        - $ref: "#/components/schemas/CmdShoppingTripFinish"
+        - $ref: "#/components/schemas/CmdShoppingTripSetStore"
         - $ref: "#/components/schemas/CmdRecipeCreate"
         - $ref: "#/components/schemas/CmdRecipeVersionCreate"
         - $ref: "#/components/schemas/CmdRecipeVersionRestore"
@@ -4141,6 +4144,9 @@ components:
           shopping.item.check: "#/components/schemas/CmdShoppingItemCheck"
           shopping.item.uncheck: "#/components/schemas/CmdShoppingItemUncheck"
           shopping.item.clear_checked: "#/components/schemas/CmdShoppingItemClearChecked"
+          shopping.trip.start: "#/components/schemas/CmdShoppingTripStart"
+          shopping.trip.finish: "#/components/schemas/CmdShoppingTripFinish"
+          shopping.trip.set_store: "#/components/schemas/CmdShoppingTripSetStore"
           recipe.create: "#/components/schemas/CmdRecipeCreate"
           recipe.version.create: "#/components/schemas/CmdRecipeVersionCreate"
           recipe.version.restore: "#/components/schemas/CmdRecipeVersionRestore"
@@ -5268,6 +5274,11 @@ components:
               type: string
               maxLength: 1000
               nullable: true
+            expiresOn:
+              type: string
+              format: date
+              nullable: true
+              description: "Best before picked while shopping; put-away uses it."
     CmdShoppingItemUpdate:
       type: object
       required: [id, type, payload, clientTime]
@@ -5321,6 +5332,11 @@ components:
               type: string
               maxLength: 1000
               nullable: true
+            expiresOn:
+              type: string
+              format: date
+              nullable: true
+              description: "Best before picked while shopping; put-away uses it."
     CmdShoppingItemDelete:
       type: object
       required: [id, type, payload, clientTime]
@@ -5397,6 +5413,11 @@ components:
               type: string
               format: uuid
               nullable: true
+            tripId:
+              type: string
+              format: uuid
+              nullable: true
+              description: "The shopping trip the tick happens in; its store is the purchase's store unless storeId is set."
             productId:
               type: string
               format: uuid
@@ -5472,6 +5493,87 @@ components:
             listId:
               type: string
               format: uuid
+    CmdShoppingTripStart:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [shopping.trip.start]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          description: "Start shopping at a store (shopping mode). Finishes the user's other open trip."
+          properties:
+            id:
+              type: string
+              format: uuid
+            listId:
+              type: string
+              format: uuid
+              nullable: true
+            storeId:
+              type: string
+              format: uuid
+              nullable: true
+    CmdShoppingTripFinish:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [shopping.trip.finish]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          description: "Finish a trip; the order of its ticks teaches the store's walking order."
+          properties:
+            id:
+              type: string
+              format: uuid
+    CmdShoppingTripSetStore:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [shopping.trip.set_store]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          description: "Switch the store of a trip."
+          properties:
+            id:
+              type: string
+              format: uuid
+            storeId:
+              type: string
+              format: uuid
+              nullable: true
     CmdRecipeCreate:
       type: object
       required: [id, type, payload, clientTime]
