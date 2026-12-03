@@ -45,8 +45,9 @@ beforeEach(async () => {
     }
     const dismiss = url.pathname.match(/\/chat\/([^/]+)\/dismiss$/)
     if (dismiss) {
-      const m = chat.find((x) => x.id === dismiss[1])
-      return json({ ...m, proposalState: 'dismissed' })
+      // Like the server, remember it: a chat refetch after this must not bring it back.
+      chat = chat.map((x) => (x.id === dismiss[1] ? { ...x, proposalState: 'dismissed' } : x))
+      return json(chat.find((x) => x.id === dismiss[1]))
     }
     throw new TypeError('offline') // sync stays offline; the outbox keeps commands
   })

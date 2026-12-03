@@ -50,6 +50,8 @@ export function useDismissProposal(recipeId: string) {
           params: { path: { id: recipeId, messageId } },
         }),
       ),
+    // A chat fetch still in flight would land after this and undo it.
+    onMutate: () => qc.cancelQueries({ queryKey: chatKey(recipeId) }),
     onSuccess: (m) => qc.setQueryData<Chat>(chatKey(recipeId), (old) => replace(old, m)),
   })
 }
