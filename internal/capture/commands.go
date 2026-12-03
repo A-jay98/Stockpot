@@ -33,10 +33,13 @@ type Split struct {
 }
 
 // splitJSON is how capture_line.split is stored (snake_case jsonb).
+// Suggested is the receipt reader's proposal for a big meat or fish pack
+// (Parts 1: not split until the user takes it).
 type splitJSON struct {
 	Parts      int        `json:"parts"`
 	LocationID *uuid.UUID `json:"location_id,omitempty"`
 	Amounts    []string   `json:"amounts,omitempty"`
+	Suggested  int        `json:"suggested,omitempty"`
 }
 
 // Line is one line of a new capture (client-parsed text, voice, scans).
@@ -322,6 +325,11 @@ func insertLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, n int, l 
 		return commands.Invalid("line id already in use")
 	}
 	return nil
+}
+
+// RefreshSummary recounts a capture's lines into its summary (in tx).
+func RefreshSummary(ctx context.Context, tx pgx.Tx, capture uuid.UUID) error {
+	return refreshSummary(ctx, tx, capture)
 }
 
 // refreshSummary recounts a capture's lines into summary, keeping the keys
@@ -634,5 +642,26 @@ func (s *Service) cancel(ctx context.Context, tx pgx.Tx, p Ref) error {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE capture SET status = 'cancelled' WHERE id = $1`, p.ID)
+	return err
+}
+
+// StoreSet is capture.store.set: the store the capture was bought at.
+type StoreSet struct {
+	ID      uuid.UUID  `json:"id"`
+	StoreID *uuid.UUID `json:"storeId"`
+}
+
+func (s *Service) storeSet(ctx context.Context, tx pgx.Tx, p StoreSet) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := loadOpen(ctx, tx, hh, p.ID); err != nil {
+		return err
+	}
+	if err := checkOwned(ctx, tx, hh, "store", p.StoreID, "store"); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE capture SET store_id = $2 WHERE id = $1 AND store_id IS DISTINCT FROM $2`, p.ID, p.StoreID)
 	return err
 }

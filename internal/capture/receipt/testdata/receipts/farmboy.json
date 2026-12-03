@@ -1,0 +1,72 @@
+{
+  "is_receipt": true,
+  "store": "Farm Boy",
+  "purchased_at": "2026-11-28",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "FB SOURDOUGH LOAF",
+      "name": "Sourdough loaf",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 599,
+      "kind": "food"
+    },
+    {
+      "raw": "HONEYCRISP APPLES",
+      "name": "Honeycrisp apples",
+      "qty": "0.742",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 489,
+      "kind": "food"
+    },
+    {
+      "raw": "FB HUMMUS ORIGINAL 450G",
+      "name": "Hummus original",
+      "qty": "450",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 549,
+      "kind": "food"
+    },
+    {
+      "raw": "ORG CARROTS 2LB",
+      "name": "Organic carrots",
+      "qty": "2",
+      "unit": "lb",
+      "count": 1,
+      "price_cents": 349,
+      "kind": "food"
+    },
+    {
+      "raw": "FB BEEF STEW CUBES",
+      "name": "Beef stew cubes",
+      "qty": "1.112",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 1682,
+      "kind": "food"
+    },
+    {
+      "raw": "FB CHKN POT PIE FRZN",
+      "name": "Chicken pot pie frozen",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 1199,
+      "kind": "food"
+    },
+    {
+      "raw": "BAG",
+      "name": "",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 10,
+      "kind": "not_food"
+    }
+  ],
+  "total_cents": 4878
+}

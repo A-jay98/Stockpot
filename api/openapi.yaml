@@ -54,6 +54,8 @@ tags:
     description: Fast capture (receipts, typed lists, scans); captures sync as commands.
   - name: barcodes
     description: Barcode lookups - household memory, the Open Food Facts cache and Open Food Facts.
+  - name: capture-receipt
+    description: Receipt reading - the admin view of reads, their step log and retries.
 paths:
   /health:
     get:
@@ -515,6 +517,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminBarcodes"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/capture:
+    get:
+      operationId: getAdminCapture
+      summary: Capture and receipt reading state
+      description: Captures by status (24 h and 14 days) and kind, receipts that failed or wait, recent receipts, Tesseract availability, whether a vision model has quota, the receipt flags and how many receipt lines the households have taught.
+      tags: [capture-receipt, admin]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Capture state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCapture"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/capture/{captureId}/log:
+    get:
+      operationId: getAdminCaptureLog
+      summary: A receipt's read log
+      description: Every step of every read attempt, oldest first, with the prompts sent, the raw AI replies and the OCR text (payment lines removed).
+      tags: [capture-receipt, admin]
+      x-roles: [admin]
+      parameters:
+        - name: captureId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminRecipeImportLogEntry"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/capture/{captureId}/retry:
+    post:
+      operationId: retryAdminCapture
+      summary: Read a failed, handed-back or waiting receipt again
+      description: A receipt that already has lines is in review and is left as it is.
+      tags: [capture-receipt, admin]
+      x-roles: [admin]
+      parameters:
+        - name: captureId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: Queued
         default:
           $ref: "#/components/responses/Problem"
   /v1/recipes/{id}/chat:
@@ -2598,6 +2660,97 @@ components:
           type: string
           enum: [fridge, freezer, pantry]
           nullable: true
+    AdminCapture:
+      type: object
+      required: [receipts, llm, mode, vision, last24h, last14d, kinds, failures, recent, ocr, aliases]
+      additionalProperties: false
+      properties:
+        receipts:
+          type: boolean
+          description: flag.capture_receipt
+        llm:
+          type: boolean
+          description: flag.receipt_llm
+        mode:
+          type: string
+          enum: [vision, ocr_text, ocr_only]
+          description: capture.receipt_mode
+        vision:
+          type: boolean
+          description: A vision model has quota now.
+        last24h:
+          type: object
+          additionalProperties:
+            type: integer
+          description: Captures created in the last 24 h by status.
+        last14d:
+          type: object
+          additionalProperties:
+            type: integer
+        kinds:
+          type: object
+          additionalProperties:
+            type: integer
+          description: Captures created in the last 14 days by kind.
+        failures:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCaptureItem"
+        recent:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCaptureItem"
+        ocr:
+          $ref: "#/components/schemas/AdminOCR"
+        aliases:
+          type: integer
+          description: Receipt lines the households have taught (receipt_alias rows).
+    AdminOCR:
+      type: object
+      required: [available, langs]
+      additionalProperties: false
+      properties:
+        available:
+          type: boolean
+        version:
+          type: string
+        langs:
+          type: array
+          items:
+            type: string
+        error:
+          type: string
+    AdminCaptureItem:
+      type: object
+      required: [id, household, kind, status, code, detail, attempts, photos, lines, matched, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        household:
+          type: string
+        kind:
+          type: string
+        status:
+          type: string
+        code:
+          type: string
+        detail:
+          type: string
+        attempts:
+          type: integer
+        photos:
+          type: integer
+        lines:
+          type: integer
+        matched:
+          type: integer
+        storeText:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
     AdminBarcodes:
       type: object
       required: [lookups, memory, cache, off, found, notFound, errors, offCalls24h, cached]
@@ -3871,6 +4024,7 @@ components:
         - $ref: "#/components/schemas/CmdCaptureLineUpdate"
         - $ref: "#/components/schemas/CmdCaptureLineAdd"
         - $ref: "#/components/schemas/CmdCaptureCancel"
+        - $ref: "#/components/schemas/CmdCaptureStoreSet"
         - $ref: "#/components/schemas/CmdCaptureCommit"
         - $ref: "#/components/schemas/CmdCaptureUndo"
         - $ref: "#/components/schemas/CmdCatalogBarcodeLink"
@@ -3932,6 +4086,7 @@ components:
           capture.line.update: "#/components/schemas/CmdCaptureLineUpdate"
           capture.line.add: "#/components/schemas/CmdCaptureLineAdd"
           capture.cancel: "#/components/schemas/CmdCaptureCancel"
+          capture.store.set: "#/components/schemas/CmdCaptureStoreSet"
           capture.commit: "#/components/schemas/CmdCaptureCommit"
           capture.undo: "#/components/schemas/CmdCaptureUndo"
           catalog.barcode.link: "#/components/schemas/CmdCatalogBarcodeLink"
@@ -4282,6 +4437,36 @@ components:
             id:
               type: string
               format: uuid
+    CmdCaptureStoreSet:
+      description: |
+        Set the store a capture was bought at (a receipt whose printed store
+        isn't one of the household's, picked or just created). Commit records
+        the purchases with it; adding receipt lines teaches the store's aliases.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.store.set]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, storeId]
+          properties:
+            id:
+              type: string
+              format: uuid
+            storeId:
+              type: string
+              format: uuid
+              nullable: true
     CmdCaptureCommit:
       description: |
         Add the given lines to inventory in one transaction: ensure each

@@ -1,5 +1,6 @@
-import { Check, CircleHelp, Undo2 } from 'lucide-react'
+import { Check, CircleHelp, Plus, Scissors, Undo2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { v7 as uuidv7 } from 'uuid'
 import { dispatch } from '../../../offline/outbox'
 import type { Capture, CaptureLine, Product } from '../../../offline/replica'
 import { Badge, Button, cn, StateBadge, toast } from '../../../ui'
@@ -8,6 +9,7 @@ import { useCategories, useLocations, useProducts, useStores } from '../../catal
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { today } from '../../inventory/dates'
 import { amountLabel, expiryLabel, foodState } from '../../inventory/status'
+import { StoreBadge } from '../../stores/StoreChip'
 import { UndoWindowMs } from '../commands'
 import { commitPlan, included, type PlanEntry } from '../plan'
 import { LineSheet } from './LineSheet'
@@ -62,11 +64,56 @@ function Header({ capture }: { capture: Capture }) {
           ))}
         </div>
       )}
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col gap-1">
         <b>{title}</b>
         <span className="text-[12.5px] text-ink-muted">{summaryText(capture)}</span>
+        {capture.kind === 'receipt' &&
+          !capture.storeId &&
+          capture.status !== 'committed' &&
+          capture.status !== 'cancelled' && <StorePick capture={capture} />}
       </div>
     </div>
+  )
+}
+
+/** Title case for a store name printed in capitals ("NO FRILLS" → "No Frills"). */
+const storeName = (printed: string) =>
+  printed === printed.toUpperCase()
+    ? printed.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (m) => m.toUpperCase())
+    : printed
+
+/**
+ * The receipt's store wasn't one of the household's: add the printed one, or pick a store, so the
+ * purchases and the learned lines are filed under it.
+ */
+function StorePick({ capture }: { capture: Capture }) {
+  const stores = useStores()
+  const set = (storeId: string) => void dispatch('capture.store.set', { id: capture.id, storeId })
+  const add = () => {
+    const name = storeName(capture.storeText?.trim() ?? '')
+    if (!name) return
+    const id = uuidv7()
+    void dispatch('catalog.store.create', { id, name, sort: (stores.at(-1)?.sort ?? 0) + 10 })
+    set(id)
+  }
+  return (
+    <fieldset
+      className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
+      aria-label="Bought at"
+    >
+      {capture.storeText && (
+        <Button size="sm" variant="secondary" onClick={add}>
+          <Plus aria-hidden />
+          Add store “{storeName(capture.storeText)}”
+        </Button>
+      )}
+      {stores.slice(0, 4).map((s) => (
+        <Button key={s.id} size="sm" variant="ghost" onClick={() => set(s.id)}>
+          <StoreBadge store={s} size={16} />
+          {s.name}
+        </Button>
+      ))}
+    </fieldset>
   )
 }
 
@@ -189,6 +236,26 @@ function LineRow({
       </div>
       {split && !committed && (
         <SplitBlock line={line} entry={entry} product={product} locations={locations} />
+      )}
+      {!split && !committed && on && (line.split?.suggested ?? 0) >= 2 && (
+        <div className="-mt-1 mb-2.5 ml-[100px] flex">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              void dispatch('capture.line.update', {
+                id: line.id,
+                split: {
+                  parts: line.split?.suggested ?? 2,
+                  locationId: line.split?.location_id ?? null,
+                },
+              })
+            }
+          >
+            <Scissors aria-hidden />
+            Split into {line.split?.suggested} portions
+          </Button>
+        </div>
       )}
     </li>
   )

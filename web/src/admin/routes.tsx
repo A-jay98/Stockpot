@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router'
+import { CaptureAdmin } from '../features/capture/slots/CaptureAdmin'
 import { AccessPage } from './AccessPage'
 import { AdminGuard } from './AdminGuard'
 import { AdminLayout } from './AdminLayout'
@@ -37,6 +38,7 @@ export const adminRoutes: RouteObject = {
     { path: 'food-rules', Component: FoodRulesPage },
     { path: 'catalog', Component: CatalogPage },
     { path: 'recipes', Component: RecipesPage },
+    { path: 'capture', Component: CaptureAdmin },
     { path: 'reports', Component: ReportsPage },
     { path: 'defaults', Component: DefaultsPage },
   ],

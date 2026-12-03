@@ -1,0 +1,72 @@
+{
+  "is_receipt": true,
+  "store": "Walmart",
+  "purchased_at": "2026-11-27",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "GV 2% MILK 4L",
+      "name": "2% milk",
+      "qty": "4",
+      "unit": "l",
+      "count": 1,
+      "price_cents": 627,
+      "kind": "food"
+    },
+    {
+      "raw": "GV WHOLE WHEAT",
+      "name": "Whole wheat",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 297,
+      "kind": "food"
+    },
+    {
+      "raw": "BANANAS",
+      "name": "Bananas",
+      "qty": "0.876",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 133,
+      "kind": "food"
+    },
+    {
+      "raw": "GREAT VALUE PNT BTR",
+      "name": "Great value peanut butter",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 497,
+      "kind": "food"
+    },
+    {
+      "raw": "CHOC CHIP CKS",
+      "name": "Chocolate chip cookies",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 347,
+      "kind": "food"
+    },
+    {
+      "raw": "ROM HEARTS 3PK",
+      "name": "Romaine hearts",
+      "qty": "3",
+      "unit": "ea",
+      "count": 1,
+      "price_cents": 397,
+      "kind": "food"
+    },
+    {
+      "raw": "FRZ MIXED VEG 2KG",
+      "name": "Frozen mixed vegetable",
+      "qty": "2",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 697,
+      "kind": "food"
+    }
+  ],
+  "total_cents": 2995
+}

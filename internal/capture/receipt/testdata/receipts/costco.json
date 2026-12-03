@@ -1,0 +1,81 @@
+{
+  "is_receipt": true,
+  "store": "Costco",
+  "purchased_at": "2026-11-29",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "KS ORG EGGS 24CT",
+      "name": "Organic eggs",
+      "qty": "24",
+      "unit": "ea",
+      "count": 1,
+      "price_cents": 899,
+      "kind": "food"
+    },
+    {
+      "raw": "KS BUTTER UNSLT 4X454G",
+      "name": "Butter unslt",
+      "qty": "454",
+      "unit": "g",
+      "count": 4,
+      "price_cents": 1799,
+      "kind": "food"
+    },
+    {
+      "raw": "BNLS SKNLS CHKN THGH",
+      "name": "Boneless skinless chicken thighs",
+      "qty": "2.97",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 2784,
+      "kind": "food"
+    },
+    {
+      "raw": "BAN",
+      "name": "Bananas",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 199,
+      "kind": "food"
+    },
+    {
+      "raw": "KS GRK YOG 2X1KG",
+      "name": "Greek yogurt",
+      "qty": "1",
+      "unit": "kg",
+      "count": 2,
+      "price_cents": 1049,
+      "kind": "food"
+    },
+    {
+      "raw": "SALMON FILT ATLANTIC",
+      "name": "Salmon fillet atlantic",
+      "qty": "1.36",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 3118,
+      "kind": "food"
+    },
+    {
+      "raw": "PAPER TOWEL 12RL",
+      "name": "Paper towel 12rl",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 2299,
+      "kind": "food"
+    },
+    {
+      "raw": "TPD/742215",
+      "name": "",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": -300,
+      "kind": "not_food"
+    }
+  ],
+  "total_cents": 12046
+}

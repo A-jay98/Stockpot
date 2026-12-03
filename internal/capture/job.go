@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/a-jay98/stockpot/internal/jobs"
 	"github.com/a-jay98/stockpot/internal/syncdb"
 )
 
@@ -53,8 +54,14 @@ func (ReceiptArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
-// ReceiptWorker reads receipts. Until the reader lands (m3-3) it hands the
-// capture back to the user ("Type the items instead").
+// ReceiptReader runs one attempt of reading a receipt capture (the receipt
+// package's stage machine).
+type ReceiptReader interface {
+	ReadReceipt(ctx context.Context, job *river.Job[ReceiptArgs]) error
+}
+
+// ReceiptWorker reads receipts through Deps.Receipts. Without a reader it
+// hands the capture back to the user ("Type the items instead").
 type ReceiptWorker struct {
 	river.WorkerDefaults[ReceiptArgs]
 	s *Service
@@ -65,7 +72,15 @@ func (*ReceiptWorker) Timeout(*river.Job[ReceiptArgs]) time.Duration { return 5 
 
 // Work implements river.Worker.
 func (w *ReceiptWorker) Work(ctx context.Context, job *river.Job[ReceiptArgs]) error {
-	return w.s.handBack(ctx, job.Args.CaptureID, receiptUnavailable)
+	if w.s.d.Receipts == nil {
+		return w.s.handBack(ctx, job.Args.CaptureID, receiptUnavailable)
+	}
+	return w.s.d.Receipts.ReadReceipt(ctx, job)
+}
+
+// NextRetry backs off 30 s, then 2 min.
+func (*ReceiptWorker) NextRetry(job *river.Job[ReceiptArgs]) time.Time {
+	return time.Now().Add(time.Duration(job.Attempt*job.Attempt) * 30 * time.Second)
 }
 
 // handBack moves a receipt that is still waiting to needs_input with p.
@@ -108,10 +123,15 @@ func Queues() map[string]river.QueueConfig {
 var ErrNotAttached = errors.New("capture: not attached to the job client")
 
 func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	if s.client == nil {
+	return EnqueueReceipt(ctx, s.client, tx, id)
+}
+
+// EnqueueReceipt queues the receipt job for capture id in tx.
+func EnqueueReceipt(ctx context.Context, client *jobs.Client, tx pgx.Tx, id uuid.UUID) error {
+	if client == nil {
 		return ErrNotAttached
 	}
-	if _, err := s.client.InsertTx(ctx, tx, ReceiptArgs{CaptureID: id}, nil); err != nil {
+	if _, err := client.InsertTx(ctx, tx, ReceiptArgs{CaptureID: id}, nil); err != nil {
 		return fmt.Errorf("queue receipt: %w", err)
 	}
 	return nil

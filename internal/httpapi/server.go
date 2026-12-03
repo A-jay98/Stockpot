@@ -53,6 +53,8 @@ type Deps struct {
 	Recipes RecipeAssistant
 	// Barcodes serves /api/v1/barcodes/{code} and /api/v1/admin/barcodes.
 	Barcodes BarcodeService
+	// Receipts serves /api/v1/admin/capture*; nil answers 503.
+	Receipts ReceiptAdmin
 }
 
 // Server implements StrictServerInterface. Handlers live in one file per
@@ -75,6 +77,7 @@ type Server struct {
 	imports   RecipeImports
 	recipes   RecipeAssistant
 	barcodes  BarcodeService
+	receipts  ReceiptAdmin
 	now       func() time.Time
 }
 
@@ -84,7 +87,7 @@ var _ StrictServerInterface = (*Server)(nil)
 func NewServer(d Deps) *Server {
 	return &Server{
 		checks: d.Checks, admin: d.Admin, identity: d.Identity, llm: d.LLM,
-		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, barcodes: d.Barcodes, now: time.Now,
+		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, barcodes: d.Barcodes, receipts: d.Receipts, now: time.Now,
 	}
 }
 
