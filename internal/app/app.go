@@ -27,6 +27,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/buildinfo"
 	"github.com/a-jay98/stockpot/internal/capture"
 	"github.com/a-jay98/stockpot/internal/capture/quickadd"
+	"github.com/a-jay98/stockpot/internal/capture/receipt"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/commands"
@@ -186,7 +187,10 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Writer: recipeCmds.W, TranscriptionAvailable: gateway.TranscriptionAvailable,
 	})
 	imports.Register(cmdRegistry)
-	captures := capture.New(capture.Deps{Pool: pool, Settings: store, Resolver: resolve.Resolver{}})
+	receipts := receipt.New(receipt.Deps{
+		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs, OCR: &receipt.Tesseract{}, Resolver: resolve.Resolver{},
+	})
+	captures := capture.New(capture.Deps{Pool: pool, Settings: store, Resolver: resolve.Resolver{}, Aliases: receipts, Receipts: receipts})
 	captures.Register(cmdRegistry)
 	barcode.Register(cmdRegistry)
 	barcodes := barcode.New(barcode.Deps{
@@ -232,6 +236,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	reportSvc := reports.New(reports.Deps{Pool: pool, Settings: store, LLM: gateway})
 	sweepers = append(sweepers, reportSvc.Sweepers()...)
 	sweepers = append(sweepers, barcodes.Sweepers()...)
+	sweepers = append(sweepers, receipts.Sweepers()...)
 	jobClient, err := jobs.New(jobs.Deps{
 		Pool:     pool,
 		Settings: store,
@@ -249,6 +254,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	enricher.Attach(jobClient)
 	imports.Attach(jobClient)
 	captures.Attach(jobClient)
+	receipts.Attach(jobClient)
 	reportSvc.Attach(jobClient)
 
 	adminSvc = admin.New(admin.Deps{
@@ -285,6 +291,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			Imports:   imports,
 			Barcodes:  barcodes,
 			QuickAdd:  &quickadd.Service{Pool: pool, Settings: store, LLM: gateway},
+			Receipts:  receipts,
 		}),
 		httpapi.Options{
 			PublicURL:  cfg.PublicURL,

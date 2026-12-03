@@ -10,6 +10,7 @@ import {
   ListChecks,
   type LucideIcon,
   MessageSquareWarning,
+  Receipt,
   Ruler,
   ScrollText,
   ShieldCheck,
@@ -36,6 +37,7 @@ export const adminSections: Section[] = [
   { to: '/admin/food-rules', label: 'Food rules', icon: Timer },
   { to: '/admin/catalog', label: 'Catalog', icon: Carrot },
   { to: '/admin/recipes', label: 'Recipes', icon: BookOpen },
+  { to: '/admin/capture', label: 'Capture', icon: Receipt },
   { to: '/admin/reports', label: 'Reports', icon: MessageSquareWarning },
   { to: '/admin/defaults', label: 'Defaults', icon: Ruler },
 ]

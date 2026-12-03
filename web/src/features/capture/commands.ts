@@ -187,6 +187,12 @@ registerReducer('capture.cancel', async (db, p, { clientTime }) => {
     await db.capture.put({ ...c, status: 'cancelled', updatedAt: clientTime })
 })
 
+registerReducer('capture.store.set', async (db, p, { clientTime }) => {
+  const c = await db.capture.get(p.id)
+  if (c && c.status !== 'committed' && c.status !== 'cancelled')
+    await db.capture.put({ ...c, storeId: p.storeId ?? null, updatedAt: clientTime })
+})
+
 export async function planContext(db: StockpotDB): Promise<PlanContext> {
   const [products, locations, categories, ingredients] = await Promise.all([
     db.product.toArray(),

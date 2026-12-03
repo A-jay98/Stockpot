@@ -60,6 +60,16 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
     withoutAI: 'Saved recipes are still ranked by what you have; import or add one.',
   },
   {
+    name: 'capture_receipt',
+    what: 'Reads receipt photos (vision model): items, sizes, prices, store and date.',
+    withoutAI: 'OCR + rules, unmatched lines left for you.',
+  },
+  {
+    name: 'capture_receipt_text',
+    what: 'Reads the OCR text of a receipt when no vision model has quota, or in ocr_text mode.',
+    withoutAI: 'OCR + rules, unmatched lines left for you.',
+  },
+  {
     name: 'report_review',
     what: 'Reviews problem reports; applies default-unit fixes it is sure about (background).',
     withoutAI: 'Reports wait on Admin → Reports for you to apply, reject or dismiss.',

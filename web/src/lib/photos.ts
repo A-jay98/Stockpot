@@ -25,12 +25,18 @@ export function fitWithin(width: number, height: number, max = MAX_SIDE) {
   }
 }
 
+/**
+ * Longest side for receipt photos: receipts are long and thermal print is small, so they keep more
+ * pixels than other photos (architecture-m3 §6). The server takes up to 4096 px.
+ */
+export const RECEIPT_MAX_SIDE = 2560
+
 /** Downscale and re-encode a picked image (JPEG, PNG, WebP; HEIC where the browser decodes it). */
-export async function preparePhoto(file: Blob): Promise<Blob> {
+export async function preparePhoto(file: Blob, maxSide = MAX_SIDE): Promise<Blob> {
   // from-image applies the EXIF orientation, which the re-encode would otherwise lose.
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   try {
-    const { width, height } = fitWithin(bitmap.width, bitmap.height)
+    const { width, height } = fitWithin(bitmap.width, bitmap.height, maxSide)
     if (typeof OffscreenCanvas !== 'undefined') {
       const canvas = new OffscreenCanvas(width, height)
       draw(canvas.getContext('2d'), bitmap, width, height)
@@ -76,9 +82,15 @@ export async function addPendingBlob(blob: Blob, database: StockpotDB = db): Pro
   return ref
 }
 
+export type SavePhotoOptions = {
+  /** Longest side in px (default MAX_SIDE; receipts use RECEIPT_MAX_SIDE). */
+  maxSide?: number
+  database?: StockpotDB
+}
+
 /** Prepare a picked file and queue it for upload. Returns its ref for use in commands. */
-export async function savePhoto(file: Blob, database: StockpotDB = db): Promise<string> {
-  return addPendingBlob(await preparePhoto(file), database)
+export async function savePhoto(file: Blob, opts: SavePhotoOptions = {}): Promise<string> {
+  return addPendingBlob(await preparePhoto(file, opts.maxSide), opts.database ?? db)
 }
 
 /** URL of a blob (or its thumbnail at `w` px wide). */

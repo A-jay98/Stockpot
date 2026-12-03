@@ -1,0 +1,99 @@
+{
+  "is_receipt": true,
+  "store": "No Frills",
+  "purchased_at": "2026-11-28",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "PC BLK BEANS 540ML",
+      "name": "Black beans",
+      "qty": "540",
+      "unit": "ml",
+      "count": 2,
+      "price_cents": 398,
+      "kind": "food"
+    },
+    {
+      "raw": "NN BANANAS",
+      "name": "Bananas",
+      "qty": "1.110",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 169,
+      "kind": "food"
+    },
+    {
+      "raw": "LACTANTIA 2% 2L",
+      "name": "Lactantia 2%",
+      "qty": "2",
+      "unit": "l",
+      "count": 1,
+      "price_cents": 549,
+      "kind": "food"
+    },
+    {
+      "raw": "LN GRND BEEF 2KG",
+      "name": "Lean ground beef",
+      "qty": "2",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 1799,
+      "kind": "food"
+    },
+    {
+      "raw": "DEMPSTER WW BREAD",
+      "name": "Whole wheat bread",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 349,
+      "kind": "food"
+    },
+    {
+      "raw": "GRK YOG PLAIN 750G",
+      "name": "Greek yogurt plain",
+      "qty": "750",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 499,
+      "kind": "food"
+    },
+    {
+      "raw": "BAG FEE",
+      "name": "",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 25,
+      "kind": "not_food"
+    },
+    {
+      "raw": "CILANTRO",
+      "name": "Cilantro",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 99,
+      "kind": "food"
+    },
+    {
+      "raw": "MCCAIN FRIES 1KG",
+      "name": "Fries",
+      "qty": "1",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 497,
+      "kind": "food"
+    },
+    {
+      "raw": "SC CHIPS ??",
+      "name": "Chips",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 329,
+      "kind": "food"
+    }
+  ],
+  "total_cents": 4910
+}

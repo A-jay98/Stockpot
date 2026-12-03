@@ -88,6 +88,9 @@ const brands: Brand[] = [
   { brand: 'FreshCo', names: ['freshco'], bg: '#78BE20', fg: '#111111', mono: 'F' },
   { brand: 'Metro', names: [], whole: ['metro'], bg: '#E2001A', mono: 'M', logo: 'metro' },
   { brand: 'Food Basics', names: ['food basics'], bg: '#00A94F', mono: 'FB' },
+  { brand: 'Farm Boy', names: ['farm boy', 'farmboy'], bg: '#00843D', mono: 'FB' },
+  { brand: 'Maxi', names: [], whole: ['maxi'], bg: '#E30613', mono: 'MX' },
+  { brand: 'IGA', names: ['iga extra'], whole: ['iga'], bg: '#D52B1E', mono: 'IGA' },
   {
     brand: 'T&T',
     names: ['t t', 't and t', 't t supermarket'],
@@ -133,6 +136,13 @@ const brands: Brand[] = [
   { brand: 'Penny', names: [], whole: ['penny', 'penny markt'], bg: '#CD1414', mark: 'penny' },
   { brand: 'Albert Heijn', names: ['albert heijn'], bg: '#04ACE6', mark: 'albertheijn' },
 ]
+
+/**
+ * The brands and their name aliases. `internal/capture/receipt/stores.go` keeps a Go copy for
+ * receipts; both are checked against `internal/capture/receipt/testdata/store_brands.json`.
+ */
+export const brandAliases = () =>
+  brands.map(({ brand, names, whole }) => (whole ? { brand, names, whole } : { brand, names }))
 
 const words = (s: string) =>
   normalize(s)

@@ -1,0 +1,372 @@
+{
+  "_comment": "Store brands and their name aliases, shared by web/src/features/stores/brands.ts and internal/capture/receipt/stores.go: both tests check their table equals brands and that every case maps to its brand (null: no brand).",
+  "brands": [
+    {
+      "brand": "Costco",
+      "names": [
+        "costco",
+        "costco wholesale"
+      ]
+    },
+    {
+      "brand": "Walmart",
+      "names": [
+        "walmart",
+        "wal mart"
+      ]
+    },
+    {
+      "brand": "Target",
+      "names": [
+        "target"
+      ]
+    },
+    {
+      "brand": "Sam's Club",
+      "names": [
+        "sams club",
+        "sam s club"
+      ]
+    },
+    {
+      "brand": "Whole Foods",
+      "names": [
+        "whole foods",
+        "wholefoods"
+      ]
+    },
+    {
+      "brand": "Trader Joe's",
+      "names": [
+        "trader joe",
+        "trader joes",
+        "trader joe s"
+      ]
+    },
+    {
+      "brand": "Kroger",
+      "names": [
+        "kroger"
+      ]
+    },
+    {
+      "brand": "Safeway",
+      "names": [
+        "safeway"
+      ]
+    },
+    {
+      "brand": "Loblaws",
+      "names": [
+        "loblaws",
+        "loblaw"
+      ]
+    },
+    {
+      "brand": "No Frills",
+      "names": [
+        "no frills",
+        "nofrills"
+      ]
+    },
+    {
+      "brand": "Real Canadian Superstore",
+      "names": [
+        "real canadian superstore",
+        "rcss"
+      ],
+      "whole": [
+        "superstore"
+      ]
+    },
+    {
+      "brand": "Sobeys",
+      "names": [
+        "sobeys"
+      ]
+    },
+    {
+      "brand": "Save-On-Foods",
+      "names": [
+        "save on foods"
+      ]
+    },
+    {
+      "brand": "FreshCo",
+      "names": [
+        "freshco"
+      ]
+    },
+    {
+      "brand": "Metro",
+      "names": [],
+      "whole": [
+        "metro"
+      ]
+    },
+    {
+      "brand": "Food Basics",
+      "names": [
+        "food basics"
+      ]
+    },
+    {
+      "brand": "Farm Boy",
+      "names": [
+        "farm boy",
+        "farmboy"
+      ]
+    },
+    {
+      "brand": "Maxi",
+      "names": [],
+      "whole": [
+        "maxi"
+      ]
+    },
+    {
+      "brand": "IGA",
+      "names": [
+        "iga extra"
+      ],
+      "whole": [
+        "iga"
+      ]
+    },
+    {
+      "brand": "T&T",
+      "names": [
+        "t t",
+        "t and t",
+        "t t supermarket"
+      ]
+    },
+    {
+      "brand": "H Mart",
+      "names": [
+        "h mart",
+        "hmart"
+      ]
+    },
+    {
+      "brand": "Shoppers Drug Mart",
+      "names": [
+        "shoppers drug mart"
+      ]
+    },
+    {
+      "brand": "Publix",
+      "names": [
+        "publix"
+      ]
+    },
+    {
+      "brand": "Wegmans",
+      "names": [
+        "wegmans"
+      ]
+    },
+    {
+      "brand": "Instacart",
+      "names": [
+        "instacart"
+      ]
+    },
+    {
+      "brand": "IKEA",
+      "names": [
+        "ikea"
+      ]
+    },
+    {
+      "brand": "Aldi",
+      "names": [
+        "aldi",
+        "aldi sud",
+        "aldi nord"
+      ]
+    },
+    {
+      "brand": "Lidl",
+      "names": [
+        "lidl"
+      ]
+    },
+    {
+      "brand": "Tesco",
+      "names": [
+        "tesco"
+      ]
+    },
+    {
+      "brand": "Asda",
+      "names": [
+        "asda"
+      ]
+    },
+    {
+      "brand": "Sainsbury's",
+      "names": [
+        "sainsburys",
+        "sainsbury",
+        "sainsbury s"
+      ]
+    },
+    {
+      "brand": "Waitrose",
+      "names": [
+        "waitrose"
+      ]
+    },
+    {
+      "brand": "Iceland",
+      "names": [],
+      "whole": [
+        "iceland",
+        "iceland foods"
+      ]
+    },
+    {
+      "brand": "Carrefour",
+      "names": [
+        "carrefour"
+      ]
+    },
+    {
+      "brand": "Auchan",
+      "names": [
+        "auchan"
+      ]
+    },
+    {
+      "brand": "REWE",
+      "names": [
+        "rewe"
+      ]
+    },
+    {
+      "brand": "EDEKA",
+      "names": [
+        "edeka"
+      ]
+    },
+    {
+      "brand": "Kaufland",
+      "names": [
+        "kaufland"
+      ]
+    },
+    {
+      "brand": "Penny",
+      "names": [],
+      "whole": [
+        "penny",
+        "penny markt"
+      ]
+    },
+    {
+      "brand": "Albert Heijn",
+      "names": [
+        "albert heijn"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "Costco Burnaby",
+      "brand": "Costco"
+    },
+    {
+      "name": "COSTCO WHOLESALE #535",
+      "brand": "Costco"
+    },
+    {
+      "name": "Trader Joe's",
+      "brand": "Trader Joe's"
+    },
+    {
+      "name": "T&T Supermarket",
+      "brand": "T&T"
+    },
+    {
+      "name": "Superstore",
+      "brand": "Real Canadian Superstore"
+    },
+    {
+      "name": "REAL CANADIAN SUPERSTORE #1520",
+      "brand": "Real Canadian Superstore"
+    },
+    {
+      "name": "Targets of opportunity",
+      "brand": null
+    },
+    {
+      "name": "Penny's Bakery",
+      "brand": null
+    },
+    {
+      "name": "Save On Meats",
+      "brand": null
+    },
+    {
+      "name": "Metro",
+      "brand": "Metro"
+    },
+    {
+      "name": "NO FRILLS",
+      "brand": "No Frills"
+    },
+    {
+      "name": "Joe's NOFRILLS Danforth",
+      "brand": "No Frills"
+    },
+    {
+      "name": "LOBLAWS INC",
+      "brand": "Loblaws"
+    },
+    {
+      "name": "Walmart Supercentre",
+      "brand": "Walmart"
+    },
+    {
+      "name": "WAL-MART #3045",
+      "brand": "Walmart"
+    },
+    {
+      "name": "Farm Boy",
+      "brand": "Farm Boy"
+    },
+    {
+      "name": "FARM BOY INC. #12",
+      "brand": "Farm Boy"
+    },
+    {
+      "name": "Corner shop",
+      "brand": null
+    },
+    {
+      "name": "Maxi",
+      "brand": "Maxi"
+    },
+    {
+      "name": "IGA",
+      "brand": "IGA"
+    },
+    {
+      "name": "Métro",
+      "brand": "Metro"
+    },
+    {
+      "name": "Sobeys Urban Fresh",
+      "brand": "Sobeys"
+    },
+    {
+      "name": "Save-On-Foods",
+      "brand": "Save-On-Foods"
+    },
+    {
+      "name": "Super C",
+      "brand": null
+    }
+  ]
+}

@@ -185,6 +185,25 @@ func TestCompleteMetersTheCall(t *testing.T) {
 
 const itemSchema = `{"type":"object","required":["name","qty"],"properties":{"name":{"type":"string"},"qty":{"type":"number"}},"additionalProperties":false}`
 
+func TestSanitizeBeforeCache(t *testing.T) {
+	a := newFake(t, ok(`{"name":"secret milk","qty":2}`, 5, 5))
+	e := setup(t, provider("a", a))
+	req := ask("2L milk")
+	req.Schema = json.RawMessage(itemSchema)
+	req.Feature = llm.Feature{Name: "item_parse", CacheTTL: time.Hour}
+	req.Sanitize = func(raw json.RawMessage) json.RawMessage {
+		return json.RawMessage(strings.Replace(string(raw), "secret ", "", 1))
+	}
+	resp, err := e.router.Complete(t.Context(), req)
+	if err != nil || string(resp.JSON) != `{"name":"milk","qty":2}` || resp.Text != string(resp.JSON) {
+		t.Fatalf("resp %+v err %v", resp, err)
+	}
+	var stored string
+	if err := e.pool.QueryRow(t.Context(), "SELECT response FROM llm_cache").Scan(&stored); err != nil || strings.Contains(stored, "secret") {
+		t.Fatalf("cached %q (%v)", stored, err)
+	}
+}
+
 func TestStructuredOutput(t *testing.T) {
 	a := newFake(t, ok("```json\n{\"name\": \"milk\", \"qty\": 2}\n```", 5, 5))
 	b := newFake(t, ok(`{"name":"eggs","qty":12}`, 5, 5))

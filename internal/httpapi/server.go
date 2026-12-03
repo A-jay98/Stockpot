@@ -56,6 +56,8 @@ type Deps struct {
 	// QuickAdd serves /api/v1/capture/{options,parse-text,transcribe}; nil
 	// answers 503 llm_unavailable (and no voice).
 	QuickAdd QuickAdd
+	// Receipts serves /api/v1/admin/capture*; nil answers 503.
+	Receipts ReceiptAdmin
 }
 
 // Server implements StrictServerInterface. Handlers live in one file per
@@ -79,6 +81,7 @@ type Server struct {
 	recipes   RecipeAssistant
 	barcodes  BarcodeService
 	quickAdd  QuickAdd
+	receipts  ReceiptAdmin
 	now       func() time.Time
 }
 
@@ -88,7 +91,7 @@ var _ StrictServerInterface = (*Server)(nil)
 func NewServer(d Deps) *Server {
 	return &Server{
 		checks: d.Checks, admin: d.Admin, identity: d.Identity, llm: d.LLM,
-		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, barcodes: d.Barcodes, quickAdd: d.QuickAdd, now: time.Now,
+		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, barcodes: d.Barcodes, receipts: d.Receipts, quickAdd: d.QuickAdd, now: time.Now,
 	}
 }
 

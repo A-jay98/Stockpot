@@ -1,0 +1,99 @@
+{
+  "is_receipt": true,
+  "store": "Loblaws",
+  "purchased_at": "2026-11-30",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "PC ORG BABY SPINACH 312G",
+      "name": "Organic baby spinach",
+      "qty": "312",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 599,
+      "kind": "food"
+    },
+    {
+      "raw": "CHKN BRST BNLS SKNLS",
+      "name": "Chicken breast boneless skinless",
+      "qty": "1.284",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 1979,
+      "kind": "food"
+    },
+    {
+      "raw": "PC FREE RANGE LG EGGS 12CT",
+      "name": "Free range large eggs",
+      "qty": "12",
+      "unit": "ea",
+      "count": 1,
+      "price_cents": 529,
+      "kind": "food"
+    },
+    {
+      "raw": "AVOC",
+      "name": "Avocados",
+      "qty": "",
+      "unit": "",
+      "count": 3,
+      "price_cents": 179,
+      "kind": "food"
+    },
+    {
+      "raw": "BLUEB 510G",
+      "name": "Blueberries",
+      "qty": "510",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 699,
+      "kind": "food"
+    },
+    {
+      "raw": "PC SPGHT 900G",
+      "name": "Spaghetti",
+      "qty": "900",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 249,
+      "kind": "food"
+    },
+    {
+      "raw": "PC STRAINED TOMS 680ML",
+      "name": "Strained tomatoes",
+      "qty": "680",
+      "unit": "ml",
+      "count": 1,
+      "price_cents": 279,
+      "kind": "food"
+    },
+    {
+      "raw": "PARM GRATED 250G",
+      "name": "Parmesan grated",
+      "qty": "250",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 799,
+      "kind": "food"
+    },
+    {
+      "raw": "DEP 2L",
+      "name": "",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 10,
+      "kind": "not_food"
+    },
+    {
+      "raw": "INSTANT SAVINGS",
+      "name": "",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": -150,
+      "kind": "not_food"
+    }
+  ],
+  "total_cents": 5370
+}
