@@ -444,6 +444,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/capture/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What quick add can do right now
+         * @description `voice` is true when `flag.voice_input` is on and some LLM provider
+         *     can transcribe; the Type tab hides "Hold to dictate" otherwise.
+         */
+        get: operations["getCaptureOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/capture/parse-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Place typed quick-add lines the client could not match
+         * @description The client parses and matches typed text itself; only lines with no
+         *     product or ingredient come here. The resolver goes first, the rest
+         *     go to the LLM feature `capture_text` (7-day cache) with ingredient and
+         *     category slugs restricted to the registry. Lines it could not place
+         *     are left out. 503 `llm_unavailable` when nothing could be placed and
+         *     the LLM is unavailable (the lines stay "Name it").
+         */
+        post: operations["parseCaptureText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/capture/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn a dictated list into text
+         * @description Raw recording from MediaRecorder (webm/opus, mp4/aac or ogg/opus), at
+         *     most 2 MB (clients stop at 60 s). Sent to the LLM feature
+         *     `capture_transcribe`; the audio is never stored. 503 `llm_unavailable`
+         *     when `flag.voice_input` is off or no provider can transcribe.
+         */
+        post: operations["transcribeCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/capture": {
         parameters: {
             query?: never;
@@ -2763,6 +2832,34 @@ export interface components {
             locationId?: string | null;
             amounts?: string[];
         } | null;
+        CaptureOptions: {
+            voice: boolean;
+        };
+        CaptureTextRequest: {
+            lines: string[];
+        };
+        CaptureTextResult: {
+            items: components["schemas"]["CaptureTextGuess"][];
+        };
+        /** @description What one request line is. `index` is its position in the request. */
+        CaptureTextGuess: {
+            index: number;
+            name: string;
+            /** Format: uuid */
+            ingredientId?: string | null;
+            /** Format: uuid */
+            categoryId?: string | null;
+            /** @enum {string|null} */
+            locationKind?: "fridge" | "freezer" | "pantry" | null;
+            qty?: string | null;
+            unit?: string | null;
+            /** @enum {string} */
+            source: "rule" | "llm";
+            confidence: number;
+        };
+        CaptureTranscript: {
+            text: string;
+        };
         /** @description One line of a new capture (client-parsed text, voice or scans). */
         CaptureLineInput: {
             /** Format: uuid */
@@ -2790,6 +2887,11 @@ export interface components {
             expiryKind?: "use_by" | "best_before" | null;
             /** @enum {string|null} */
             amountKind?: "exact" | "portions" | "level" | null;
+            /**
+             * @description How full a rough (amountKind level) item starts; full when unset.
+             * @enum {string|null}
+             */
+            level?: "full" | "most" | "half" | "low" | "almost_out" | null;
             split?: components["schemas"]["CaptureSplit"];
             /** @enum {string|null} */
             state?: "proposed" | "needs_you" | "skipped" | null;
@@ -2850,6 +2952,11 @@ export interface components {
                 count?: number | null;
                 /** @enum {string} */
                 amountKind?: "exact" | "portions" | "level";
+                /**
+                 * @description How full a rough (amountKind level) item starts; full when unset.
+                 * @enum {string|null}
+                 */
+                level?: "full" | "most" | "half" | "low" | "almost_out" | null;
                 /** Format: uuid */
                 locationId?: string | null;
                 /** Format: date */
@@ -2903,6 +3010,11 @@ export interface components {
                 expiryKind?: "use_by" | "best_before" | null;
                 /** @enum {string|null} */
                 amountKind?: "exact" | "portions" | "level" | null;
+                /**
+                 * @description How full a rough (amountKind level) item starts; full when unset.
+                 * @enum {string|null}
+                 */
+                level?: "full" | "most" | "half" | "low" | "almost_out" | null;
                 split?: components["schemas"]["CaptureSplit"];
                 /** @enum {string|null} */
                 state?: "proposed" | "needs_you" | "skipped" | null;
@@ -5047,6 +5159,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminBarcodes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCaptureOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureOptions"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    parseCaptureText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureTextRequest"];
+            };
+        };
+        responses: {
+            /** @description What each placed line is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureTextResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    transcribeCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "audio/*": string;
+            };
+        };
+        responses: {
+            /** @description The transcript */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureTranscript"];
                 };
             };
             default: components["responses"]["Problem"];

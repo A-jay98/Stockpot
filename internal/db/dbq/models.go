@@ -201,6 +201,7 @@ type CaptureLine struct {
 	StockItemIds    []uuid.UUID
 	ShoppingItemID  *uuid.UUID
 	Barcode         *string
+	Level           *string
 }
 
 type CaptureLog struct {

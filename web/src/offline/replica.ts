@@ -352,6 +352,8 @@ export type CaptureLine = Base & {
   expiresOn: string | null
   expiryKind: 'use_by' | 'best_before' | null
   amountKind: StockItem['amountKind']
+  /** How full a rough (level) line starts; null/absent is full. */
+  level?: StockLevel | null
   split: CaptureSplit | null
   state: CaptureLineState
   stockItemIds: string[]

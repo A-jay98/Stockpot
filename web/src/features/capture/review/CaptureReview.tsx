@@ -121,6 +121,8 @@ type RowProps = {
   line: CaptureLine
   entry?: PlanEntry
   onOpen: () => void
+  /** Include or leave out; default: update the saved line. */
+  onToggle?: () => void
   locations: ReturnType<typeof useLocations>
   icon: string
   product?: Product
@@ -128,10 +130,12 @@ type RowProps = {
   committed: boolean
 }
 
-function LineRow({
+/** One line of the review list (also the Type tab's live list, before anything is saved). */
+export function LineRow({
   line,
   entry,
   onOpen,
+  onToggle,
   locations,
   icon,
   product,
@@ -192,11 +196,13 @@ function LineRow({
           aria-label={`Include ${productName ?? line.name}`}
           aria-pressed={on}
           disabled={committed}
-          onClick={() =>
-            void dispatch('capture.line.update', {
-              id: line.id,
-              state: on ? 'skipped' : 'proposed',
-            })
+          onClick={
+            onToggle ??
+            (() =>
+              void dispatch('capture.line.update', {
+                id: line.id,
+                state: on ? 'skipped' : 'proposed',
+              }))
           }
           className={cn(
             'grid size-[22px] shrink-0 place-items-center rounded-[7px] border-2 p-0 text-on-brand [&_svg]:size-3.5 [&_svg]:stroke-3',
@@ -265,12 +271,21 @@ function LineRow({
  * The review list every capture ends in (architecture-m3 §4): check, fix, move or split each line,
  * then "Add N items" commits them in one go.
  */
-export function CaptureReview({ capture, lines }: { capture: Capture; lines: CaptureLine[] }) {
+export function CaptureReview({
+  capture,
+  lines,
+  openLine: initial,
+}: {
+  capture: Capture
+  lines: CaptureLine[]
+  /** A line to open first (the Type tab's "tap to fix"). */
+  openLine?: string
+}) {
   const products = useProducts()
   const locations = useLocations()
   const categories = useCategories()
   const icons = useIconLookup()
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(initial ?? null)
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const plan = useMemo(
     () =>

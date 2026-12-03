@@ -467,3 +467,27 @@ func TestLineUpdateAndReceiptFlagOff(t *testing.T) {
 		t.Fatalf("receipt with the flag off: %s", st)
 	}
 }
+
+// A typed "half a bottle of olive oil" starts half full; a level without one starts full.
+func TestLevelLines(t *testing.T) {
+	e := newEnv(t)
+	half := line("raw", "half a bottle of olive oil", "name", "Olive oil", "amountKind", "level", "level", "half")
+	some := line("raw", "some onions", "name", "Onions", "amountKind", "level")
+	id := e.capture(t, nil, half, some)
+	e.ok(t, "capture.line.update", map[string]any{"id": some["id"], "level": "most"})
+	e.ok(t, "capture.line.update", map[string]any{"id": some["id"], "level": nil})
+	if r := e.apply(t, cmd("capture.line.add", map[string]any{"id": uuid.New(), "captureId": id, "raw": "x", "level": "lots"})); r.Status != commands.StatusRejected {
+		t.Fatalf("bad level: %+v", r)
+	}
+	e.ok(t, "capture.commit", map[string]any{"id": id, "lines": []any{half["id"], some["id"]}})
+	level := func(l map[string]any) string {
+		var v string
+		if err := e.pool.QueryRow(t.Context(), `SELECT level FROM stock_item WHERE capture_line_id = $1`, l["id"]).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if level(half) != "half" || level(some) != "full" {
+		t.Fatalf("levels %s %s", level(half), level(some))
+	}
+}

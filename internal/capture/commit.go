@@ -44,6 +44,7 @@ type line struct {
 	ExpiresOn  *time.Time
 	ExpiryKind *string
 	AmountKind string
+	Level      *string
 	Split      *splitJSON
 	State      string
 	Barcode    *string
@@ -52,7 +53,7 @@ type line struct {
 }
 
 const lineCols = `id, raw, name, qty::text, unit, count, kind, product_id, ingredient_id, location_id, expires_on, expiry_kind,
-	amount_kind, split, state, barcode, stock_item_ids, shopping_item_id`
+	amount_kind, level, split, state, barcode, stock_item_ids, shopping_item_id`
 
 func scanLines(rows pgx.Rows) ([]line, error) {
 	defer rows.Close()
@@ -61,7 +62,7 @@ func scanLines(rows pgx.Rows) ([]line, error) {
 		var l line
 		var split []byte
 		if err := rows.Scan(&l.ID, &l.Raw, &l.Name, &l.Qty, &l.Unit, &l.Count, &l.Kind, &l.Product, &l.Ingredient, &l.Location,
-			&l.ExpiresOn, &l.ExpiryKind, &l.AmountKind, &split, &l.State, &l.Barcode, &l.Items, &l.ShopItem); err != nil {
+			&l.ExpiresOn, &l.ExpiryKind, &l.AmountKind, &l.Level, &split, &l.State, &l.Barcode, &l.Items, &l.ShopItem); err != nil {
 			return nil, err
 		}
 		if len(split) > 0 && string(split) != "null" {
@@ -245,7 +246,8 @@ type productDefaults struct {
 }
 
 // amountOf is what a line adds: its own amount (count × qty), else the
-// product's usual amount, else count × 1 ea. A rough level starts full.
+// product's usual amount, else count × 1 ea. A rough level starts as the
+// line says, else full.
 // Mirrored by lineAmount in web/src/features/capture/plan.ts.
 func amountOf(ctx context.Context, tx pgx.Tx, l line, d productDefaults) (inventory.Amount, error) {
 	a := inventory.Amount{Kind: l.AmountKind}
@@ -253,6 +255,9 @@ func amountOf(ctx context.Context, tx pgx.Tx, l line, d productDefaults) (invent
 	switch l.AmountKind {
 	case "level":
 		a.Level = ptr("full")
+		if l.Level != nil {
+			a.Level = l.Level
+		}
 	case "portions":
 		n := count
 		if l.Qty != nil && l.Unit == nil {

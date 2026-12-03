@@ -35,6 +35,16 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
     withoutAI: 'Reels import from the caption alone.',
   },
   {
+    name: 'capture_text',
+    what: 'Quick add → Type: names and places typed items nothing on the phone matched (7-day cache).',
+    withoutAI: 'Rules match what they can; other items are added under the name you typed.',
+  },
+  {
+    name: 'capture_transcribe',
+    what: 'Quick add → "Hold to dictate": turns the recording into text (audio is never stored).',
+    withoutAI: "The mic button hides; type the list or use the keyboard's mic.",
+  },
+  {
     name: 'recipes_substitute',
     what: '"Find a swap" for a missing ingredient, using only what is in stock.',
     withoutAI: 'Seeded swaps still show; swap it by hand while you cook.',
