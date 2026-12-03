@@ -203,6 +203,22 @@ type CaptureLine struct {
 	Barcode         *string
 }
 
+type CaptureLog struct {
+	ID        int64
+	CreatedAt time.Time
+	CaptureID uuid.UUID
+	Attempt   int32
+	Step      string
+	Outcome   string
+	Detail    *string
+	Provider  *string
+	Model     *string
+	LatencyMs *int32
+	Cached    bool
+	Request   *string
+	Response  *string
+}
+
 type Category struct {
 	ID          uuid.UUID
 	HouseholdID *uuid.UUID
@@ -502,6 +518,17 @@ type Purchase struct {
 	Unit           *string
 	BoughtAt       time.Time
 	CaptureLineID  *uuid.UUID
+}
+
+type ReceiptAlias struct {
+	ID          uuid.UUID
+	HouseholdID uuid.UUID
+	StoreID     *uuid.UUID
+	Key         string
+	ProductID   uuid.UUID
+	Hits        int32
+	CreatedAt   time.Time
+	LastUsedAt  time.Time
 }
 
 type Recipe struct {

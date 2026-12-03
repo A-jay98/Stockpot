@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest'
+import fixture from '../../../../internal/capture/receipt/testdata/store_brands.json'
 import { listQty } from '../catalog/suggest'
-import { brandOf, nameWithoutBrand, storeLook } from './brands'
+import { brandAliases, brandOf, nameWithoutBrand, storeLook } from './brands'
+
+test('brand aliases match the table the receipt reader uses', () => {
+  expect(brandAliases()).toEqual(fixture.brands)
+  for (const c of fixture.cases) expect(brandOf(c.name)?.brand ?? null, c.name).toBe(c.brand)
+})
 
 test('well-known stores match by name words, others get initials and a steady colour', () => {
   expect(brandOf('Costco Burnaby')?.brand).toBe('Costco')

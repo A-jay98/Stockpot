@@ -1,0 +1,25 @@
+METRO
+METRO PLUS DU FORT
+1600 RUE ST-HUBERT, MONTREAL QC
+TPS: 123456789 RT0001
+TVQ: 1234567890 TQ0001
+
+LAIT 2% NATREL 2L             5.79
+BANANES
+1,014 kg @ 1,74 $/kg          1,76
+FROMAGE CHEDDAR DOUX 400G     7,99
+POUL POITRINE DESOS
+1,520 kg @ 17,61 $/kg        26,77
+PAIN BLANC TRANCHE            3,49
+CONSIGNE                      0,10
+YOGOURT GREC NATURE 750G      5,49
+RABAIS MEMBRE                -1,00
+SOUS-TOTAL                   48,39
+TPS                           0,01
+TVQ                           0,01
+TOTAL                        48,41
+INTERAC                      48,41
+CARTE ************3344
+APPROUVE  NO 004421
+2026-11-29  10:14
+MERCI DE VOTRE VISITE

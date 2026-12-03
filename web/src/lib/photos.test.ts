@@ -10,6 +10,7 @@ import {
   blobUrl,
   fitWithin,
   MAX_UPLOAD_ATTEMPTS,
+  RECEIPT_MAX_SIDE,
   sha256Hex,
   sweepPendingBlobs,
 } from './photos'
@@ -71,6 +72,8 @@ test('fitWithin keeps the aspect ratio and never upscales', () => {
   expect(fitWithin(3024, 4032)).toEqual({ width: 1536, height: 2048 })
   expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 })
   expect(fitWithin(10000, 1)).toEqual({ width: 2048, height: 1 })
+  // Receipts keep more pixels.
+  expect(fitWithin(3024, 4032, RECEIPT_MAX_SIDE)).toEqual({ width: 1920, height: 2560 })
 })
 
 test('the ref is the SHA-256 of the bytes, as the server computes it', async () => {

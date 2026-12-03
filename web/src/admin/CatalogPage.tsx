@@ -3,7 +3,6 @@ import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { Badge, type BadgeProps, Button, Input, toast } from '../ui'
 import { type Setting, useSettings } from './api'
-import { BarcodeTiles } from './BarcodeTiles'
 import {
   type EnrichRun,
   useCatalog,
@@ -159,8 +158,6 @@ export function CatalogPage() {
               }
             />
           </div>
-          {/* Also in the Capture admin slot: remove here when m3-3 routes that page. */}
-          <BarcodeTiles />
 
           <Section title="Runs">
             <Table aria-label="Enrichment runs">
