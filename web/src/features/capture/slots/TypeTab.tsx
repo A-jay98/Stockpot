@@ -2,6 +2,7 @@ import { Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { v4 as uuidv4, v5 as uuidv5, v7 as uuidv7 } from 'uuid'
+import { ApiError } from '../../../api/problem'
 import { dispatch } from '../../../offline/outbox'
 import { useOnline } from '../../../pwa/useOnline'
 import { Button, Textarea, toast } from '../../../ui'
@@ -103,9 +104,11 @@ export function TypeTab() {
             return next
           })
         })
-        .catch(() => {
+        .catch((e: unknown) => {
           if (ctl.signal.aborted) return
-          // Unavailable or offline: keep them as typed, don't ask again for these names.
+          // The server answered that it can't place them (AI unavailable, bad request): keep them
+          // as typed and don't ask again. A network or server error leaves them to the next pause.
+          if (!(e instanceof ApiError) || (e.status >= 500 && e.status !== 503)) return
           setGuesses((prev) => {
             const next = new Map(prev)
             for (const n of names) next.set(guessKey(n), null)

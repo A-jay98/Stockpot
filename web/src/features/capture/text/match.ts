@@ -73,13 +73,16 @@ export function unmatched(drafts: Draft[]): string[] {
   for (const d of drafts) {
     if (d.productId || d.ingredientId || !d.name) continue
     const k = guessKey(d.name)
-    if (!out.has(k)) out.set(k, d.name)
+    if (!out.has(k)) out.set(k, d.name.slice(0, MAX_NAME))
   }
   return [...out.values()]
 }
 
 /** The key a server guess is remembered under: the name as sent. */
-export const guessKey = (name: string) => name.trim().toLowerCase()
+/** The server takes names up to this long; longer ones are sent (and remembered) cut. */
+const MAX_NAME = 200
+
+export const guessKey = (name: string) => name.slice(0, MAX_NAME).trim().toLowerCase()
 
 /** Applies the server's guesses (by the name that was sent) to drafts that matched nothing. */
 export function applyGuesses(

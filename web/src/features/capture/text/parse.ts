@@ -143,13 +143,13 @@ const MONTHS = [
 ] as const
 const MONTH = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?`
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
-const WEEKDAY = String.raw`(?:sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)`
-const ORD = String.raw`(?:st|nd|rd|th)?`
+const WEEKDAY = `(?:sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)`
+const ORD = `(?:st|nd|rd|th)?`
 const SPAN = String.raw`(?:${NUM}|an?)\s*(?:days?|weeks?|wks?|months?)`
 
 /** Anything a date can be, after "use by" and friends. */
 const DATE = [
-  String.raw`today|tonight|tomorrow|tmrw?`,
+  `today|tonight|tomorrow|tmrw?`,
   String.raw`(?:(?:this|next|on)\s+)?${WEEKDAY}`,
   String.raw`${MONTH}\s*\d{1,2}${ORD}(?:,?\s*\d{4})?`,
   String.raw`\d{1,2}${ORD}\s*(?:of\s+)?${MONTH}(?:,?\s*\d{4})?`,
@@ -242,7 +242,7 @@ export function readDate(
     if (m[1] === 'next' && ahead === 0) ahead = 7
     return { on: addDays(today, ahead) }
   }
-  m = new RegExp(String.raw`^(?:in |within )?(${SPAN})$`, 'u').exec(p)
+  m = new RegExp(`^(?:in |within )?(${SPAN})$`, 'u').exec(p)
   if (m) {
     const on = spanDays(m[1] as string, today)
     return on ? { on } : null
