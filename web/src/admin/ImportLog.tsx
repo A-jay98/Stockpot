@@ -50,28 +50,36 @@ function Entry({ e }: { e: AdminImportLogEntry }) {
   )
 }
 
-/** What an import did, step by step: downloads, transcripts, prompts and raw AI replies. */
-export function ImportLogDialog({
-  item,
+type LogQuery = {
+  data?: AdminImportLogEntry[]
+  error: unknown
+  isPending: boolean
+}
+
+/** A step log (imports, receipt reads): each attempt's steps, prompts and raw replies. */
+export function StepLogDialog({
+  open,
+  title,
+  description,
+  query,
   onClose,
 }: {
-  item: AdminRecipeImport | null
+  open: boolean
+  title: string
+  description: string
+  query: LogQuery
   onClose: () => void
 }) {
-  const { data, error, isPending } = useImportLog(item?.id ?? null)
+  const { data, error, isPending } = query
   return (
-    <Dialog open={item !== null} onOpenChange={(open) => !open && onClose()}>
-      {item ? (
-        <DialogContent
-          title="Import log"
-          description={`${item.kind} · ${item.input ?? item.id}`}
-          className="max-w-[760px]"
-        >
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      {open ? (
+        <DialogContent title={title} description={description} className="max-w-[760px]">
           {error ? <ErrorNote error={error} /> : null}
           {isPending ? <p className="t-body-sm m-0 text-ink-muted">Loading…</p> : null}
           {data && data.length === 0 ? (
             <p className="t-body-sm m-0 text-ink-muted">
-              Nothing logged for this import (it ran before the log existed, or the log was pruned).
+              Nothing logged for this one (it ran before the log existed, or the log was pruned).
             </p>
           ) : null}
           {data && data.length > 0 ? (
@@ -85,5 +93,25 @@ export function ImportLogDialog({
         </DialogContent>
       ) : null}
     </Dialog>
+  )
+}
+
+/** What an import did, step by step: downloads, transcripts, prompts and raw AI replies. */
+export function ImportLogDialog({
+  item,
+  onClose,
+}: {
+  item: AdminRecipeImport | null
+  onClose: () => void
+}) {
+  const query = useImportLog(item?.id ?? null)
+  return (
+    <StepLogDialog
+      open={item !== null}
+      title="Import log"
+      description={item ? `${item.kind} · ${item.input ?? item.id}` : ''}
+      query={query}
+      onClose={onClose}
+    />
   )
 }

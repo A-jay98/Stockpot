@@ -19,8 +19,8 @@ import (
 	"github.com/a-jay98/stockpot/internal/settings"
 )
 
-// FlagReceipt gates receipt reading. Until m3-3 lands the reader, the job
-// marks receipts as needing input, so the flow is testable end to end.
+// FlagReceipt gates receipt reading. Off, new receipts go straight to
+// needs_input ("Type the items instead").
 var FlagReceipt = settings.Define(settings.Def[bool]{
 	Key:         "flag.capture_receipt",
 	Default:     false,
@@ -78,8 +78,11 @@ type Deps struct {
 	Settings *settings.Store
 	// Resolver links products created from capture lines to ingredients.
 	Resolver catalog.Resolver
-	// Aliases learns receipt lines; nil until the receipt reader provides it.
+	// Aliases learns receipt lines (receipt.Service); nil learns nothing.
 	Aliases AliasLearner
+	// Receipts reads receipt captures (receipt.Service); nil hands every
+	// receipt back to the user.
+	Receipts ReceiptReader
 }
 
 // Service owns the capture commands and the receipt job.
@@ -106,6 +109,7 @@ func (s *Service) Register(r *commands.Registry) {
 	commands.Register(r, "capture.line.update", s.lineUpdate)
 	commands.Register(r, "capture.line.add", s.lineAdd)
 	commands.Register(r, "capture.cancel", s.cancel)
+	commands.Register(r, "capture.store.set", s.storeSet)
 	commands.Register(r, "capture.commit", s.commit)
 	commands.Register(r, "capture.undo", s.undo)
 }

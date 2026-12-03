@@ -321,8 +321,16 @@ export type Capture = Base & {
   undoneAt: string | null
 }
 
-/** `capture_line.split` (snake_case jsonb). */
-export type CaptureSplit = { parts: number; location_id?: string | null; amounts?: string[] }
+/**
+ * `capture_line.split` (snake_case jsonb). `suggested`: the receipt reader proposes cutting a big
+ * meat or fish pack into that many portions; it applies once the user takes it (parts ≥ 2).
+ */
+export type CaptureSplit = {
+  parts: number
+  location_id?: string | null
+  amounts?: string[]
+  suggested?: number
+}
 
 export type CaptureLineState = 'proposed' | 'needs_you' | 'skipped' | 'added'
 

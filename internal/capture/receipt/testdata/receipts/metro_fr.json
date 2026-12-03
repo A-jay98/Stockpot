@@ -1,0 +1,72 @@
+{
+  "is_receipt": true,
+  "store": "Metro",
+  "purchased_at": "2026-11-29",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "LAIT 2% NATREL 2L",
+      "name": "Lait 2% natrel",
+      "qty": "2",
+      "unit": "l",
+      "count": 1,
+      "price_cents": 579,
+      "kind": "food"
+    },
+    {
+      "raw": "BANANES",
+      "name": "Bananes",
+      "qty": "1.014",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 176,
+      "kind": "food"
+    },
+    {
+      "raw": "FROMAGE CHEDDAR DOUX 400G",
+      "name": "Fromage cheddar doux",
+      "qty": "400",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 799,
+      "kind": "food"
+    },
+    {
+      "raw": "POUL POITRINE DESOS",
+      "name": "Poulet poitrine desos",
+      "qty": "1.520",
+      "unit": "kg",
+      "count": 1,
+      "price_cents": 2677,
+      "kind": "food"
+    },
+    {
+      "raw": "PAIN BLANC TRANCHE",
+      "name": "Pain blanc tranche",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 349,
+      "kind": "food"
+    },
+    {
+      "raw": "CONSIGNE",
+      "name": "",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 10,
+      "kind": "not_food"
+    },
+    {
+      "raw": "YOGOURT GREC NATURE 750G",
+      "name": "Yogourt grec nature",
+      "qty": "750",
+      "unit": "g",
+      "count": 1,
+      "price_cents": 549,
+      "kind": "food"
+    }
+  ],
+  "total_cents": 4841
+}

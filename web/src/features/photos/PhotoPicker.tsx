@@ -8,6 +8,12 @@ export type PhotoPickerProps = {
   onPicked: (refs: string[]) => void
   /** Allow several photos from the library at once (default true). */
   multiple?: boolean
+  /** Longest side to keep, in px (default the photo limit; receipts keep more). */
+  maxSide?: number
+  /** Labels of the two buttons. */
+  cameraLabel?: string
+  libraryLabel?: string
+  disabled?: boolean
   className?: string
 }
 
@@ -18,7 +24,16 @@ const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif'
  * metadata and queued for upload on the device, so this works offline; `onPicked` gets refs to
  * use in commands straight away.
  */
-export function PhotoPicker({ onPicked, multiple = true, className }: PhotoPickerProps) {
+export function PhotoPicker({
+  onPicked,
+  multiple = true,
+  maxSide,
+  cameraLabel = 'Take photo',
+  libraryLabel,
+  disabled,
+  className,
+}: PhotoPickerProps) {
+  const library_ = libraryLabel ?? (multiple ? 'Choose photos' : 'Choose photo')
   const camera = useRef<HTMLInputElement>(null)
   const library = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -33,7 +48,7 @@ export function PhotoPicker({ onPicked, multiple = true, className }: PhotoPicke
     let failed = 0
     for (const file of files) {
       try {
-        refs.push(await savePhoto(file))
+        refs.push(await savePhoto(file, { maxSide }))
       } catch {
         failed++
       }
@@ -51,13 +66,21 @@ export function PhotoPicker({ onPicked, multiple = true, className }: PhotoPicke
 
   return (
     <div className={cn('flex gap-2', className)} aria-busy={busy}>
-      <Button variant="secondary" disabled={busy} onClick={() => camera.current?.click()}>
+      <Button
+        variant="secondary"
+        disabled={busy || disabled}
+        onClick={() => camera.current?.click()}
+      >
         <Camera aria-hidden />
-        Take photo
+        {cameraLabel}
       </Button>
-      <Button variant="secondary" disabled={busy} onClick={() => library.current?.click()}>
+      <Button
+        variant="secondary"
+        disabled={busy || disabled}
+        onClick={() => library.current?.click()}
+      >
         <ImagePlus aria-hidden />
-        {multiple ? 'Choose photos' : 'Choose photo'}
+        {library_}
       </Button>
       <input
         ref={camera}
@@ -65,7 +88,7 @@ export function PhotoPicker({ onPicked, multiple = true, className }: PhotoPicke
         accept={ACCEPT}
         capture="environment"
         hidden
-        aria-label="Take photo"
+        aria-label={cameraLabel}
         onChange={onChange}
       />
       <input
@@ -74,7 +97,7 @@ export function PhotoPicker({ onPicked, multiple = true, className }: PhotoPicke
         accept={ACCEPT}
         multiple={multiple}
         hidden
-        aria-label={multiple ? 'Choose photos' : 'Choose photo'}
+        aria-label={library_}
         onChange={onChange}
       />
     </div>

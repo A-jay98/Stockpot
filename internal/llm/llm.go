@@ -148,6 +148,10 @@ type Request struct {
 	// say (e.g. a translation kept every line). A rejected reply counts as
 	// ErrBadOutput: it is not cached and the next provider is tried.
 	Check func(json.RawMessage) error
+	// Sanitize, when set, rewrites a schema-valid reply before it is checked,
+	// cached or returned (e.g. drops data that must never be stored). The
+	// result must still match the schema.
+	Sanitize func(json.RawMessage) json.RawMessage
 }
 
 // NeedsVision reports whether any message carries an image.
