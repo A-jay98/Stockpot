@@ -81,12 +81,15 @@ const times = (q: string, n: number) => {
   return r && n > 1 ? format({ n: r.n * BigInt(n), d: r.d }) : q
 }
 
-/** What a line adds: its own amount (count × qty), else the product's usual one, else count × 1 ea. */
+/**
+ * What a line adds: its own amount (count × qty), else the product's usual one, else count × 1 ea.
+ * A rough level starts as the line says, else full.
+ */
 export function lineAmount(l: CaptureLine, product?: Product): Amount {
   const count = Math.max(l.count || 1, 1)
   switch (l.amountKind) {
     case 'level':
-      return { amountKind: 'level', level: 'full' }
+      return { amountKind: 'level', level: l.level ?? 'full' }
     case 'portions': {
       const q = l.qty && !l.unit ? Number.parseInt(l.qty, 10) : 0
       return { amountKind: 'portions', portions: q > 0 ? q * count : count }

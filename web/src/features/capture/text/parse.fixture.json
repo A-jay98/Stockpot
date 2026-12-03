@@ -1,0 +1,595 @@
+{
+  "today": "2026-12-02",
+  "cases": [
+    {
+      "text": "2L milk, dozen eggs, 1kg chicken thighs use by friday, cilantro, bag of frozen dumplings",
+      "items": [
+        {
+          "name": "Milk",
+          "qty": "2",
+          "unit": "l"
+        },
+        {
+          "name": "Eggs",
+          "qty": "12",
+          "unit": "ea"
+        },
+        {
+          "name": "Chicken thighs",
+          "qty": "1",
+          "unit": "kg",
+          "expiresOn": "2026-12-04",
+          "expiryKind": "use_by"
+        },
+        {
+          "name": "Cilantro"
+        },
+        {
+          "name": "Dumplings",
+          "qty": "1",
+          "unit": "bag",
+          "location": "freezer"
+        }
+      ],
+      "note": "the mockup sentence"
+    },
+    {
+      "text": "salt and pepper",
+      "items": [
+        {
+          "name": "Salt and pepper"
+        }
+      ],
+      "note": "a known pair stays one item"
+    },
+    {
+      "text": "frozen dumplings",
+      "items": [
+        {
+          "name": "Dumplings",
+          "location": "freezer"
+        }
+      ],
+      "note": "frozen X: X in the freezer"
+    },
+    {
+      "text": "some onions",
+      "items": [
+        {
+          "name": "Onions",
+          "level": "full"
+        }
+      ],
+      "note": "never force counting"
+    },
+    {
+      "text": "half a bottle of olive oil",
+      "items": [
+        {
+          "name": "Olive oil",
+          "level": "half"
+        }
+      ]
+    },
+    {
+      "text": "milk exp 12/05",
+      "items": [
+        {
+          "name": "Milk",
+          "expiresOn": "2026-12-05",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "no year: the nearer reading"
+    },
+    {
+      "text": "eggs and bacon",
+      "items": [
+        {
+          "name": "Eggs"
+        },
+        {
+          "name": "Bacon"
+        }
+      ]
+    },
+    {
+      "text": "bread; butter\ncheese",
+      "items": [
+        {
+          "name": "Bread"
+        },
+        {
+          "name": "Butter"
+        },
+        {
+          "name": "Cheese"
+        }
+      ]
+    },
+    {
+      "text": "2 cans of chickpeas",
+      "items": [
+        {
+          "name": "Chickpeas",
+          "qty": "2",
+          "unit": "can"
+        }
+      ]
+    },
+    {
+      "text": "a bag of rice",
+      "items": [
+        {
+          "name": "Rice",
+          "qty": "1",
+          "unit": "bag"
+        }
+      ]
+    },
+    {
+      "text": "half dozen eggs",
+      "items": [
+        {
+          "name": "Eggs",
+          "qty": "6",
+          "unit": "ea"
+        }
+      ]
+    },
+    {
+      "text": "2 dozen eggs",
+      "items": [
+        {
+          "name": "Eggs",
+          "qty": "24",
+          "unit": "ea"
+        }
+      ]
+    },
+    {
+      "text": "yogurt x6",
+      "items": [
+        {
+          "name": "Yogurt",
+          "qty": "6"
+        }
+      ]
+    },
+    {
+      "text": "6x yogurt",
+      "items": [
+        {
+          "name": "Yogurt",
+          "qty": "6"
+        }
+      ]
+    },
+    {
+      "text": "milk 2l",
+      "items": [
+        {
+          "name": "Milk",
+          "qty": "2",
+          "unit": "l"
+        }
+      ]
+    },
+    {
+      "text": "500 g ground beef",
+      "items": [
+        {
+          "name": "Ground beef",
+          "qty": "500",
+          "unit": "g"
+        }
+      ]
+    },
+    {
+      "text": "2 x 500g ground beef",
+      "items": [
+        {
+          "name": "Ground beef",
+          "qty": "500",
+          "unit": "g",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "text": "1,5 kg potatoes",
+      "items": [
+        {
+          "name": "Potatoes",
+          "qty": "1.5",
+          "unit": "kg"
+        }
+      ],
+      "note": "a decimal comma doesn't split"
+    },
+    {
+      "text": "1.5kg potatoes",
+      "items": [
+        {
+          "name": "Potatoes",
+          "qty": "1.5",
+          "unit": "kg"
+        }
+      ]
+    },
+    {
+      "text": "three apples",
+      "items": [
+        {
+          "name": "Apples",
+          "qty": "3"
+        }
+      ]
+    },
+    {
+      "text": "a couple of limes",
+      "items": [
+        {
+          "name": "Limes",
+          "qty": "2"
+        }
+      ]
+    },
+    {
+      "text": "1/2 lb butter",
+      "items": [
+        {
+          "name": "Butter",
+          "qty": "0.5",
+          "unit": "lb"
+        }
+      ]
+    },
+    {
+      "text": "½ kg cheese",
+      "items": [
+        {
+          "name": "Cheese",
+          "qty": "0.5",
+          "unit": "kg"
+        }
+      ]
+    },
+    {
+      "text": "half a kg of rice",
+      "items": [
+        {
+          "name": "Rice",
+          "qty": "0.5",
+          "unit": "kg"
+        }
+      ]
+    },
+    {
+      "text": "yogurt best before dec 10",
+      "items": [
+        {
+          "name": "Yogurt",
+          "expiresOn": "2026-12-10",
+          "expiryKind": "best_before"
+        }
+      ]
+    },
+    {
+      "text": "cream bb 10 dec",
+      "items": [
+        {
+          "name": "Cream",
+          "expiresOn": "2026-12-10",
+          "expiryKind": "best_before"
+        }
+      ]
+    },
+    {
+      "text": "spinach use by tomorrow",
+      "items": [
+        {
+          "name": "Spinach",
+          "expiresOn": "2026-12-03",
+          "expiryKind": "use_by"
+        }
+      ]
+    },
+    {
+      "text": "chicken good for a week",
+      "items": [
+        {
+          "name": "Chicken",
+          "expiresOn": "2026-12-09",
+          "expiryKind": "use_by"
+        }
+      ]
+    },
+    {
+      "text": "salmon in 2 days",
+      "items": [
+        {
+          "name": "Salmon",
+          "expiresOn": "2026-12-04",
+          "expiryKind": "use_by"
+        }
+      ]
+    },
+    {
+      "text": "ham use within 5 days",
+      "items": [
+        {
+          "name": "Ham",
+          "expiresOn": "2026-12-07",
+          "expiryKind": "use_by"
+        }
+      ]
+    },
+    {
+      "text": "cheese exp jan 15",
+      "items": [
+        {
+          "name": "Cheese",
+          "expiresOn": "2027-01-15",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "month-day in the past rolls to next year"
+    },
+    {
+      "text": "juice best before 2027-03-01",
+      "items": [
+        {
+          "name": "Juice",
+          "expiresOn": "2027-03-01",
+          "expiryKind": "best_before"
+        }
+      ]
+    },
+    {
+      "text": "milk exp 25/12",
+      "items": [
+        {
+          "name": "Milk",
+          "expiresOn": "2026-12-25",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "only day/month is a date"
+    },
+    {
+      "text": "beans exp 05/06/27",
+      "items": [
+        {
+          "name": "Beans",
+          "unsureDate": "05/06/27",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "both readings are within 2 years: ask"
+    },
+    {
+      "text": "beans exp 13/06/27",
+      "items": [
+        {
+          "name": "Beans",
+          "expiresOn": "2027-06-13",
+          "expiryKind": "use_by"
+        }
+      ]
+    },
+    {
+      "text": "tuna exp 06/05/2020",
+      "items": [
+        {
+          "name": "Tuna",
+          "unsureDate": "06/05/2020",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "no reading is in the future: ask"
+    },
+    {
+      "text": "milk use by wednesday",
+      "items": [
+        {
+          "name": "Milk",
+          "expiresOn": "2026-12-02",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "today is a Wednesday"
+    },
+    {
+      "text": "milk use by next wednesday",
+      "items": [
+        {
+          "name": "Milk",
+          "expiresOn": "2026-12-09",
+          "expiryKind": "use_by"
+        }
+      ]
+    },
+    {
+      "text": "ice cream in the freezer",
+      "items": [
+        {
+          "name": "Ice cream",
+          "location": "freezer"
+        }
+      ]
+    },
+    {
+      "text": "rice for the pantry",
+      "items": [
+        {
+          "name": "Rice",
+          "location": "pantry"
+        }
+      ]
+    },
+    {
+      "text": "lettuce fridge",
+      "items": [
+        {
+          "name": "Lettuce",
+          "location": "fridge"
+        }
+      ]
+    },
+    {
+      "text": "almost out of rice",
+      "items": [
+        {
+          "name": "Rice",
+          "level": "almost_out"
+        }
+      ]
+    },
+    {
+      "text": "rice almost out",
+      "items": [
+        {
+          "name": "Rice",
+          "level": "almost_out"
+        }
+      ]
+    },
+    {
+      "text": "a few tomatoes",
+      "items": [
+        {
+          "name": "Tomatoes",
+          "level": "full"
+        }
+      ]
+    },
+    {
+      "text": "1 bunch cilantro",
+      "items": [
+        {
+          "name": "Cilantro",
+          "qty": "1",
+          "unit": "bunch"
+        }
+      ]
+    },
+    {
+      "text": "mac and cheese, peas",
+      "items": [
+        {
+          "name": "Mac and cheese"
+        },
+        {
+          "name": "Peas"
+        }
+      ]
+    },
+    {
+      "text": "2 litres of milk and a dozen eggs.",
+      "items": [
+        {
+          "name": "Milk",
+          "qty": "2",
+          "unit": "l"
+        },
+        {
+          "name": "Eggs",
+          "qty": "12",
+          "unit": "ea"
+        }
+      ]
+    },
+    {
+      "text": "Bananas. Apples.",
+      "items": [
+        {
+          "name": "Bananas"
+        },
+        {
+          "name": "Apples"
+        }
+      ],
+      "note": "dictation ends sentences"
+    },
+    {
+      "text": "a head of lettuce",
+      "items": [
+        {
+          "name": "Lettuce",
+          "qty": "1",
+          "unit": "head"
+        }
+      ]
+    },
+    {
+      "text": "an avocado",
+      "items": [
+        {
+          "name": "Avocado"
+        }
+      ]
+    },
+    {
+      "text": "frozen peas 1kg",
+      "items": [
+        {
+          "name": "Peas",
+          "qty": "1",
+          "unit": "kg",
+          "location": "freezer"
+        }
+      ]
+    },
+    {
+      "text": "4 chicken breasts exp 12/05 in the freezer",
+      "items": [
+        {
+          "name": "Chicken breasts",
+          "qty": "4",
+          "expiresOn": "2026-12-05",
+          "expiryKind": "use_by",
+          "location": "freezer"
+        }
+      ]
+    },
+    {
+      "text": "milk 2%",
+      "items": [
+        {
+          "name": "Milk 2%"
+        }
+      ]
+    },
+    {
+      "text": "2 tubs of sour cream",
+      "items": [
+        {
+          "name": "Sour cream",
+          "qty": "2",
+          "unit": "tub"
+        }
+      ]
+    },
+    {
+      "text": "pork tenderloin",
+      "items": [
+        {
+          "name": "Pork tenderloin"
+        }
+      ],
+      "note": "number words only as whole words"
+    },
+    {
+      "text": "2 kg",
+      "items": [
+        {
+          "name": "",
+          "qty": "2",
+          "unit": "kg"
+        }
+      ],
+      "note": "nothing to name: Name it"
+    }
+  ]
+}

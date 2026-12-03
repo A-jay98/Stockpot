@@ -57,6 +57,7 @@ type Line struct {
 	ExpiresOn       *string    `json:"expiresOn"`
 	ExpiryKind      *string    `json:"expiryKind"`
 	AmountKind      *string    `json:"amountKind"`
+	Level           *string    `json:"level"`
 	Split           *Split     `json:"split"`
 	State           *string    `json:"state"`
 	Barcode         *string    `json:"barcode"`
@@ -83,6 +84,7 @@ type LineUpdate struct {
 	Unit         Opt[string]    `json:"unit"`
 	Count        Opt[int]       `json:"count"`
 	AmountKind   Opt[string]    `json:"amountKind"`
+	Level        Opt[string]    `json:"level"`
 	LocationID   Opt[uuid.UUID] `json:"locationId"`
 	ExpiresOn    Opt[string]    `json:"expiresOn"`
 	ExpiryKind   Opt[string]    `json:"expiryKind"`
@@ -119,6 +121,7 @@ var (
 	lineKinds    = map[string]bool{"food": true, "not_food": true, "unclear": true}
 	matchSources = map[string]bool{"memory": true, "barcode": true, "rule": true, "llm": true, "user": true, "none": true}
 	amountKinds  = map[string]bool{"exact": true, "portions": true, "level": true}
+	levels       = map[string]bool{"full": true, "most": true, "half": true, "low": true, "almost_out": true}
 	expiryKinds  = map[string]bool{"use_by": true, "best_before": true}
 	userStates   = map[string]bool{StateProposed: true, StateNeedsYou: true, StateSkipped: true}
 )
@@ -248,7 +251,7 @@ func validLine(ctx context.Context, tx pgx.Tx, hh uuid.UUID, l *Line) error {
 		v    *string
 		ok   map[string]bool
 		name string
-	}{{l.Kind, lineKinds, "kind"}, {l.MatchSource, matchSources, "matchSource"}, {l.AmountKind, amountKinds, "amountKind"}, {l.ExpiryKind, expiryKinds, "expiryKind"}, {l.State, userStates, "state"}} {
+	}{{l.Kind, lineKinds, "kind"}, {l.MatchSource, matchSources, "matchSource"}, {l.AmountKind, amountKinds, "amountKind"}, {l.Level, levels, "level"}, {l.ExpiryKind, expiryKinds, "expiryKind"}, {l.State, userStates, "state"}} {
 		if c.v != nil && !c.ok[*c.v] {
 			return commands.Invalid("unknown %s %q", c.name, *c.v)
 		}
@@ -309,12 +312,12 @@ func insertLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, n int, l 
 		state = StateNeedsYou
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO capture_line (id, household_id, capture_id, n, raw, name, qty, unit, count, price_cents, kind,
-			product_id, ingredient_id, match_source, match_confidence, location_id, expires_on, expiry_kind, amount_kind, split, state, barcode)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::text::numeric, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::date, $18, $19, $20, $21, $22)
+			product_id, ingredient_id, match_source, match_confidence, location_id, expires_on, expiry_kind, amount_kind, split, state, barcode, level)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::text::numeric, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::date, $18, $19, $20, $21, $22, $23)
 		ON CONFLICT (id) DO NOTHING`,
 		l.ID, hh, capture, n, l.Raw, l.Name, l.Qty, l.Unit, or(l.Count, 1), l.PriceCents, or(l.Kind, "food"),
 		l.ProductID, l.IngredientID, or(l.MatchSource, "none"), l.MatchConfidence, l.LocationID, l.ExpiresOn, l.ExpiryKind,
-		or(l.AmountKind, "exact"), split, state, l.Barcode)
+		or(l.AmountKind, "exact"), split, state, l.Barcode, l.Level)
 	if err != nil {
 		return err
 	}
@@ -528,6 +531,12 @@ func (s *Service) lineUpdate(ctx context.Context, tx pgx.Tx, p LineUpdate) error
 			return commands.Invalid("amountKind must be exact, portions or level")
 		}
 		set("amount_kind", *p.AmountKind.Value)
+	}
+	if p.Level.Set {
+		if p.Level.Value != nil && !levels[*p.Level.Value] {
+			return commands.Invalid("level must be full, most, half, low or almost_out")
+		}
+		set("level", p.Level.Value)
 	}
 	if p.LocationID.Set {
 		if err := checkOwned(ctx, tx, hh, "location", p.LocationID.Value, "location"); err != nil {

@@ -517,6 +517,80 @@ paths:
                 $ref: "#/components/schemas/AdminBarcodes"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/capture/options:
+    get:
+      operationId: getCaptureOptions
+      summary: What quick add can do right now
+      description: |
+        `voice` is true when `flag.voice_input` is on and some LLM provider
+        can transcribe; the Type tab hides "Hold to dictate" otherwise.
+      tags: [capture]
+      x-roles: [user]
+      responses:
+        "200":
+          description: Options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureOptions"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/capture/parse-text:
+    post:
+      operationId: parseCaptureText
+      summary: Place typed quick-add lines the client could not match
+      description: |
+        The client parses and matches typed text itself; only lines with no
+        product or ingredient come here. The resolver goes first, the rest
+        go to the LLM feature `capture_text` (7-day cache) with ingredient and
+        category slugs restricted to the registry. Lines it could not place
+        are left out. 503 `llm_unavailable` when nothing could be placed and
+        the LLM is unavailable (the lines stay "Name it").
+      tags: [capture]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureTextRequest"
+      responses:
+        "200":
+          description: What each placed line is
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureTextResult"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/capture/transcribe:
+    post:
+      operationId: transcribeCapture
+      summary: Turn a dictated list into text
+      description: |
+        Raw recording from MediaRecorder (webm/opus, mp4/aac or ogg/opus), at
+        most 2 MB (clients stop at 60 s). Sent to the LLM feature
+        `capture_transcribe`; the audio is never stored. 503 `llm_unavailable`
+        when `flag.voice_input` is off or no provider can transcribe.
+      tags: [capture]
+      x-roles: [user]
+      x-max-body-bytes: 2097152
+      requestBody:
+        required: true
+        content:
+          audio/*:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The transcript
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureTranscript"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/recipes/{id}/chat:
     parameters:
       - name: id
@@ -3960,6 +4034,75 @@ components:
           items:
             type: string
             pattern: '^[0-9]+(\.[0-9]+)?$'
+    CaptureOptions:
+      type: object
+      additionalProperties: false
+      required: [voice]
+      properties:
+        voice:
+          type: boolean
+    CaptureTextRequest:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            type: string
+            maxLength: 200
+    CaptureTextResult:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaptureTextGuess"
+    CaptureTextGuess:
+      description: What one request line is. `index` is its position in the request.
+      type: object
+      additionalProperties: false
+      required: [index, name, source, confidence]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        name:
+          type: string
+        ingredientId:
+          type: string
+          format: uuid
+          nullable: true
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        locationKind:
+          type: string
+          enum: [fridge, freezer, pantry]
+          nullable: true
+        qty:
+          type: string
+          nullable: true
+        unit:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum: [rule, llm]
+        confidence:
+          type: number
+    CaptureTranscript:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
     CaptureLineInput:
       description: One line of a new capture (client-parsed text, voice or scans).
       type: object
@@ -4028,6 +4171,11 @@ components:
         amountKind:
           type: string
           enum: [exact, portions, level]
+          nullable: true
+        level:
+          description: How full a rough (amountKind level) item starts; full when unset.
+          type: string
+          enum: [full, most, half, low, almost_out]
           nullable: true
         split:
           $ref: "#/components/schemas/CaptureSplit"
@@ -4141,6 +4289,11 @@ components:
             amountKind:
               type: string
               enum: [exact, portions, level]
+            level:
+              description: How full a rough (amountKind level) item starts; full when unset.
+              type: string
+              enum: [full, most, half, low, almost_out]
+              nullable: true
             locationId:
               type: string
               format: uuid
@@ -4246,6 +4399,11 @@ components:
             amountKind:
               type: string
               enum: [exact, portions, level]
+              nullable: true
+            level:
+              description: How full a rough (amountKind level) item starts; full when unset.
+              type: string
+              enum: [full, most, half, low, almost_out]
               nullable: true
             split:
               $ref: "#/components/schemas/CaptureSplit"

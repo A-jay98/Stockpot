@@ -26,6 +26,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/blob"
 	"github.com/a-jay98/stockpot/internal/buildinfo"
 	"github.com/a-jay98/stockpot/internal/capture"
+	"github.com/a-jay98/stockpot/internal/capture/quickadd"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/commands"
@@ -283,6 +284,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			Blobs:     photos,
 			Imports:   imports,
 			Barcodes:  barcodes,
+			QuickAdd:  &quickadd.Service{Pool: pool, Settings: store, LLM: gateway},
 		}),
 		httpapi.Options{
 			PublicURL:  cfg.PublicURL,

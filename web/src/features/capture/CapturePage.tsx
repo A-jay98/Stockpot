@@ -1,4 +1,4 @@
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
 import { useCapture, useCaptureLines } from './hooks'
 import { CaptureReview } from './review/CaptureReview'
@@ -13,6 +13,7 @@ const waiting: Record<string, string> = {
 /** One capture: its live status while it is read, then the review list. */
 export function CapturePage() {
   const { id } = useParams()
+  const [params] = useSearchParams()
   const capture = useCapture(id)
   const lines = useCaptureLines(id)
   if (capture === undefined) return <Page title="Check and add" />
@@ -37,7 +38,7 @@ export function CapturePage() {
       ) : capture.status === 'cancelled' ? (
         <p className="t-body-sm m-0 text-ink-muted">This capture was cancelled.</p>
       ) : (
-        <CaptureReview capture={capture} lines={lines} />
+        <CaptureReview capture={capture} lines={lines} openLine={params.get('line') ?? undefined} />
       )}
       {(capture.status === 'needs_input' || capture.status === 'failed') && !lines.length && (
         <p className="t-body-sm m-0 text-ink-muted">

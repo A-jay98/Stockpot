@@ -45,6 +45,7 @@ type LineInput = {
   expiresOn?: string | null
   expiryKind?: CaptureLine['expiryKind']
   amountKind?: CaptureLine['amountKind'] | null
+  level?: CaptureLine['level']
   split?: { parts: number; locationId?: string | null; amounts?: string[] } | null
   state?: 'proposed' | 'needs_you' | 'skipped' | null
   barcode?: string | null
@@ -106,6 +107,7 @@ async function putLine(
     expiresOn: l.expiresOn ?? null,
     expiryKind: l.expiryKind ?? null,
     amountKind: l.amountKind ?? 'exact',
+    level: l.level ?? null,
     split: toSplit(l.split),
     state: l.state ?? (!l.productId && !name ? 'needs_you' : 'proposed'),
     stockItemIds: [],
@@ -164,6 +166,7 @@ registerReducer('capture.line.update', async (db, p, { clientTime }) => {
   if (p.unit !== undefined) next.unit = p.unit
   if (p.count !== undefined) next.count = p.count ?? 1
   if (p.amountKind !== undefined) next.amountKind = p.amountKind
+  if (p.level !== undefined) next.level = p.level
   if (p.locationId !== undefined) next.locationId = p.locationId
   if (p.expiresOn !== undefined) {
     next.expiresOn = p.expiresOn
