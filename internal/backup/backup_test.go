@@ -167,11 +167,11 @@ func TestBackupRestoreEndToEnd(t *testing.T) {
 	if err := os.WriteFile(manifestFile, last.Data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m, err := LoadManifest(t.Context(), manifestFile, nil)
+	m, zsrc, err := LoadManifest(t.Context(), manifestFile, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.SchemaVersion != 4 || len(m.Artifacts) != 2 {
+	if m.SchemaVersion != 4 || len(m.Artifacts) != 2 || m.Bundle != nil || zsrc != nil {
 		t.Fatalf("manifest = %+v", m)
 	}
 
@@ -253,7 +253,7 @@ func TestBackupRestoreEndToEnd(t *testing.T) {
 }
 
 func TestRestoreRejectsBadInput(t *testing.T) {
-	e := newEnv(t, 16<<10)
+	e := newEnv(t, 2<<10) // small parts: separate files, not one zip
 	e.seed(t, 20, 3)
 	if err := e.svc.Run(t.Context(), TriggerManual, nil); err != nil {
 		t.Fatal(err)
@@ -301,7 +301,7 @@ func TestRateLimitIsRetried(t *testing.T) {
 	e := newEnv(t, 16<<10)
 	e.seed(t, 10, 2)
 	e.tg.Fail = func(method string, n int) (int, int) {
-		if method == "sendDocument" && n == 2 {
+		if method == "sendDocument" && n == 1 {
 			return 429, 7
 		}
 		return 0, 0
@@ -532,9 +532,77 @@ func TestLoadManifestFromLink(t *testing.T) {
 	}
 	msgs := e.tg.Messages()
 	link := fmt.Sprintf("https://t.me/c/1234567890/%d", msgs[len(msgs)-1].MessageID)
-	m, err := LoadManifest(t.Context(), link, e.client)
-	if err != nil || m.PartCount() == 0 {
-		t.Fatalf("%+v %v", m, err)
+	m, src, err := LoadManifest(t.Context(), link, e.client)
+	if err != nil || m.PartCount() == 0 || src != nil {
+		t.Fatalf("%+v %v %v", m, src, err)
+	}
+}
+
+func TestSmallBackupIsOneZip(t *testing.T) {
+	e := newEnv(t, 1<<20)
+	hashes := e.seed(t, 50, 3)
+	if err := e.svc.Run(t.Context(), TriggerManual, nil); err != nil {
+		t.Fatal(err)
+	}
+	msgs := e.tg.Messages()
+	run := e.lastRun(t)
+	if len(msgs) != 1 || !strings.HasSuffix(msgs[0].Filename, ".zip") || run.Parts != 1 ||
+		run.SizeBytes != int64(len(msgs[0].Data)) || len(run.MessageIDs) != 1 {
+		t.Fatalf("run = %+v, %d messages", run, len(msgs))
+	}
+	if bytes.Contains(msgs[0].Data, []byte("PGDMP")) {
+		t.Fatal("zip holds plaintext")
+	}
+
+	// The zip alone is enough to restore: by file and by message link.
+	zipFile := filepath.Join(t.TempDir(), msgs[0].Filename)
+	if err := os.WriteFile(zipFile, msgs[0].Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, src, err := LoadManifest(t.Context(), zipFile, nil)
+	if err != nil || src == nil || m.Bundle == nil || len(m.Artifacts) != 2 {
+		t.Fatalf("manifest %+v src %v err %v", m, src, err)
+	}
+	if _, _, err := LoadManifest(t.Context(), fmt.Sprintf("https://t.me/c/1234567890/%d", msgs[0].MessageID), e.client); err != nil {
+		t.Fatal(err)
+	}
+	restore := func(m Manifest, src PartSource, db string) {
+		t.Helper()
+		if _, err := e.pool.Exec(t.Context(), `CREATE DATABASE `+db); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = e.pool.Exec(context.Background(), `DROP DATABASE IF EXISTS `+db+` WITH (FORCE)`) })
+		blobs := t.TempDir()
+		if err := Restore(t.Context(), RestoreOptions{
+			Manifest: m, Identities: []age.Identity{e.identity}, Source: src,
+			DatabaseURL: connURL(e.pool, db), BlobDir: blobs,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for h := range hashes {
+			if _, err := os.Stat(filepath.Join(blobs, h[:2], h[2:4], h)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	restore(m, src, "restored_zip")
+
+	// The run record's manifest has the zip's file id and hash: restore
+	// through Telegram, checking the download.
+	var stored []byte
+	if err := e.pool.QueryRow(t.Context(), `SELECT manifest FROM backup_run`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	sm, err := ParseManifest(stored)
+	if err != nil || sm.Bundle == nil || sm.Bundle.FileID == "" || sm.Bundle.SHA256 == "" {
+		t.Fatalf("stored manifest %+v %v", sm.Bundle, err)
+	}
+	restore(sm, TelegramSource{e.client}, "restored_tg")
+
+	sm.Bundle.SHA256 = strings.Repeat("0", 64)
+	err = Restore(t.Context(), RestoreOptions{Manifest: sm, Identities: []age.Identity{e.identity}, Source: TelegramSource{e.client}, BlobDir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+		t.Fatalf("corrupt zip: %v", err)
 	}
 }
 
