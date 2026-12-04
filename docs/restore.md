@@ -2,9 +2,11 @@
 
 Backups are nightly, encrypted with [age](https://age-encryption.org) and kept
 as files in a private Telegram channel (design: `architecture-m1.md` §9).
-Each run is a set of numbered parts (`stockpot-<run>-db.zst.age.001`, …,
+A run that fits in one part (19 MiB) is sent as **one file**,
+`stockpot-<run>.zip`, holding the encrypted parts and the manifest. Larger runs
+are sent as numbered parts (`stockpot-<run>-db.zst.age.001`, …,
 `-blobs.zst.age.001`, …) plus `stockpot-<run>-manifest.json`, which lists every
-part with its size, SHA-256 and Telegram file id. Parts stay under 20 MB
+part with its size, SHA-256 and Telegram file id. Files stay under 20 MB
 because bots can only download files up to that size.
 
 You need: the **age private key** (the file `age-keygen` wrote; the server
@@ -38,14 +40,16 @@ downloaded by hand.
    `stockpot migrate` first: the restore brings the schema. Restore refuses to
    overwrite: it runs `pg_restore` in a single transaction without `--clean`,
    so a non-empty database fails and is left unchanged.
-3. Get the manifest: open the channel, download the newest
-   `stockpot-<run>-manifest.json` (its caption says date, parts, size).
+3. Get the backup: open the channel and download the newest
+   `stockpot-<run>.zip`, or, for a large run, its
+   `stockpot-<run>-manifest.json` (the caption says date, parts, size). A zip
+   needs nothing else: no bot token, no other files.
 4. Run, as the user that owns the blob directory:
 
    ```sh
    export STOCKPOT_BOT_TOKEN=123456:ABC…
    stockpot restore \
-     --manifest ./stockpot-1a2b3c4d-manifest.json \
+     --manifest ./stockpot-1a2b3c4d.zip \
      --identity ./stockpot.agekey \
      --database-url 'postgres:///stockpot?host=/run/postgresql' \
      --blob-dir /var/lib/stockpot/blobs
@@ -53,7 +57,9 @@ downloaded by hand.
 
    It downloads and verifies every part (size and SHA-256) before touching
    anything, then decrypts, restores the database and unpacks the blobs.
-   `--manifest` also accepts a message link (`https://t.me/c/<id>/<n>`).
+   `--manifest` also accepts a `manifest.json` (parts then come from
+   Telegram, or `--parts-dir`) or a message link (`https://t.me/c/<id>/<n>`)
+   to the zip or manifest message.
 5. Point the new install at the database (`STOCKPOT_DATABASE_URL`, and the
    saved `STOCKPOT_SECRET_KEY_FILE`: encrypted settings such as API keys can
    only be read with the old key; otherwise re-enter them), start it; `stockpot migrate` runs on
@@ -65,7 +71,8 @@ downloaded by hand.
 
 ## If the bot or its token is gone
 
-File ids only work for the bot that uploaded them. Download all
+A zip run needs no bot: download the zip and pass it as `--manifest`. For a
+large run: file ids only work for the bot that uploaded them. Download all
 `stockpot-<run>-*` files of one run from the channel by hand into a directory
 and add `--parts-dir ./parts` instead of `STOCKPOT_BOT_TOKEN`.
 

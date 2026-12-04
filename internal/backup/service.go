@@ -1,13 +1,16 @@
 // Package backup makes nightly encrypted backups of the database and blobs
 // and keeps them in a private Telegram channel: pg_dump (custom format) and a
 // tar of the blob directory are each compressed with zstd, encrypted with
-// age to a public key whose private half only the owner holds, split into
-// parts the Bot API can carry and uploaded, followed by a manifest. Restore
+// age to a public key whose private half only the owner holds and split into
+// parts the Bot API can carry. A backup that fits in one part is sent as a
+// single zip of its parts and manifest; a larger one as the parts followed
+// by the manifest. Restore
 // (Restore, `stockpot restore`) reverses it.
 package backup
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -182,14 +185,8 @@ func (s *Service) Run(ctx context.Context, trigger string, jobID *int64) (err er
 		}
 		m.Artifacts = append(m.Artifacts, a)
 	}
-
-	mb, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
+	if err := run.finish(ctx, &m); err != nil {
 		return err
-	}
-	caption := fmt.Sprintf("Stockpot backup %s · %s · %d parts · %s", short(id), m.CreatedAt.Format("2006-01-02 15:04 MST"), m.PartCount(), humanBytes(m.Size()))
-	if _, err := run.upload(ctx, "stockpot-"+short(id)+"-manifest.json", caption, mb); err != nil {
-		return fmt.Errorf("manifest: %w", err)
 	}
 	if err := finishOK(ctx, s.d.Pool, id, m, s.d.Now()); err != nil {
 		return err
@@ -203,28 +200,156 @@ type runState struct {
 	id  uuid.UUID
 	tg  target
 	ids []int64
+	// While the whole backup fits in one part, parts are held here and sent
+	// at the end as a single zip (finish). Once it outgrows that, held parts
+	// are uploaded and the rest stream out one file per part.
+	held     []heldPart
+	heldSize int
+	split    bool
+	// sent maps a part's filename to its Telegram message, for the manifest.
+	sent map[string]telegram.Message
+}
+
+type heldPart struct {
+	filename string
+	data     []byte
+}
+
+func partFilename(id uuid.UUID, name string, idx int) string {
+	return fmt.Sprintf("stockpot-%s-%s.zst.age.%03d", short(id), name, idx)
+}
+
+// part takes one finished part of an artifact.
+func (r *runState) part(ctx context.Context, name string, idx int, data []byte) (Part, error) {
+	sum := sha256.Sum256(data)
+	p := Part{Index: idx, Filename: partFilename(r.id, name, idx), Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
+	if !r.split && r.heldSize+len(data) <= r.s.d.PartSize {
+		r.held = append(r.held, heldPart{filename: p.Filename, data: bytes.Clone(data)})
+		r.heldSize += len(data)
+		return p, nil
+	}
+	if err := r.spill(ctx); err != nil {
+		return p, err
+	}
+	return p, r.sendPart(ctx, p.Filename, data)
+}
+
+// spill switches to one file per part, uploading what was held.
+func (r *runState) spill(ctx context.Context) error {
+	if r.split {
+		return nil
+	}
+	r.split = true
+	for _, h := range r.held {
+		if err := r.sendPart(ctx, h.filename, h.data); err != nil {
+			return err
+		}
+	}
+	r.held, r.heldSize = nil, 0
+	return nil
+}
+
+func (r *runState) sendPart(ctx context.Context, filename string, data []byte) error {
+	sum := sha256.Sum256(data)
+	caption := fmt.Sprintf("Stockpot backup %s · %s · sha256 %s", short(r.id), filename, hex.EncodeToString(sum[:])[:16])
+	msg, err := r.upload(ctx, filename, caption, data)
+	if err != nil {
+		return err
+	}
+	if r.sent == nil {
+		r.sent = map[string]telegram.Message{}
+	}
+	r.sent[filename] = msg
+	return nil
+}
+
+// finish sends the manifest: inside one zip with every part when they were
+// all held and the zip fits in a part, else as its own file after the parts.
+// m is completed with Telegram ids for the run record.
+func (r *runState) finish(ctx context.Context, m *Manifest) error {
+	if !r.split {
+		bundle := Part{Index: 1, Filename: "stockpot-" + short(r.id) + ".zip"}
+		m.Bundle = &bundle
+		z, err := r.zip(*m)
+		if err != nil {
+			return err
+		}
+		if len(z) <= r.s.d.PartSize {
+			sum := sha256.Sum256(z)
+			bundle.Size, bundle.SHA256 = int64(len(z)), hex.EncodeToString(sum[:])
+			m.Bundle = &bundle
+			caption := fmt.Sprintf("Stockpot backup %s · %s · %s", short(r.id), m.CreatedAt.Format("2006-01-02 15:04 MST"), humanBytes(bundle.Size))
+			msg, err := r.upload(ctx, bundle.Filename, caption, z)
+			if err != nil {
+				return fmt.Errorf("bundle: %w", err)
+			}
+			m.Bundle.FileID, m.Bundle.MessageID = documentID(msg), msg.MessageID
+			return nil
+		}
+		m.Bundle = nil // the zip's overhead tipped it over: fall back to files
+		if err := r.spill(ctx); err != nil {
+			return err
+		}
+	}
+	for ai := range m.Artifacts {
+		for pi := range m.Artifacts[ai].Parts {
+			p := &m.Artifacts[ai].Parts[pi]
+			msg := r.sent[p.Filename]
+			p.FileID, p.MessageID = documentID(msg), msg.MessageID
+		}
+	}
+	mb, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	caption := fmt.Sprintf("Stockpot backup %s · %s · %d parts · %s", short(r.id), m.CreatedAt.Format("2006-01-02 15:04 MST"), m.PartCount(), humanBytes(m.Size()))
+	if _, err := r.upload(ctx, ManifestFilename(r.id), caption, mb); err != nil {
+		return fmt.Errorf("manifest: %w", err)
+	}
+	return nil
+}
+
+// zip packs the held parts and the manifest (stored, not deflated: the
+// parts are ciphertext).
+func (r *runState) zip(m Manifest) ([]byte, error) {
+	mb, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	files := append([]heldPart{{filename: ManifestFilename(r.id), data: mb}}, r.held...)
+	for _, f := range files {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: f.filename, Method: zip.Store, Modified: m.CreatedAt})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(f.data); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func documentID(msg telegram.Message) string {
+	if msg.Document == nil {
+		return ""
+	}
+	return msg.Document.FileID
 }
 
 // artifact streams produce → zstd → age → parts → Telegram.
 func (r *runState) artifact(ctx context.Context, name string, produce func(context.Context, io.Writer) error) (Artifact, error) {
 	a := Artifact{Name: name}
 	sw := newSplitWriter(r.s.d.PartSize, func(part []byte) error {
-		idx := len(a.Parts) + 1
-		filename := fmt.Sprintf("stockpot-%s-%s.zst.age.%03d", short(r.id), name, idx)
-		sum := sha256.Sum256(part)
-		caption := fmt.Sprintf("Stockpot backup %s · %s part %d · sha256 %s", short(r.id), name, idx, hex.EncodeToString(sum[:])[:16])
-		msg, err := r.upload(ctx, filename, caption, part)
+		p, err := r.part(ctx, name, len(a.Parts)+1, part)
 		if err != nil {
 			return err
 		}
-		fileID := ""
-		if msg.Document != nil {
-			fileID = msg.Document.FileID
-		}
-		a.Parts = append(a.Parts, Part{
-			Index: idx, Filename: filename, Size: int64(len(part)),
-			SHA256: hex.EncodeToString(sum[:]), FileID: fileID, MessageID: msg.MessageID,
-		})
+		a.Parts = append(a.Parts, p)
 		return nil
 	})
 	enc, err := age.Encrypt(sw, r.tg.recipient)

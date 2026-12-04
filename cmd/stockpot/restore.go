@@ -14,7 +14,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/telegram"
 )
 
-const restoreUsage = `usage: stockpot restore --manifest <file|message link> --identity <age key file> [flags]
+const restoreUsage = `usage: stockpot restore --manifest <zip|manifest file|message link> --identity <age key file> [flags]
 
 Restores a backup into an EMPTY database and blob directory. See docs/restore.md.
 
@@ -27,7 +27,7 @@ func runRestore(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, restoreUsage); fs.PrintDefaults() }
 	var (
-		manifest = fs.String("manifest", "", "manifest.json file, or a t.me/c/<channel>/<message> link to it (needs the bot token)")
+		manifest = fs.String("manifest", "", "backup .zip or manifest.json file, or a t.me/c/<channel>/<message> link to one (needs the bot token)")
 		identity = fs.String("identity", "", "age identity (private key) file from age-keygen")
 		dbURL    = fs.String("database-url", os.Getenv("STOCKPOT_DATABASE_URL"), "target database (default: libpq PG* variables)")
 		blobDir  = fs.String("blob-dir", "", "target blob directory (e.g. /var/lib/stockpot/blobs)")
@@ -58,12 +58,12 @@ func runRestore(ctx context.Context, args []string, out io.Writer) error {
 	if *token != "" {
 		client = telegram.New(func() string { return *token }, telegram.WithBaseURL(*baseURL))
 	}
-	m, err := backup.LoadManifest(ctx, *manifest, client)
+	m, src, err := backup.LoadManifest(ctx, *manifest, client)
 	if err != nil {
 		return err
 	}
-	var src backup.PartSource
 	switch {
+	case src != nil: // a backup zip carries its parts
 	case *partsDir != "":
 		src = backup.DirSource(*partsDir)
 	case client != nil:
