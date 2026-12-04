@@ -58,7 +58,7 @@ export function AppShell() {
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+        <div className="sticky top-0 z-30 bg-bg pt-safe-top md:pt-0">
           <OfflineIndicator />
           <RejectedSheet />
         </div>

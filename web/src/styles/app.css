@@ -115,3 +115,13 @@
 @utility animate-dialog-in {
   animation: dialog-in var(--duration-base) var(--ease-standard);
 }
+
+/* Top inset under the status bar. iOS 26 home-screen apps draw a soft blur
+   that runs ~16pt past env(safe-area-inset-top), so standalone mode adds
+   room for it to keep header controls clear. */
+@utility pt-safe-top {
+  padding-top: env(safe-area-inset-top);
+  @media (display-mode: standalone) {
+    padding-top: calc(env(safe-area-inset-top) + 16px);
+  }
+}
