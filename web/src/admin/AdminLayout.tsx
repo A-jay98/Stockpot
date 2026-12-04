@@ -52,7 +52,7 @@ const link =
 export function AdminLayout() {
   return (
     <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[232px_minmax(0,1fr)]">
-      <div className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:h-dvh md:border-r md:border-b-0 md:pt-0">
+      <div className="sticky top-0 z-30 border-b border-border bg-surface pt-safe-top md:h-dvh md:border-r md:border-b-0 md:pt-0">
         <header className="flex items-center gap-2 px-4 pt-2 md:hidden">
           <span className="t-title m-0 flex-1">Admin</span>
           <Button asChild variant="secondary" size="sm">
