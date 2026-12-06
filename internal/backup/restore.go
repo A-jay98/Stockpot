@@ -2,6 +2,8 @@ package backup
 
 import (
 	"archive/tar"
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,6 +38,41 @@ type DirSource string
 func (d DirSource) Open(_ context.Context, p Part) (io.ReadCloser, error) {
 	return os.Open(filepath.Join(string(d), filepath.Base(p.Filename)))
 }
+
+// ZipSource reads parts from a backup's zip bundle.
+type ZipSource struct{ Zip *zip.Reader }
+
+// Open implements PartSource.
+func (z ZipSource) Open(_ context.Context, p Part) (io.ReadCloser, error) {
+	return z.Zip.Open(filepath.Base(p.Filename))
+}
+
+// readBundle parses b as a backup zip: its manifest and its parts.
+func readBundle(b []byte) (Manifest, ZipSource, error) {
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return Manifest{}, ZipSource{}, fmt.Errorf("backup zip: %w", err)
+	}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, "-manifest.json") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return Manifest{}, ZipSource{}, err
+		}
+		mb, err := io.ReadAll(io.LimitReader(rc, 16<<20))
+		_ = rc.Close()
+		if err != nil {
+			return Manifest{}, ZipSource{}, err
+		}
+		m, err := ParseManifest(mb)
+		return m, ZipSource{Zip: zr}, err
+	}
+	return Manifest{}, ZipSource{}, errors.New("backup zip has no manifest")
+}
+
+func isZip(b []byte) bool { return bytes.HasPrefix(b, []byte("PK\x03\x04")) }
 
 // TelegramSource downloads parts with getFile.
 type TelegramSource struct{ Client *telegram.Client }
@@ -87,6 +124,14 @@ func Restore(ctx context.Context, o RestoreOptions) error {
 			return err
 		}
 		defer func() { _ = os.RemoveAll(work) }()
+	}
+	if _, ok := o.Source.(ZipSource); !ok && o.Manifest.Bundle != nil {
+		logf("fetching %s", o.Manifest.Bundle.Filename)
+		zs, err := fetchBundle(ctx, o.Source, *o.Manifest.Bundle)
+		if err != nil {
+			return fmt.Errorf("%s: %w", o.Manifest.Bundle.Filename, err)
+		}
+		o.Source = zs
 	}
 	staged := map[string][]string{}
 	for _, name := range []string{ArtifactDB, ArtifactBlobs} {
@@ -145,6 +190,34 @@ func (o RestoreOptions) closePhantomRun(ctx context.Context) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// fetchBundle downloads a backup zip (at most one part in size, so it is
+// read into memory) and checks it against the run record's hash.
+func fetchBundle(ctx context.Context, src PartSource, p Part) (ZipSource, error) {
+	rc, err := src.Open(ctx, p)
+	if err != nil {
+		return ZipSource{}, err
+	}
+	defer func() { _ = rc.Close() }()
+	b, err := io.ReadAll(io.LimitReader(rc, maxBundle+1))
+	if err != nil {
+		return ZipSource{}, err
+	}
+	if len(b) > maxBundle {
+		return ZipSource{}, errors.New("backup zip is too large")
+	}
+	if p.SHA256 != "" {
+		sum := sha256.Sum256(b)
+		if got := hex.EncodeToString(sum[:]); got != p.SHA256 {
+			return ZipSource{}, fmt.Errorf("sha256 mismatch: got %s, manifest says %s", got, p.SHA256)
+		}
+	}
+	_, zs, err := readBundle(b)
+	return zs, err
+}
+
+// maxBundle bounds a zip read into memory: bots cannot download more anyway.
+const maxBundle = 20 << 20
 
 // stage downloads a part into dir and checks its size and SHA-256.
 func stage(ctx context.Context, src PartSource, p Part, dir string) (string, error) {
@@ -288,46 +361,60 @@ func writeAtomic(dst string, r io.Reader) error {
 
 // LoadManifest reads a manifest from a file path or, with a Telegram
 // message link (https://t.me/c/<chat>/<message>), from that message in the
-// channel via client.
-func LoadManifest(ctx context.Context, ref string, client *telegram.Client) (Manifest, error) {
+// channel via client. The file or message may be a manifest.json or a
+// backup zip; for a zip the returned source reads the parts from it (nil
+// otherwise).
+func LoadManifest(ctx context.Context, ref string, client *telegram.Client) (Manifest, PartSource, error) {
 	if !strings.HasPrefix(ref, "https://t.me/") && !strings.HasPrefix(ref, "t.me/") {
 		b, err := os.ReadFile(ref) //nolint:gosec // the operator names the manifest file
 		if err != nil {
-			return Manifest{}, err
+			return Manifest{}, nil, err
 		}
-		return ParseManifest(b)
+		return manifestOrBundle(b)
 	}
 	chat, msgID, err := ParseMessageLink(ref)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, nil, err
 	}
 	if client == nil {
-		return Manifest{}, errors.New("a message link needs --bot-token")
+		return Manifest{}, nil, errors.New("a message link needs --bot-token")
 	}
 	// The Bot API cannot read a message by id; forward it to the same chat to
 	// see its document, then remove the copy.
 	fwd, err := client.ForwardMessage(ctx, chat, chat, msgID)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("fetch message: %w", err)
+		return Manifest{}, nil, fmt.Errorf("fetch message: %w", err)
 	}
 	defer func() { _ = client.DeleteMessage(ctx, chat, fwd.MessageID) }()
 	if fwd.Document == nil {
-		return Manifest{}, errors.New("that message has no file; link the manifest.json message")
+		return Manifest{}, nil, errors.New("that message has no file; link the backup zip or manifest.json message")
 	}
 	f, err := client.GetFile(ctx, fwd.Document.FileID)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, nil, err
 	}
 	rc, err := client.Download(ctx, f.FilePath)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	b, err := io.ReadAll(io.LimitReader(rc, 16<<20))
+	b, err := io.ReadAll(io.LimitReader(rc, maxBundle))
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, nil, err
 	}
-	return ParseManifest(b)
+	return manifestOrBundle(b)
+}
+
+func manifestOrBundle(b []byte) (Manifest, PartSource, error) {
+	if isZip(b) {
+		m, zs, err := readBundle(b)
+		if err != nil {
+			return m, nil, err
+		}
+		return m, zs, nil
+	}
+	m, err := ParseManifest(b)
+	return m, nil, err
 }
 
 var linkPattern = regexp.MustCompile(`^(?:https://)?t\.me/c/(\d+)/(?:\d+/)?(\d+)$`)

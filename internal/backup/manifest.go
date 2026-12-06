@@ -2,6 +2,7 @@ package backup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,7 +30,15 @@ type Manifest struct {
 	AgeRecipient  string     `json:"age_recipient"`
 	PartSize      int64      `json:"part_size"`
 	Artifacts     []Artifact `json:"artifacts"`
+	// Bundle, when set, is the one zip the run was sent as: it holds this
+	// manifest and every part (under its Filename). Small backups are sent
+	// this way; larger ones as separate files. The copy inside the zip has
+	// only the bundle's filename, the run record also its size, hash and ids.
+	Bundle *Part `json:"bundle,omitempty"`
 }
+
+// ManifestFilename is the manifest's name in the channel and in a bundle.
+func ManifestFilename(run uuid.UUID) string { return "stockpot-" + short(run) + "-manifest.json" }
 
 // Artifact is one stream (database or blobs): zstd-compressed, age-encrypted,
 // split into parts; concatenating the parts in order gives the ciphertext.
@@ -48,8 +57,11 @@ type Part struct {
 	MessageID int64  `json:"message_id"`
 }
 
-// Size is the total uploaded bytes.
+// Size is the total uploaded bytes (the zip's, for a bundle).
 func (m Manifest) Size() (n int64) {
+	if m.Bundle != nil && m.Bundle.Size > 0 {
+		return m.Bundle.Size
+	}
 	for _, a := range m.Artifacts {
 		for _, p := range a.Parts {
 			n += p.Size
@@ -58,8 +70,11 @@ func (m Manifest) Size() (n int64) {
 	return n
 }
 
-// PartCount is the number of uploaded parts.
+// PartCount is the number of uploaded files (1 for a bundle).
 func (m Manifest) PartCount() (n int) {
+	if m.Bundle != nil {
+		return 1
+	}
 	for _, a := range m.Artifacts {
 		n += len(a.Parts)
 	}
@@ -74,6 +89,9 @@ func ParseManifest(b []byte) (Manifest, error) {
 	}
 	if m.Version != ManifestVersion {
 		return m, fmt.Errorf("manifest: unsupported version %d", m.Version)
+	}
+	if m.Bundle != nil && m.Bundle.Filename == "" {
+		return m, errors.New("manifest: bundle without a filename")
 	}
 	for _, a := range m.Artifacts {
 		for i, p := range a.Parts {
