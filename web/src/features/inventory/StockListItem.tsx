@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { ListItem, StateBadge } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import type { StockRow } from './hooks'
-import { amountLabel, expiryLabel, foodState, isLow } from './status'
+import { amountLabel, expiryChip, foodState, isLow } from './status'
 
 /** One stock row: icon, name, amount and place, and the state chip with its date. */
 export function StockListItem({ row, now }: { row: StockRow; now: string }) {
@@ -17,9 +17,7 @@ export function StockListItem({ row, now }: { row: StockRow; now: string }) {
       subtitle={[amountLabel(item), place].filter(Boolean).join(' · ')}
       trailing={
         <>
-          <StateBadge state={state}>
-            {item.expiresOn ? expiryLabel(item.expiresOn, now) : undefined}
-          </StateBadge>
+          <StateBadge state={state}>{expiryChip(item, now)}</StateBadge>
           {isLow(item) && state !== 'low' && <StateBadge state="low" />}
         </>
       }

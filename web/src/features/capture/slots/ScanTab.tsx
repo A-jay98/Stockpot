@@ -5,10 +5,11 @@ import { v7 as uuidv7 } from 'uuid'
 import { dispatch } from '../../../offline/outbox'
 import { Button, Segmented, toast } from '../../../ui'
 import { FoodIcon } from '../../../ui/food-icons'
-import { useCategories, useLocations, useProducts } from '../../catalog/hooks'
+import { useLocations, useProducts } from '../../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { ProductPicker } from '../../catalog/ProductPicker'
 import { addDays, today } from '../../inventory/dates'
+import { usePlaceContext } from '../../inventory/place'
 import { unitLabel } from '../../inventory/status'
 import { BlobImage } from '../../photos/BlobImage'
 import { Scanner } from '../../scan/Scanner'
@@ -175,10 +176,9 @@ type CardProps = {
 
 function ScanCard({ state, hit, onName, onDismiss, onAdd }: CardProps) {
   const locations = useLocations()
-  const categories = useCategories()
   const icons = useIconLookup()
-  const frozen = categories.find((c) => c.slug === 'frozen')?.id
-  const auto = hit ? defaultLocation(hit, locations, frozen) : undefined
+  const places = usePlaceContext()
+  const auto = hit ? defaultLocation(hit, locations, places) : undefined
   const [where, setWhere] = useState<string>()
   const loc = locations.find((l) => l.id === where) ?? auto
   const code = 'code' in state ? state.code : undefined

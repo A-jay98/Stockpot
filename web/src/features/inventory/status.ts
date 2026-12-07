@@ -68,4 +68,9 @@ export const kindLabel: Record<NonNullable<StockItem['expiryKind']>, string> = {
   use_by: 'Use by',
   best_before: 'Best before',
   estimated: 'Estimated',
+  none: 'No expiry',
 }
+
+/** The date chip text: "No expiry" for things that don't expire, else the expiry label. */
+export const expiryChip = (it: Pick<StockItem, 'expiresOn' | 'expiryKind'>, now: string) =>
+  it.expiryKind === 'none' ? 'No expiry' : it.expiresOn ? expiryLabel(it.expiresOn, now) : undefined

@@ -8,6 +8,7 @@ import { FoodIcon } from '../../../ui/food-icons'
 import { useCategories, useLocations, useProducts, useStores } from '../../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { today } from '../../inventory/dates'
+import { usePlaceContext } from '../../inventory/place'
 import { amountLabel, expiryLabel, foodState } from '../../inventory/status'
 import { StoreBadge } from '../../stores/StoreChip'
 import { UndoWindowMs } from '../commands'
@@ -287,14 +288,16 @@ export function CaptureReview({
   const icons = useIconLookup()
   const [open, setOpen] = useState<string | null>(initial ?? null)
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const places = usePlaceContext()
   const plan = useMemo(
     () =>
       commitPlan(lines, {
         products: byId,
         locations,
         categories: new Map(categories.map((c) => [c.id, c])),
+        places,
       }),
-    [lines, byId, locations, categories],
+    [lines, byId, locations, categories, places],
   )
   const entries = useMemo(() => new Map(plan.entries.map((e) => [e.line.id, e])), [plan])
   const committed = capture.status === 'committed'

@@ -61,6 +61,12 @@ func (s ShelfLife) Validate() error {
 		return fmt.Errorf("%w: give at least one shelf life", ErrInvalidRule)
 	}
 	for k, d := range s {
+		if k == KeyNoExpiry {
+			if d != 0 && d != 1 {
+				return fmt.Errorf("%w: %s must be 0 or 1", ErrInvalidRule, k)
+			}
+			continue
+		}
 		known := false
 		for _, kk := range ShelfKeys {
 			known = known || k == kk

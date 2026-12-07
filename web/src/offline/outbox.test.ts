@@ -16,8 +16,8 @@ afterEach(async () => {
   await db.open()
 })
 
-test('schema v4 has meta, outbox, pending_blob and one table per synced server table', () => {
-  expect(db.verno).toBe(4)
+test('schema v5 has meta, outbox, pending_blob and one table per synced server table', () => {
+  expect(db.verno).toBe(5)
   expect(db.tables.map((t) => t.name).sort()).toEqual(
     [
       'meta',
@@ -44,6 +44,7 @@ test('schema v4 has meta, outbox, pending_blob and one table per synced server t
       'capture_line',
       'shopping_trip',
       'store_category_order',
+      'location_pref',
     ].sort(),
   )
 })

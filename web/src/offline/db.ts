@@ -68,6 +68,7 @@ export class StockpotDB extends Dexie {
   capture_line!: Replica['capture_line']
   shopping_trip!: Replica['shopping_trip']
   store_category_order!: Replica['store_category_order']
+  location_pref!: Replica['location_pref']
   pending_blob!: EntityTable<PendingBlobRow, 'ref'>
 
   constructor(name = 'stockpot') {
@@ -113,6 +114,11 @@ export class StockpotDB extends Dexie {
         shopping_trip: 'id, userId, finishedAt',
         store_category_order: 'id, storeId',
       })
+      .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
+    // v5: per-user put-away spots. Category and ingredient gained defaultLocationKind (the
+    // migration re-revved those rows), but restart the cursors anyway for older replicas.
+    this.version(5)
+      .stores({ location_pref: 'id, productId' })
       .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
   }
 }

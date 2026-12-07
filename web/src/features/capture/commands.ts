@@ -1,6 +1,7 @@
 import type { StockpotDB } from '../../offline/db'
 import { applyReducer, registerReducer } from '../../offline/reducers'
 import type { Capture, CaptureLine, CaptureSplit } from '../../offline/replica'
+import { placeContext } from '../inventory/place'
 import '../catalog/commands'
 import { today } from '../inventory/dates'
 import '../inventory/commands'
@@ -205,6 +206,7 @@ export async function planContext(db: StockpotDB): Promise<PlanContext> {
     locations,
     categories: new Map(categories.map((c) => [c.id, c])),
     ingredientCategories: new Map(ingredients.map((i) => [i.id, i.categoryId])),
+    places: await placeContext(db),
   }
 }
 

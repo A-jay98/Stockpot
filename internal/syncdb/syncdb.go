@@ -50,6 +50,7 @@ var Tables = []Table{
 	{"capture_line", false},
 	{"shopping_trip", false},
 	{"store_category_order", false},
+	{"location_pref", false},
 }
 
 const globalLockKey = "hh:global"

@@ -1,11 +1,12 @@
 import type { StockpotDB } from '../../offline/db'
 import { applyReducer, registerReducer } from '../../offline/reducers'
-import type { LocationKind, StockEvent, StockItem } from '../../offline/replica'
+import type { LocationKind, Product, StockEvent, StockItem } from '../../offline/replica'
 import '../catalog/commands' // product create runs inside stock add
 import { today } from './dates'
 import { add, isZero, sub, subClamped } from './decimal'
-import { estimate, type Op } from './estimate'
+import { estimate, noExpiry, type Op } from './estimate'
 import { buildChain } from './foodRules'
+import { rememberPick } from './place'
 import { planSplit } from './split'
 
 /**
@@ -51,6 +52,15 @@ async function kindOf(db: StockpotDB, locationId: string | null): Promise<Locati
   return (locationId && (await db.location.get(locationId))?.kind) || 'other'
 }
 
+/** Mirrors the server's LearnNoExpiry: the product remembers what the user said about an item. */
+export async function learnNoExpiry(db: StockpotDB, product: Product, none: boolean) {
+  if (noExpiry(await buildChain(db, product)) === none) return
+  await db.product.put({
+    ...product,
+    shelfLife: { ...(product.shelfLife ?? {}), no_expiry: none ? 1 : 0 },
+  })
+}
+
 type Amount = {
   amountKind: StockItem['amountKind']
   quantity?: string | null
@@ -84,14 +94,24 @@ registerReducer(
     if (!product) return
     const loc = await kindOf(db, p.locationId)
     let expiresOn = p.expiresOn ?? null
-    let expiryKind: StockItem['expiryKind'] = p.expiresOn ? (p.expiryKind ?? 'best_before') : null
-    if (!expiresOn) {
+    let expiryKind: StockItem['expiryKind'] = p.expiresOn
+      ? p.expiryKind && p.expiryKind !== 'none'
+        ? p.expiryKind
+        : 'best_before'
+      : null
+    if (!expiresOn && p.expiryKind === 'none') {
+      expiryKind = 'none'
+      await learnNoExpiry(db, product, true)
+    } else if (!expiresOn) {
       const chain = await buildChain(db, product)
       expiresOn = estimate(chain, 'add', loc, on)
       const opened = p.openedOn ? estimate(chain, 'open', loc, p.openedOn) : null
       if (opened && (!expiresOn || opened < expiresOn)) expiresOn = opened
       if (expiresOn) expiryKind = 'estimated'
+      else if (noExpiry(chain)) expiryKind = 'none'
     }
+    if (p.source === 'manual' || p.source === 'shopping')
+      await rememberPick(db, product.id, p.locationId, clientTime)
     await db.stock_item.put({
       ...(await base(db, p.id, clientTime)),
       productId: product.id,
@@ -253,7 +273,8 @@ async function relocate(
   if (next === 'freeze') out.frozenOn = on
   if (next === 'thaw') out.thawedOn = on
   // A plain move keeps an existing date: the clock never restarts, so it never lengthens.
-  if (crosses || it.expiresOn === null) {
+  // Something that doesn't expire keeps not expiring wherever it goes.
+  if (it.expiryKind !== 'none' && (crosses || it.expiresOn === null)) {
     const product = await db.product.get(it.productId)
     const date = product ? estimate(await buildChain(db, product), next, kind, on) : null
     if (date) Object.assign(out, { expiresOn: date, expiryKind: 'estimated' })
@@ -307,7 +328,7 @@ registerReducer(
     if (!it || it.openedOn) return
     const on = p.on ?? today()
     const out: StockItem = { ...it, openedOn: on }
-    const product = await db.product.get(it.productId)
+    const product = it.expiryKind === 'none' ? undefined : await db.product.get(it.productId)
     const date = product
       ? estimate(await buildChain(db, product), 'open', await kindOf(db, it.locationId), on)
       : null
@@ -355,9 +376,15 @@ registerReducer(
     if ('expiresOn' in p) {
       next.expiresOn = p.expiresOn ?? null
       if (!next.expiresOn) next.expiryKind = null
-      else if (!next.expiryKind || next.expiryKind === 'estimated') next.expiryKind = 'best_before'
+      else if (!next.expiryKind || next.expiryKind === 'estimated' || next.expiryKind === 'none')
+        next.expiryKind = 'best_before'
     }
     if ('expiryKind' in p && p.expiryKind) next.expiryKind = p.expiryKind
+    if (p.expiryKind === 'none') next.expiresOn = null
+    const product = await db.product.get(it.productId)
+    if (product && p.expiryKind === 'none') await learnNoExpiry(db, product, true)
+    else if (product && next.expiresOn && it.expiryKind === 'none')
+      await learnNoExpiry(db, product, false)
     if ('note' in p) next.note = p.note ?? null
     if (p.amount) Object.assign(next, amountFields(p.amount))
     await db.stock_item.put(next)
@@ -382,7 +409,7 @@ registerReducer(
     const toKind = await kindOf(db, to)
     const fromKind = await kindOf(db, it.locationId)
     let { expiresOn, expiryKind, frozenOn } = it
-    if (toKind === 'freezer' && fromKind !== 'freezer') {
+    if (toKind === 'freezer' && fromKind !== 'freezer' && it.expiryKind !== 'none') {
       const product = await db.product.get(it.productId)
       frozenOn = on
       expiresOn = product ? estimate(await buildChain(db, product), 'freeze', toKind, on) : null
