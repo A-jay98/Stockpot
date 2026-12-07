@@ -72,7 +72,10 @@ func link(ctx context.Context, tx pgx.Tx, p Link) error {
 	if err := commands.CheckOwned(ctx, tx, "product_barcode", p.ID, hh); err != nil {
 		return err
 	}
-	return put(ctx, tx, hh, p.ID, p.ProductID, key)
+	if err := put(ctx, tx, hh, p.ID, p.ProductID, key); err != nil {
+		return err
+	}
+	return vote(ctx, tx, hh, key, p.ProductID)
 }
 
 // put links key to product under row id: other live links of the same code
@@ -113,6 +116,9 @@ func unlink(ctx context.Context, tx pgx.Tx, p Unlink) error {
 	if err != nil || *deleted {
 		return err
 	}
+	if err := unvote(ctx, tx, hh, p.ID); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `UPDATE product_barcode SET deleted_at = now() WHERE id = $1`, p.ID)
 	return err
 }
@@ -130,6 +136,9 @@ func Learn(ctx context.Context, tx pgx.Tx, hh, id, product uuid.UUID, key string
 		return err
 	}
 	if err := remember(ctx, tx, hh, id, product, key); err != nil {
+		return err
+	}
+	if err := vote(ctx, tx, hh, key, product); err != nil {
 		return err
 	}
 	if len(key) != 14 { // store-local and other keys never reach OFF

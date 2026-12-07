@@ -2,6 +2,7 @@ import type { components } from '../../api/schema'
 import type { Location, LocationKind, Product } from '../../offline/replica'
 import { homeLocation, type PlaceContext } from '../inventory/place'
 import { barcodeKey } from './commands'
+import type { BarcodeProvider } from './providers'
 import type { BarcodeState } from './useBarcode'
 
 /** A line of a barcode capture, as `capture.create` / `capture.line.add` take it. */
@@ -10,7 +11,7 @@ export type ScanLine = components['schemas']['CaptureLineInput']
 /** What the user named an unknown code: a product they have, or a new name. */
 export type Named = { productId?: string; name: string; ingredientId?: string }
 
-/** A scan the Scan tab can add: known, found on Open Food Facts, or named by the user. */
+/** A scan the Scan tab can add: known, found in a product database, or named by the user. */
 export type Hit = {
   /** The household's product, when there is one. */
   product?: Pick<Product, 'id' | 'name'> & Partial<Product>
@@ -20,7 +21,9 @@ export type Hit = {
   categoryId?: string | null
   source: 'memory' | 'barcode' | 'user'
   confidence: number
-  /** Package size from the code (GS1 net weight) or Open Food Facts. */
+  /** The database that knew it (source 'barcode'). */
+  provider?: BarcodeProvider | null
+  /** Package size from the code (GS1 net weight) or the product database. */
   qty?: string | null
   unit?: string | null
   imageRef?: string | null
@@ -70,6 +73,7 @@ export function hitOf(
       ingredientId: s.ingredientId ?? null,
       categoryId: s.categoryId ?? null,
       source: 'barcode',
+      provider: state.lookup.provider ?? info?.provider ?? null,
       confidence: s.confidence,
       qty: gs1.qty ?? info?.qty ?? null,
       unit: gs1.qty ? gs1.unit : (info?.unit ?? null),

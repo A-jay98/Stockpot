@@ -35,6 +35,14 @@ func (f *fakeBarcodes) Stats(context.Context) (barcode.Stats, error) {
 	return barcode.Stats{Lookups: 10, Memory: 6, OFF: 3, Cache: 1, Found: 9, NotFound: 1, CachedOFF: 4}, nil
 }
 
+func (f *fakeBarcodes) Votes(_ context.Context, limit int) ([]barcode.CodeVotes, error) {
+	ing, st := "Laundry detergent", "found"
+	return []barcode.CodeVotes{{
+		Code: "00037000127864", Households: limit, InfoStatus: &st,
+		Answers: []barcode.VoteAnswer{{Name: "Gain detergent", IngredientName: &ing, Votes: 2}, {Name: "Soap", Votes: 1}},
+	}}, nil
+}
+
 func TestBarcodeLookup(t *testing.T) {
 	p := &identity.Principal{UserID: uuid.New(), Status: identity.StatusActive, HouseholdID: uuid.New()}
 	f := &fakeBarcodes{}
@@ -62,5 +70,13 @@ func TestBarcodeLookup(t *testing.T) {
 	var st AdminBarcodes
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil || st.Lookups != 10 || st.Off != 3 {
 		t.Fatalf("admin: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, llmRequest(t, http.MethodGet, "/api/v1/admin/barcodes/votes?limit=3", ""))
+	var vs AdminBarcodeVotes
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &vs) != nil || len(vs.Codes) != 1 {
+		t.Fatalf("votes: %d %s", rec.Code, rec.Body)
+	}
+	if c := vs.Codes[0]; c.Display != "0 37000 12786 4" || c.Households != 3 || len(c.Answers) != 2 || *c.LookupStatus != "found" {
+		t.Fatalf("votes: %s", rec.Body)
 	}
 }

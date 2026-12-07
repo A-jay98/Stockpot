@@ -1,4 +1,4 @@
-import { CalendarDays, Check, ScanBarcode, ShoppingCart } from 'lucide-react'
+import { CalendarDays, Check, ListChecks, ScanBarcode, ShoppingCart } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { v7 as uuidv7 } from 'uuid'
 import { dispatch } from '../../../offline/outbox'
@@ -28,7 +28,7 @@ type Props = {
 
 const unknownText: Record<Extract<BarcodeState, { status: 'unknown' }>['reason'], string> = {
   offline: "You're offline, so it can't be looked up. Name it and it's remembered next time.",
-  not_found: "Open Food Facts doesn't know this one. Name it and it's remembered next time.",
+  not_found: "None of the product databases know this one. Name it and it's remembered next time.",
   store_label: 'A store label. Name it once and every pack with this item number matches.',
   other: "Not a product barcode we can look up. Name it and it's remembered next time.",
   error: "The lookup didn't work just now. Name it and it's remembered next time.",
@@ -118,10 +118,14 @@ function storableKey(state: BarcodeState): string | null {
   }
 }
 
-/** Remember the code for a product, unless the household already knows it. */
-function learn(state: BarcodeState, productId: string | null | undefined) {
+/**
+ * Remember the code for a product, unless the household already knows it (or, when the user said
+ * which item it is, already knows it as that product).
+ */
+function learn(state: BarcodeState, productId: string | null | undefined, relink = false) {
   const key = storableKey(state)
-  if (!key || !productId || state.status === 'known') return
+  if (!key || !productId) return
+  if (state.status === 'known' && (!relink || state.product.id === productId)) return
   void dispatch('catalog.barcode.link', { id: uuidv7(), productId, code: key })
 }
 
@@ -132,6 +136,9 @@ function ScanResult({ state, hit, rows, products, trip, listId, onName }: Result
   if (hit && !match.current)
     match.current = matchScan(rows, hit.product?.id, hit.product?.ingredientId ?? hit.ingredientId)
   const [added, setAdded] = useState<string>()
+  // "Which one is this?": the user said the code is this list item.
+  const [picked, setPicked] = useState<Row>()
+  const [choosing, setChoosing] = useState(false)
 
   if (state.status === 'idle') return null
   if (state.status === 'invalid')
@@ -152,6 +159,21 @@ function ScanResult({ state, hit, rows, products, trip, listId, onName }: Result
         </p>
       </Card>
     )
+  if (picked)
+    return (
+      <Ticked
+        itemId={picked.id}
+        wasInCart={!!picked.checkedAt}
+        learnCode
+        relink
+        state={state}
+        hit={rowHit(picked)}
+        rows={rows}
+        products={products}
+        trip={trip}
+      />
+    )
+  const open = rows.filter((r) => !r.checkedAt)
   if (!hit)
     return (
       <Card>
@@ -159,8 +181,11 @@ function ScanResult({ state, hit, rows, products, trip, listId, onName }: Result
         <p className="t-body-sm m-0 text-ink-muted">
           {state.status === 'unknown' ? unknownText[state.reason] : unknownText.not_found}
         </p>
+        {open.length > 0 && <WhichOne rows={open} onPick={setPicked} />}
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-semibold text-ink-muted">Name it</span>
+          <span className="text-[13px] font-semibold text-ink-muted">
+            {open.length > 0 ? 'Not on the list? Name it' : 'Name it'}
+          </span>
           <ProductPicker
             context="shopping"
             autoFocus
@@ -220,7 +245,66 @@ function ScanResult({ state, hit, rows, products, trip, listId, onName }: Result
           Add to cart
         </Button>
       </div>
+      {open.length > 0 &&
+        (choosing ? (
+          <WhichOne rows={open} onPick={setPicked} />
+        ) : (
+          <Button size="sm" variant="secondary" onClick={() => setChoosing(true)}>
+            <ListChecks aria-hidden />
+            It's something on my list
+          </Button>
+        ))}
     </Card>
+  )
+}
+
+/** A list item as the scan's hit: what the user said the code is. */
+function rowHit(r: Row): Hit {
+  return {
+    product: r.product ?? undefined,
+    name: r.title,
+    ingredientId: r.product?.ingredientId ?? null,
+    categoryId: r.categoryId ?? r.product?.categoryId ?? null,
+    source: 'user',
+    confidence: 1,
+  }
+}
+
+/**
+ * "Which one is this?": the open list items, to pick the one the scanned code is. Picking ticks
+ * it and remembers the code for its product (household memory, and a vote for the code).
+ */
+function WhichOne({ rows, onPick }: { rows: Row[]; onPick: (r: Row) => void }) {
+  const icons = useIconLookup()
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[13px] font-semibold text-ink-muted">Which one is this?</span>
+      <ul aria-label="Items on your list" className="m-0 flex list-none flex-col gap-1 p-0">
+        {rows.slice(0, 12).map((r) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() => onPick(r)}
+              className="flex w-full items-center gap-3 rounded-[10px] bg-surface-2 px-3 py-2 text-left hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              <FoodIcon
+                k={foodIconFor(
+                  {
+                    icon: r.product?.icon,
+                    ingredientId: r.product?.ingredientId,
+                    categoryId: r.categoryId ?? r.product?.categoryId,
+                  },
+                  icons,
+                )}
+                size={22}
+              />
+              <span className="min-w-0 flex-1 truncate font-semibold">{r.title}</span>
+              {r.brand && <span className="t-body-sm truncate text-ink-muted">{r.brand}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -228,6 +312,8 @@ type TickedProps = {
   itemId: string
   wasInCart: boolean
   learnCode: boolean
+  /** The user picked the item: move a code the household knew as something else. */
+  relink?: boolean
   state: Extract<BarcodeState, { code: unknown }>
   hit: Hit
   rows: Row[]
@@ -235,7 +321,17 @@ type TickedProps = {
   trip: ShoppingTrip
 }
 
-function Ticked({ itemId, wasInCart, learnCode, state, hit, rows, products, trip }: TickedProps) {
+function Ticked({
+  itemId,
+  wasInCart,
+  learnCode,
+  relink = false,
+  state,
+  hit,
+  rows,
+  products,
+  trip,
+}: TickedProps) {
   const locations = useLocations()
   const row = rows.find((r) => r.id === itemId)
   const code = state.code
@@ -256,10 +352,10 @@ function Ticked({ itemId, wasInCart, learnCode, state, hit, rows, products, trip
         ...(trip.storeId ? { storeId: trip.storeId } : {}),
         ...pick,
       })
-    if (learnCode) learn(state, row.productId ?? pick.productId)
+    if (learnCode) learn(state, row.productId ?? pick.productId, relink)
     if (gs1 && !row.expiresOn)
       void dispatch('shopping.item.update', { id: row.id, expiresOn: gs1.on })
-  }, [row, products, trip, state, gs1, learnCode])
+  }, [row, products, trip, state, gs1, learnCode, relink])
 
   const places = usePlaceContext()
   const loc = row ? defaultLocation(row, locations, places) : hitLocation(hit, locations, places)

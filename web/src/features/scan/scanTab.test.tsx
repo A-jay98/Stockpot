@@ -27,6 +27,7 @@ beforeEach(async () => {
       return jsonResponse({
         code: { raw: '04006381333931', kind: 'gtin', key: '04006381333931', display: 'x' },
         source: 'off',
+        provider: 'off',
         status: 'found',
         info: { name: 'Pencils', qty: '12', unit: 'ea', categories: [] },
         suggestion: { name: 'Pencils', confidence: 0.4, locationHint: 'pantry' },
@@ -130,7 +131,7 @@ describe('Scan tab', () => {
     const user = await type('96385074')
     const name = await screen.findByText('Name it')
     expect(name).toBeInTheDocument()
-    expect(screen.getByText(/Open Food Facts doesn't know this one/)).toBeInTheDocument()
+    expect(screen.getByText(/None of the product databases know this one/)).toBeInTheDocument()
     await user.type(screen.getByLabelText('Item name'), 'Rye bread{Enter}')
     await screen.findByText('New product: remembered for this code')
     await user.click(screen.getByRole('button', { name: /Add & scan next/ }))

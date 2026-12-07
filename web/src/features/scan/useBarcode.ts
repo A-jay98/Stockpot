@@ -24,7 +24,7 @@ export type BarcodeState =
       linkId?: string
     }
   | { status: 'loading'; code: Code }
-  /** Open Food Facts knows it: name it from the suggestion. */
+  /** A product database knows it: name it from the suggestion. */
   | { status: 'found'; code: Code; lookup: BarcodeLookup }
   /** Nobody knows it (or we can't ask now): the user names it. */
   | {
@@ -57,7 +57,7 @@ async function remembered(key: string) {
 /**
  * What a scanned code is. The replica answers first, so known codes work
  * offline and instantly; otherwise the server looks the code up (cache,
- * Open Food Facts) when online.
+ * the online product databases) when online.
  */
 export function useBarcode(scan: Scan | null): BarcodeState {
   const online = useOnline()

@@ -371,4 +371,76 @@ describe('shopping mode', () => {
     // Known code: nothing new to learn.
     expect(await sent('catalog.barcode.link')).toEqual([])
   })
+
+  test('an unknown code: "which one is this?" ticks the item and remembers the code', async () => {
+    const user = userEvent.setup()
+    renderApp('/shopping')
+    await waitFor(async () =>
+      expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+    )
+    await seed()
+    await db.shopping_item.put(item('i-soap', { text: 'Detergent', sort: 30 }))
+    await db.shopping_trip.put({
+      ...trip('trip-1', 'costco', T),
+      userId: adminMe.user.id,
+      finishedAt: null,
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Scan to tick off' }))
+    await user.type(await screen.findByLabelText('Barcode number'), '037000127864')
+    await user.click(screen.getByRole('button', { name: 'Look up' }))
+    const list = await screen.findByRole('list', { name: 'Items on your list' })
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Milk 2%', 'Bananas', 'Detergent'])
+    await user.click(within(list).getByRole('button', { name: 'Detergent' }))
+    await screen.findByText('On your list')
+    await waitFor(async () => {
+      const [check] = (await sent('shopping.item.check')) as { id: string; productId?: string }[]
+      expect(check).toMatchObject({ id: 'i-soap', tripId: 'trip-1' })
+      // The free-text item got a product; the code is remembered for it.
+      expect(await sent('catalog.barcode.link')).toEqual([
+        expect.objectContaining({ code: '00037000127864', productId: check?.productId }),
+      ])
+    })
+  })
+
+  test('a code the household knows as something else moves when the user picks the item', async () => {
+    const user = userEvent.setup()
+    renderApp('/shopping')
+    await waitFor(async () =>
+      expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+    )
+    await seed()
+    await db.product.put(product('p-chips', 'Tortilla chips'))
+    await db.product_barcode.put({
+      ...base,
+      id: 'l2',
+      productId: 'p-chips',
+      code: '04006381333931',
+    })
+    await db.shopping_trip.put({
+      ...trip('trip-1', 'costco', T),
+      userId: adminMe.user.id,
+      finishedAt: null,
+    })
+    await user.click(await screen.findByRole('button', { name: 'Scan to tick off' }))
+    await user.type(await screen.findByLabelText('Barcode number'), '4006381333931')
+    await user.click(screen.getByRole('button', { name: 'Look up' }))
+    const card = await screen.findByRole('region', { name: 'Scanned code' })
+    await user.click(await within(card).findByRole('button', { name: "It's something on my list" }))
+    await user.click(
+      within(screen.getByRole('list', { name: 'Items on your list' })).getByRole('button', {
+        name: 'Bananas',
+      }),
+    )
+    await screen.findByText('On your list')
+    await waitFor(async () =>
+      expect(await sent('catalog.barcode.link')).toEqual([
+        expect.objectContaining({ code: '04006381333931', productId: 'p-banana' }),
+      ]),
+    )
+  })
 })

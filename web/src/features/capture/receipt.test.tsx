@@ -67,6 +67,27 @@ beforeEach(() => {
         errors: 0,
         offCalls24h: 0,
         cached: 0,
+        providers: { off: 2, opf: 1 },
+        votedCodes: 1,
+        disputedCodes: 1,
+      })
+    if (path === '/api/v1/admin/barcodes/votes')
+      return jsonResponse({
+        codes: [
+          {
+            code: '00037000127864',
+            display: '0 37000 12786 4',
+            households: 3,
+            lastVotedAt: '2026-12-01T10:00:00Z',
+            answers: [
+              { name: 'Gain detergent', votes: 2 },
+              { name: 'Paper towels', votes: 1 },
+            ],
+            lookupStatus: 'found',
+            lookupName: 'Detergent',
+            provider: 'opf',
+          },
+        ],
       })
     throw new TypeError('offline')
   })
@@ -223,4 +244,13 @@ test('Admin → Capture shows how receipts are read and what failed', async () =
   expect(screen.getByText('Unavailable')).toBeInTheDocument()
   expect(screen.getByText('llm_bad_output')).toBeInTheDocument()
   expect(screen.getByText('12')).toBeInTheDocument()
+  // Barcode lookups by provider, and the vote tally.
+  expect(
+    await screen.findByText(/found in 7 days: Open Food Facts 2 · Open Products Facts 1/),
+  ).toBeInTheDocument()
+  const votes = await screen.findByRole('table', { name: 'Barcode votes' })
+  expect(votes).toHaveTextContent('0 37000 12786 4')
+  expect(votes).toHaveTextContent('Gain detergent (2)')
+  expect(votes).toHaveTextContent('disputed')
+  expect(votes).toHaveTextContent('Detergent (Open Products Facts)')
 })

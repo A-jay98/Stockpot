@@ -33,7 +33,10 @@ import (
 const (
 	foundTTL    = 180 * 24 * time.Hour
 	notFoundTTL = 30 * 24 * time.Hour
-	errorTTL    = time.Hour
+	// partialMissTTL: a miss while some source was rate limited or down is
+	// asked again after a day, not on every scan and not after 30 days.
+	partialMissTTL = 24 * time.Hour
+	errorTTL       = time.Hour
 	// imageTimeout bounds the front image download inside a lookup.
 	imageTimeout = 4 * time.Second
 	imageRetry   = 24 * time.Hour // after a failed image download
@@ -43,7 +46,7 @@ const (
 const (
 	SourceMemory = "memory"
 	SourceCache  = "cache"
-	SourceOFF    = "off"
+	SourceOFF    = "off" // asked online (barcode.sources); the provider says which database answered
 	SourceNone   = "none"
 
 	StatusFound    = "found"
@@ -103,6 +106,7 @@ type Info struct {
 	Unit         *string
 	Categories   []string
 	ImageRef     *string // a blob the household may show
+	Provider     *string // which database answered (Provider*)
 }
 
 // Suggestion is a new product prefilled from Info.
@@ -126,6 +130,7 @@ type Result struct {
 	Product    *HouseholdProduct
 	Info       *Info
 	Suggestion *Suggestion
+	Provider   *string // the database that answered (cache or online)
 }
 
 // Lookup resolves a scanned code for household hh: memory, then the cache,
@@ -149,7 +154,7 @@ func (s *Service) Lookup(ctx context.Context, hh uuid.UUID, raw, format string) 
 		res.Source, res.Status, res.Product = SourceMemory, StatusFound, p
 		return res, nil
 	}
-	if !code.Lookupable() || !FlagLookup.Get(s.d.Settings) {
+	if !code.Lookupable() || !FlagLookup.Get(s.d.Settings) || len(SourceNames(SettingSources.Get(s.d.Settings))) == 0 {
 		return res, nil
 	}
 	row, fresh, err := s.cached(ctx, code.GTIN)
@@ -166,6 +171,7 @@ func (s *Service) Lookup(ctx context.Context, hh uuid.UUID, raw, format string) 
 		}
 	}
 	res.Status = row.status
+	res.Provider = row.provider
 	if row.status != StatusFound {
 		return res, nil
 	}
@@ -196,16 +202,16 @@ type infoRow struct {
 	code, status                         string
 	name, brand, quantityText, qty, unit *string
 	categories                           []string
-	imageURL, imageRef                   *string
+	imageURL, imageRef, provider         *string
 	imageFailedAt                        *time.Time
 	fetchedAt                            time.Time
 }
 
 func (s *Service) cached(ctx context.Context, gtin string) (infoRow, bool, error) {
 	r := infoRow{code: gtin}
-	err := s.d.Pool.QueryRow(ctx, `SELECT status, name, brand, quantity_text, qty::text, unit, categories, image_url, image_ref, image_failed_at, fetched_at
+	err := s.d.Pool.QueryRow(ctx, `SELECT status, name, brand, quantity_text, qty::text, unit, categories, image_url, image_ref, image_failed_at, fetched_at, provider
 		FROM barcode_info WHERE code = $1`, gtin).Scan(&r.status, &r.name, &r.brand, &r.quantityText, &r.qty, &r.unit,
-		&r.categories, &r.imageURL, &r.imageRef, &r.imageFailedAt, &r.fetchedAt)
+		&r.categories, &r.imageURL, &r.imageRef, &r.imageFailedAt, &r.fetchedAt, &r.provider)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false, nil
 	}
@@ -216,10 +222,15 @@ func (s *Service) cached(ctx context.Context, gtin string) (infoRow, bool, error
 	return r, s.d.Now().Sub(r.fetchedAt) < ttl, nil
 }
 
-// fetch asks OFF and stores the answer. A rate-limited call is not cached
-// (and keeps a stale row's data when there is one).
+// fetch asks the online sources and stores the answer. A rate-limited call
+// is not cached (and keeps a stale row's data when there is one); a miss
+// where only some sources answered is cached for a day.
 func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRow, error) {
 	p, found, err := s.d.OFF.Get(ctx, gtin)
+	partial := errors.Is(err, ErrPartialMiss)
+	if partial {
+		err = nil
+	}
 	if errors.Is(err, ErrRateLimited) {
 		if stale.status == StatusFound || stale.status == StatusNotFound {
 			return stale, nil
@@ -239,9 +250,12 @@ func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRo
 		r.status = StatusError
 		e := err.Error()
 		errText = &e
-		slog.WarnContext(ctx, "open food facts lookup failed", "code", gtin, "err", err)
+		slog.WarnContext(ctx, "barcode lookup failed", "code", gtin, "err", err)
 	case !found:
 		r.status = StatusNotFound
+		if partial {
+			r.fetchedAt = s.d.Now().Add(partialMissTTL - notFoundTTL)
+		}
 	default:
 		r.status = StatusFound
 		r.name = &p.Name
@@ -252,6 +266,7 @@ func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRo
 		}
 		r.categories = p.Categories
 		r.imageURL = nonEmpty(p.ImageURL)
+		r.provider = nonEmpty(p.Provider)
 		if stale.imageURL != nil && r.imageURL != nil && *stale.imageURL == *r.imageURL {
 			r.imageRef, r.imageFailedAt = stale.imageRef, stale.imageFailedAt
 		}
@@ -260,15 +275,15 @@ func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRo
 	if r.categories == nil {
 		r.categories = []string{}
 	}
-	_, err = s.d.Pool.Exec(ctx, `INSERT INTO barcode_info (code, status, name, brand, quantity_text, qty, unit, categories, image_url, image_ref, off_payload, error, fetched_at)
-		VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11, $12, $13)
+	_, err = s.d.Pool.Exec(ctx, `INSERT INTO barcode_info (code, status, name, brand, quantity_text, qty, unit, categories, image_url, image_ref, off_payload, error, fetched_at, provider)
+		VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (code) DO UPDATE SET status = excluded.status, name = excluded.name, brand = excluded.brand,
 			quantity_text = excluded.quantity_text, qty = excluded.qty, unit = excluded.unit, categories = excluded.categories,
 			image_url = excluded.image_url, image_ref = excluded.image_ref,
 			image_failed_at = CASE WHEN barcode_info.image_url IS NOT DISTINCT FROM excluded.image_url THEN barcode_info.image_failed_at END,
 			off_payload = excluded.off_payload,
-			error = excluded.error, fetched_at = excluded.fetched_at`,
-		gtin, r.status, r.name, r.brand, r.quantityText, r.qty, r.unit, r.categories, r.imageURL, r.imageRef, payload, errText, r.fetchedAt)
+			error = excluded.error, fetched_at = excluded.fetched_at, provider = excluded.provider`,
+		gtin, r.status, r.name, r.brand, r.quantityText, r.qty, r.unit, r.categories, r.imageURL, r.imageRef, payload, errText, r.fetchedAt, r.provider)
 	return r, err
 }
 
@@ -282,7 +297,7 @@ func nonEmpty(s string) *string {
 // info turns a found row into the household's view, storing or granting
 // the front image on the way (best effort: a lookup never fails on it).
 func (s *Service) info(ctx context.Context, hh uuid.UUID, r infoRow) *Info {
-	in := &Info{Name: deref(r.name), Brand: r.brand, QuantityText: r.quantityText, Qty: r.qty, Unit: r.unit, Categories: r.categories}
+	in := &Info{Name: deref(r.name), Brand: r.brand, QuantityText: r.quantityText, Qty: r.qty, Unit: r.unit, Categories: r.categories, Provider: r.provider}
 	if s.d.Images == nil || r.imageURL == nil {
 		return in
 	}
@@ -382,8 +397,8 @@ func (s *Service) log(ctx context.Context, hh uuid.UUID, r Result, d time.Durati
 	if hh != uuid.Nil {
 		household = &hh
 	}
-	if _, err := s.d.Pool.Exec(context.WithoutCancel(ctx), `INSERT INTO barcode_lookup (household_id, code, source, status, ms) VALUES ($1, $2, $3, $4, $5)`,
-		household, truncate(r.Code.Key, 200), r.Source, r.Status, d.Milliseconds()); err != nil {
+	if _, err := s.d.Pool.Exec(context.WithoutCancel(ctx), `INSERT INTO barcode_lookup (household_id, code, source, status, ms, provider) VALUES ($1, $2, $3, $4, $5, $6)`,
+		household, truncate(r.Code.Key, 200), r.Source, r.Status, d.Milliseconds(), r.Provider); err != nil {
 		slog.WarnContext(ctx, "log barcode lookup", "err", err)
 	}
 }
@@ -411,6 +426,11 @@ type Stats struct {
 	Errors    int64
 	OFFCalls  int64 // in the last 24 h
 	CachedOFF int64 // barcode_info rows
+	// Found lookups (online or cache) by provider over the week.
+	Providers map[string]int64
+	// Codes households linked (barcode_vote), and those households disagree on.
+	VotedCodes int64
+	Disputed   int64
 }
 
 // Stats reads the admin tile numbers.
@@ -424,22 +444,44 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 			(SELECT count(*) FROM barcode_info)
 		FROM barcode_lookup WHERE created_at >= $1`, since, s.d.Now().Add(-24*time.Hour)).Scan(
 		&st.Lookups, &st.Memory, &st.Cache, &st.OFF, &st.Found, &st.NotFound, &st.Errors, &st.OFFCalls, &st.CachedOFF)
+	if err != nil {
+		return st, err
+	}
+	st.Providers = map[string]int64{}
+	rows, err := s.d.Pool.Query(ctx, `SELECT provider, count(*) FROM barcode_lookup
+		WHERE created_at >= $1 AND status = 'found' AND provider IS NOT NULL GROUP BY provider`, since)
+	if err != nil {
+		return st, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		var n int64
+		if err := rows.Scan(&p, &n); err != nil {
+			return st, err
+		}
+		st.Providers[p] = n
+	}
+	if err := rows.Err(); err != nil {
+		return st, err
+	}
+	err = s.d.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE answers > 1) FROM (
+			SELECT v.code, count(DISTINCT coalesce(v.ingredient_id::text, lower(v.name))) AS answers FROM barcode_vote v
+			JOIN product p ON p.id = v.product_id AND p.deleted_at IS NULL GROUP BY v.code) c`).
+		Scan(&st.VotedCodes, &st.Disputed)
 	return st, err
 }
 
 // MediaImages stores OFF images through the photo pipeline.
 type MediaImages struct {
 	// Fetch downloads an image (the hardened fetcher, restricted to
-	// images.openfoodfacts.org); it returns the bytes.
+	// the Open Facts image hosts); it returns the bytes.
 	Fetch func(ctx context.Context, url string) ([]byte, error)
 	// Upload stores JPEG bytes for hh and returns the ref.
 	Upload func(ctx context.Context, hh uuid.UUID, contentType string, data []byte) (string, error)
 	// GrantRef lets hh reference an existing ref.
 	GrantRef func(ctx context.Context, hh uuid.UUID, ref string) (bool, error)
 }
-
-// OFFImageHost is the only host OFF images are fetched from.
-const OFFImageHost = "images.openfoodfacts.org"
 
 // maxImageSide bounds a decoded OFF image (front_small is 200 px).
 const maxImageSide = 2048

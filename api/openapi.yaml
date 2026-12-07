@@ -471,9 +471,10 @@ paths:
       operationId: lookupBarcode
       summary: What a scanned code is
       description: |
-        Household memory (product_barcode) first, then the global Open Food
-        Facts cache, then Open Food Facts (rate limited; behind
-        `flag.barcode_lookup`). `code` is the key the client parsed (a
+        Household memory (product_barcode) first, then the global lookup
+        cache, then the online databases in `barcode.sources` order (Open
+        Facts: food, beauty, pet food and other products; UPCitemdb), rate
+        limited and behind `flag.barcode_lookup`. `code` is the key the client parsed (a
         GTIN-14) or a raw EAN/UPC; in-store labels and other codes are only
         matched against memory. A found Open Food Facts product carries a
         suggestion for a new product (resolver match, package size) and its
@@ -517,6 +518,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminBarcodes"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/barcodes/votes:
+    get:
+      operationId: getAdminBarcodeVotes
+      summary: What households link barcodes to
+      description: |
+        One vote per household and GTIN: the product it linked the code to
+        (Link barcode, quick add, "which one is this?" in shopping mode).
+        The most recently voted codes with their tally, to spot codes worth
+        making defaults and codes households disagree on.
+      tags: [admin]
+      x-roles: [admin]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Tally
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBarcodeVotes"
         default:
           $ref: "#/components/responses/Problem"
   /v1/capture/options:
@@ -2619,10 +2648,12 @@ components:
         source:
           type: string
           enum: [memory, cache, off, none]
-          description: Where the answer came from; none = not looked up (in-store label, other code, lookups off).
+          description: Where the answer came from; off = asked online (see provider), none = not looked up (in-store label, other code, lookups off).
         status:
           type: string
           enum: [found, not_found, error, skipped]
+        provider:
+          $ref: "#/components/schemas/BarcodeProvider"
         householdProduct:
           $ref: "#/components/schemas/BarcodeProduct"
         info:
@@ -2671,9 +2702,13 @@ components:
         brand:
           type: string
           nullable: true
+    BarcodeProvider:
+      type: string
+      description: The database that knew the code (off Open Food Facts, obf Open Beauty Facts, opff Open Pet Food Facts, opf Open Products Facts, upcitemdb UPCitemdb).
+      enum: ["off", obf, opff, opf, upcitemdb]
     BarcodeInfo:
       type: object
-      description: The Open Food Facts product.
+      description: The product an online database knows.
       required: [name, categories]
       additionalProperties: false
       properties:
@@ -2699,6 +2734,8 @@ components:
           type: string
           nullable: true
           description: Front image stored as a household blob (GET /v1/blobs/{ref}).
+        provider:
+          $ref: "#/components/schemas/BarcodeProvider"
     BarcodeSuggestion:
       type: object
       description: Prefill for a new product. Without a confident ingredient the product is created unmatched and the enrich job finishes it.
@@ -2827,7 +2864,7 @@ components:
           format: date-time
     AdminBarcodes:
       type: object
-      required: [lookups, memory, cache, off, found, notFound, errors, offCalls24h, cached]
+      required: [lookups, memory, cache, off, found, notFound, errors, offCalls24h, cached, providers, votedCodes, disputedCodes]
       additionalProperties: false
       properties:
         lookups:
@@ -2858,7 +2895,79 @@ components:
         cached:
           type: integer
           format: int64
-          description: Codes in the Open Food Facts cache.
+          description: Codes in the lookup cache.
+        providers:
+          type: object
+          description: Found lookups (online or cache) in 7 days by provider.
+          additionalProperties:
+            type: integer
+            format: int64
+        votedCodes:
+          type: integer
+          format: int64
+          description: Codes some household linked to a product.
+        disputedCodes:
+          type: integer
+          format: int64
+          description: Voted codes households link to different things.
+    AdminBarcodeVotes:
+      type: object
+      required: [codes]
+      additionalProperties: false
+      properties:
+        codes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminBarcodeVote"
+    AdminBarcodeVote:
+      type: object
+      required: [code, display, households, lastVotedAt, answers]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: GTIN-14.
+        display:
+          type: string
+          description: Printed form (UPC-A, EAN-13…).
+        households:
+          type: integer
+        lastVotedAt:
+          type: string
+          format: date-time
+        answers:
+          type: array
+          description: Most votes first. Grouped by ingredient when the product has one, else by name.
+          items:
+            $ref: "#/components/schemas/AdminBarcodeVoteAnswer"
+        lookupStatus:
+          type: string
+          nullable: true
+          enum: [found, not_found, error]
+        lookupName:
+          type: string
+          nullable: true
+        provider:
+          $ref: "#/components/schemas/BarcodeProvider"
+    AdminBarcodeVoteAnswer:
+      type: object
+      required: [name, votes]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        brand:
+          type: string
+          nullable: true
+        ingredientId:
+          type: string
+          format: uuid
+          nullable: true
+        ingredientName:
+          type: string
+          nullable: true
+        votes:
+          type: integer
     CmdCatalogBarcodeLink:
       type: object
       required: [id, type, payload, clientTime]
