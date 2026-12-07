@@ -1,7 +1,7 @@
 import { Eye, Receipt, RotateCw, ScanText, ScrollText, Tags } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { type Setting, useSettings } from '../../../admin/api'
-import { BarcodeTiles } from '../../../admin/BarcodeTiles'
+import { BarcodeTiles, BarcodeVotes } from '../../../admin/BarcodeTiles'
 import {
   type AdminCaptureItem,
   useAdminCapture,
@@ -46,6 +46,8 @@ const captureSettings = new Set([
   'capture.receipt_mode',
   'flag.voice_input',
   'flag.barcode_lookup',
+  'barcode.sources',
+  'barcode.upcitemdb_key',
   'barcode.off_base_url',
   'retention.receipt_photo_days',
   'retention.capture_log_days',
@@ -255,6 +257,10 @@ export function CaptureAdmin() {
 
       <Section title="Barcode lookups">
         <BarcodeTiles />
+      </Section>
+
+      <Section title="Barcode votes">
+        <BarcodeVotes />
       </Section>
 
       <StepLogDialog

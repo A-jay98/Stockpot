@@ -407,9 +407,10 @@ export interface paths {
         };
         /**
          * What a scanned code is
-         * @description Household memory (product_barcode) first, then the global Open Food
-         *     Facts cache, then Open Food Facts (rate limited; behind
-         *     `flag.barcode_lookup`). `code` is the key the client parsed (a
+         * @description Household memory (product_barcode) first, then the global lookup
+         *     cache, then the online databases in `barcode.sources` order (Open
+         *     Facts: food, beauty, pet food and other products; UPCitemdb), rate
+         *     limited and behind `flag.barcode_lookup`. `code` is the key the client parsed (a
          *     GTIN-14) or a raw EAN/UPC; in-store labels and other codes are only
          *     matched against memory. A found Open Food Facts product carries a
          *     suggestion for a new product (resolver match, package size) and its
@@ -436,6 +437,29 @@ export interface paths {
          * @description Lookups over the last 7 days by source and outcome, Open Food Facts calls in 24 h and the size of the cache (Admin → Capture).
          */
         get: operations["getAdminBarcodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/barcodes/votes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What households link barcodes to
+         * @description One vote per household and GTIN: the product it linked the code to
+         *     (Link barcode, quick add, "which one is this?" in shopping mode).
+         *     The most recently voted codes with their tally, to spot codes worth
+         *     making defaults and codes households disagree on.
+         */
+        get: operations["getAdminBarcodeVotes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1996,12 +2020,13 @@ export interface components {
         BarcodeLookup: {
             code: components["schemas"]["BarcodeCode"];
             /**
-             * @description Where the answer came from; none = not looked up (in-store label, other code, lookups off).
+             * @description Where the answer came from; off = asked online (see provider), none = not looked up (in-store label, other code, lookups off).
              * @enum {string}
              */
             source: "memory" | "cache" | "off" | "none";
             /** @enum {string} */
             status: "found" | "not_found" | "error" | "skipped";
+            provider?: components["schemas"]["BarcodeProvider"];
             householdProduct?: components["schemas"]["BarcodeProduct"];
             info?: components["schemas"]["BarcodeInfo"];
             suggestion?: components["schemas"]["BarcodeSuggestion"];
@@ -2028,7 +2053,12 @@ export interface components {
             name: string;
             brand?: string | null;
         };
-        /** @description The Open Food Facts product. */
+        /**
+         * @description The database that knew the code (off Open Food Facts, obf Open Beauty Facts, opff Open Pet Food Facts, opf Open Products Facts, upcitemdb UPCitemdb).
+         * @enum {string}
+         */
+        BarcodeProvider: "off" | "obf" | "opff" | "opf" | "upcitemdb";
+        /** @description The product an online database knows. */
         BarcodeInfo: {
             name: string;
             brand?: string | null;
@@ -2038,6 +2068,7 @@ export interface components {
             categories: string[];
             /** @description Front image stored as a household blob (GET /v1/blobs/{ref}). */
             imageRef?: string | null;
+            provider?: components["schemas"]["BarcodeProvider"];
         };
         /** @description Prefill for a new product. Without a confident ingredient the product is created unmatched and the enrich job finishes it. */
         BarcodeSuggestion: {
@@ -2128,9 +2159,49 @@ export interface components {
             offCalls24h: number;
             /**
              * Format: int64
-             * @description Codes in the Open Food Facts cache.
+             * @description Codes in the lookup cache.
              */
             cached: number;
+            /** @description Found lookups (online or cache) in 7 days by provider. */
+            providers: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description Codes some household linked to a product.
+             */
+            votedCodes: number;
+            /**
+             * Format: int64
+             * @description Voted codes households link to different things.
+             */
+            disputedCodes: number;
+        };
+        AdminBarcodeVotes: {
+            codes: components["schemas"]["AdminBarcodeVote"][];
+        };
+        AdminBarcodeVote: {
+            /** @description GTIN-14. */
+            code: string;
+            /** @description Printed form (UPC-A, EAN-13…). */
+            display: string;
+            households: number;
+            /** Format: date-time */
+            lastVotedAt: string;
+            /** @description Most votes first. Grouped by ingredient when the product has one, else by name. */
+            answers: components["schemas"]["AdminBarcodeVoteAnswer"][];
+            /** @enum {string|null} */
+            lookupStatus?: "found" | "not_found" | "error" | null;
+            lookupName?: string | null;
+            provider?: components["schemas"]["BarcodeProvider"];
+        };
+        AdminBarcodeVoteAnswer: {
+            name: string;
+            brand?: string | null;
+            /** Format: uuid */
+            ingredientId?: string | null;
+            ingredientName?: string | null;
+            votes: number;
         };
         CmdCatalogBarcodeLink: {
             /** Format: uuid */
@@ -5159,6 +5230,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminBarcodes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminBarcodeVotes: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tally */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminBarcodeVotes"];
                 };
             };
             default: components["responses"]["Problem"];

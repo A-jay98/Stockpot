@@ -195,8 +195,13 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	barcode.Register(cmdRegistry)
 	barcodes := barcode.New(barcode.Deps{
 		Pool: pool, Settings: store, Res: resolve.Resolver{},
-		OFF:    barcode.NewOFF(&http.Client{Transport: llmHTTPClient().Transport}, func() string { return barcode.SettingOFFBaseURL.Get(store) }, offUserAgent(cfg)),
-		Images: barcode.MediaImagesFor(fetcher.Restrict(barcode.OFFImageHost), photos),
+		OFF: barcode.Chain{Settings: store, Sources: map[string]barcode.Fetcher{
+			barcode.SourceNameOpenFacts: barcode.NewOFF(&http.Client{Transport: llmHTTPClient().Transport},
+				func() string { return barcode.SettingOFFBaseURL.Get(store) }, offUserAgent(cfg)),
+			barcode.SourceNameUPCItemDB: barcode.NewUPCItemDB(&http.Client{Transport: llmHTTPClient().Transport},
+				func() string { return barcode.SettingUPCItemDBKey.Get(store) }, ""),
+		}},
+		Images: barcode.MediaImagesFor(fetcher.Restrict(barcode.OpenFactsImageHosts...), photos),
 	})
 	syncStore, err := syncdb.New(ctx, pool)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 type BarcodeService interface {
 	Lookup(ctx context.Context, hh uuid.UUID, raw, format string) (barcode.Result, error)
 	Stats(ctx context.Context) (barcode.Stats, error)
+	Votes(ctx context.Context, limit int) ([]barcode.CodeVotes, error)
 }
 
 var _ BarcodeService = (*barcode.Service)(nil)
@@ -56,6 +57,10 @@ func barcodeLookup(r barcode.Result) BarcodeLookup {
 		Source: BarcodeLookupSource(r.Source),
 		Status: BarcodeLookupStatus(r.Status),
 	}
+	if r.Provider != nil {
+		p := BarcodeProvider(*r.Provider)
+		out.Provider = &p
+	}
 	if c.ExpiresOn != "" {
 		if t, err := time.Parse(time.DateOnly, c.ExpiresOn); err == nil {
 			out.Code.ExpiresOn = &openapi_types.Date{Time: t}
@@ -70,6 +75,10 @@ func barcodeLookup(r barcode.Result) BarcodeLookup {
 		out.Info = &BarcodeInfo{
 			Name: in.Name, Brand: in.Brand, QuantityText: in.QuantityText, Qty: in.Qty, Unit: in.Unit,
 			Categories: in.Categories, ImageRef: in.ImageRef,
+		}
+		if in.Provider != nil {
+			p := BarcodeProvider(*in.Provider)
+			out.Info.Provider = &p
 		}
 		if out.Info.Categories == nil {
 			out.Info.Categories = []string{}
@@ -97,8 +106,49 @@ func (s *Server) GetAdminBarcodes(ctx context.Context, _ GetAdminBarcodesRequest
 	if err != nil {
 		return nil, err
 	}
+	if st.Providers == nil {
+		st.Providers = map[string]int64{}
+	}
 	return GetAdminBarcodes200JSONResponse(AdminBarcodes{
 		Lookups: st.Lookups, Memory: st.Memory, Cache: st.Cache, Off: st.OFF, Found: st.Found, NotFound: st.NotFound,
 		Errors: st.Errors, OffCalls24h: st.OFFCalls, Cached: st.CachedOFF,
+		Providers: st.Providers, VotedCodes: st.VotedCodes, DisputedCodes: st.Disputed,
 	}), nil
+}
+
+// GetAdminBarcodeVotes implements StrictServerInterface.
+func (s *Server) GetAdminBarcodeVotes(ctx context.Context, req GetAdminBarcodeVotesRequestObject) (GetAdminBarcodeVotesResponseObject, error) {
+	if s.barcodes == nil {
+		return nil, errNotWired
+	}
+	limit := 100
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	vs, err := s.barcodes.Votes(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := AdminBarcodeVotes{Codes: make([]AdminBarcodeVote, 0, len(vs))}
+	for _, v := range vs {
+		c := AdminBarcodeVote{Code: v.Code, Display: v.Code, Households: v.Households, LastVotedAt: v.LastVotedAt, LookupName: v.InfoName}
+		if pc, err := barcode.Parse(v.Code, ""); err == nil {
+			c.Display = pc.Display
+		}
+		if v.InfoStatus != nil {
+			st := AdminBarcodeVoteLookupStatus(*v.InfoStatus)
+			c.LookupStatus = &st
+		}
+		if v.InfoProvider != nil {
+			p := BarcodeProvider(*v.InfoProvider)
+			c.Provider = &p
+		}
+		for _, a := range v.Answers {
+			c.Answers = append(c.Answers, AdminBarcodeVoteAnswer{
+				Name: a.Name, Brand: a.Brand, IngredientId: a.IngredientID, IngredientName: a.IngredientName, Votes: a.Votes,
+			})
+		}
+		out.Codes = append(out.Codes, c)
+	}
+	return GetAdminBarcodeVotes200JSONResponse(out), nil
 }

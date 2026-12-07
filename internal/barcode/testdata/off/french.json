@@ -1,1 +1,1 @@
-{"code":"0055000123457","product":{"brands":"Primo","categories_tags":["en:canned-foods","fr:haricots-noirs"],"code":"0055000123457","product_name_fr":"Haricots noirs","product_quantity":540,"product_quantity_unit":"ml"},"status":1,"status_verbose":"product found"}
+{"code":"0055000123457","product":{"brands":"Primo","categories_tags":["en:canned-foods","fr:haricots-noirs"],"code":"0055000123457","product_name_fr":"Haricots noirs","product_quantity":540,"product_quantity_unit":"ml","product_type":"food"},"status":"success","result":{"id":"product_found"}}

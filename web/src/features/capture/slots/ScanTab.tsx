@@ -11,6 +11,7 @@ import { ProductPicker } from '../../catalog/ProductPicker'
 import { addDays, today } from '../../inventory/dates'
 import { unitLabel } from '../../inventory/status'
 import { BlobImage } from '../../photos/BlobImage'
+import { fromProvider } from '../../scan/providers'
 import { Scanner } from '../../scan/Scanner'
 import {
   defaultLocation,
@@ -32,7 +33,7 @@ const shortDate = (d: string) =>
 
 const unknownText: Record<Extract<BarcodeState, { status: 'unknown' }>['reason'], string> = {
   offline: "You're offline, so it can't be looked up. Name it and it's remembered next time.",
-  not_found: "Open Food Facts doesn't know this one. Name it and it's remembered next time.",
+  not_found: "None of the product databases know this one. Name it and it's remembered next time.",
   store_label: 'A store label. Name it once and every pack with this item number matches.',
   other: "Not a product barcode we can look up. Name it and it's remembered next time.",
   error: "The lookup didn't work just now. Name it and it's remembered next time.",
@@ -259,7 +260,7 @@ function ScanCard({ state, hit, onName, onDismiss, onAdd }: CardProps) {
     hit.source === 'memory'
       ? "You've bought this before"
       : hit.source === 'barcode'
-        ? 'From Open Food Facts'
+        ? fromProvider(hit.provider)
         : hit.product
           ? 'Your product: remembered for this code'
           : 'New product: remembered for this code'
