@@ -82,6 +82,7 @@ const frozenCat: Category = {
   name: 'Frozen',
   icon: null,
   sort: 1,
+  defaultLocationKind: 'freezer',
 }
 
 const ctx = (products: Product[] = []): PlanContext => ({

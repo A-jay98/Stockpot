@@ -6,10 +6,11 @@ import type { Product, ShoppingTrip } from '../../../offline/replica'
 import { Button, Sheet, SheetContent } from '../../../ui'
 import { FoodIcon } from '../../../ui/food-icons'
 import { keepsLabel, useShelfDays } from '../../capture/review/shelf'
-import { useCategories, useLocations, useProducts } from '../../catalog/hooks'
+import { useLocations, useProducts } from '../../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { ProductPicker } from '../../catalog/ProductPicker'
 import { addDays, today } from '../../inventory/dates'
+import { usePlaceContext } from '../../inventory/place'
 import { barcodeKey } from '../../scan/commands'
 import { Scanner } from '../../scan/Scanner'
 import { type Hit, defaultLocation as hitLocation, hitOf, type Named } from '../../scan/scanLine'
@@ -332,7 +333,6 @@ function Ticked({
   trip,
 }: TickedProps) {
   const locations = useLocations()
-  const categories = useCategories()
   const row = rows.find((r) => r.id === itemId)
   const code = state.code
   const gs1 =
@@ -357,8 +357,8 @@ function Ticked({
       void dispatch('shopping.item.update', { id: row.id, expiresOn: gs1.on })
   }, [row, products, trip, state, gs1, learnCode, relink])
 
-  const frozen = categories.find((c) => c.slug === 'frozen')?.id
-  const loc = row ? defaultLocation(row, locations) : hitLocation(hit, locations, frozen)
+  const places = usePlaceContext()
+  const loc = row ? defaultLocation(row, locations, places) : hitLocation(hit, locations, places)
   const product = row?.product
   const shelf = useShelfDays(
     {

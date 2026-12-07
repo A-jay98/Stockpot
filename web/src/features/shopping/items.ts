@@ -1,5 +1,6 @@
 import type { Category, Ingredient, Location, Product, ShoppingItem } from '../../offline/replica'
 import { normalize } from '../catalog/suggest/text'
+import { homeLocation, type PlaceContext } from '../inventory/place'
 
 /** An item as the list shows it: display name from the product when linked, else what was typed. */
 export type Row = ShoppingItem & { title: string; brand: string | null; product: Product | null }
@@ -39,10 +40,16 @@ export function groupRows(
   }))
 }
 
-/** Where a product usually goes: a location of its default kind, else the first one. */
-export function defaultLocation(r: Row, locations: Location[]): Location | undefined {
-  const kind = r.product?.defaultLocationKind
-  return (kind && locations.find((l) => l.kind === kind)) || locations[0]
+/** Where an item goes when put away: see inventory/place.ts (this user's pick, usual spot, first). */
+export function defaultLocation(
+  r: Row,
+  locations: Location[],
+  places?: PlaceContext,
+): Location | undefined {
+  return homeLocation(
+    r.product,
+    places ?? { locations, ingredients: new Map(), categories: new Map(), picks: new Map() },
+  )
 }
 
 /** Name key for matching typed text to products: case, accents and a plural s/es ignored. */

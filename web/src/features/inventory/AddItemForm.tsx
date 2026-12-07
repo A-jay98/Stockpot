@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
-import type { LocationKind } from '../../offline/replica'
-import { Button, Field, Input, Segmented, toast } from '../../ui'
+import { Button, Field, Input, Segmented, Switch, toast } from '../../ui'
 import { useLocations, useProducts } from '../catalog/hooks'
 import { type PickedItem, ProductPicker } from '../catalog/ProductPicker'
 import { today } from './dates'
-import { estimate } from './estimate'
+import { estimate, noExpiry } from './estimate'
 import { buildChain } from './foodRules'
+import { homeLocation, usePlaceContext } from './place'
 import { kindLabel, levelLabel } from './status'
 import './hooks' // reducers
 
@@ -36,12 +36,6 @@ const units = [
   'carton',
 ] as const
 const levels = ['full', 'most', 'half', 'low', 'almost_out'] as const
-const kindToLocation: Record<string, LocationKind> = {
-  fridge: 'fridge',
-  freezer: 'freezer',
-  pantry: 'pantry',
-  other: 'other',
-}
 
 /** Manual add: pick or name a product, say where it goes and how much, optionally a date. */
 export function AddItemForm() {
@@ -58,18 +52,41 @@ export function AddItemForm() {
   const [date, setDate] = useState('')
   const [kind, setKind] = useState<'best_before' | 'use_by'>('best_before')
   const [guess, setGuess] = useState<string | null>(null)
+  // Whether it doesn't expire: null follows the food's rules (detergent: yes), else the user's say.
+  const [keeps, setKeeps] = useState<boolean | null>(null)
+  const [keepsByRule, setKeepsByRule] = useState(false)
+  const none = keeps ?? keepsByRule
+  const places = usePlaceContext()
+  const placedFor = useRef<PickedItem | null | undefined>(undefined)
 
-  // Default the place from the product's usual one, else the first location.
+  // A new pick starts over: its own expiry rules, and the switch back to following them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each new pick
   useEffect(() => {
-    if (!locations.length) return
+    setKeeps(null)
+    setKeepsByRule(false)
+  }, [picked])
+
+  // Default the place once per pick (after the places load): this user's last one for the
+  // product, else where it usually goes. A later sync must not undo a spot the user chose.
+  useEffect(() => {
+    if (!locations.length || !places || placedFor.current === picked) return
+    placedFor.current = picked
     const product = picked?.productId ? products.find((p) => p.id === picked.productId) : undefined
-    const preferred =
-      product?.defaultLocationKind &&
-      locations.find((l) => l.kind === kindToLocation[product.defaultLocationKind as string])
+    const preferred = places
+      ? homeLocation(
+          product ?? {
+            id: '',
+            ingredientId: picked?.ingredientId ?? null,
+            categoryId: picked?.categoryId ?? null,
+            defaultLocationKind: null,
+          },
+          places,
+        )
+      : undefined
     setLocationId((cur) =>
       picked ? (preferred?.id ?? locations[0]?.id ?? '') : cur || (locations[0]?.id ?? ''),
     )
-  }, [picked, locations, products])
+  }, [picked, locations, products, places])
 
   useEffect(() => {
     if (picked?.qty) setQty(picked.qty)
@@ -83,12 +100,17 @@ export function AddItemForm() {
       const loc = locations.find((l) => l.id === locationId)
       const product = picked?.productId ? await db.product.get(picked.productId) : undefined
       const ingredientId = picked?.ingredientId ?? product?.ingredientId ?? null
-      if (!loc || (!product && !ingredientId)) return setGuess(null)
+      if (!loc || (!product && !ingredientId)) {
+        setKeepsByRule(false)
+        return setGuess(null)
+      }
       const chain = await buildChain(
         db,
         product ?? { ingredientId, categoryId: picked?.categoryId ?? null, shelfLife: null },
       )
-      if (live) setGuess(estimate(chain, 'add', loc.kind, today()))
+      if (!live) return
+      setGuess(estimate(chain, 'add', loc.kind, today()))
+      setKeepsByRule(noExpiry(chain))
     })()
     return () => {
       live = false
@@ -123,7 +145,13 @@ export function AddItemForm() {
         : mode === 'portions'
           ? { portions: Number(portions) }
           : { level }),
-      ...(date ? { expiresOn: date, expiryKind: kind } : {}),
+      ...(none
+        ? { expiryKind: 'none' }
+        : date
+          ? { expiresOn: date, expiryKind: kind }
+          : keepsByRule
+            ? { expiryKind: 'estimated' } // switched off against the rules: it does expire
+            : {}),
       source: 'manual',
       ...(picked.storeIds[0] ? { storeId: picked.storeIds[0] } : {}),
       on: today(),
@@ -131,6 +159,7 @@ export function AddItemForm() {
     toast({ title: `Added ${picked.name}`, tone: 'success' })
     setPicked(null)
     setDate('')
+    setKeeps(null)
     void navigate('/inventory')
   }
 
@@ -220,38 +249,44 @@ export function AddItemForm() {
               </div>
             )}
           </Field>
-          <Field
-            label="Expiry date (optional)"
-            hint={
-              date
-                ? undefined
-                : guess
-                  ? `Without a date we estimate ${guess} (${kindLabel.estimated.toLowerCase()}). Guidance only: check before eating.`
-                  : 'No typical shelf life known for this one.'
-            }
-          >
-            {(props) => (
-              <div className="flex flex-col gap-2">
-                <Input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  {...props}
-                />
-                {date && (
-                  <Segmented
-                    aria-label="Kind of date"
-                    value={kind}
-                    onValueChange={setKind}
-                    options={[
-                      { value: 'best_before', label: 'Best before' },
-                      { value: 'use_by', label: 'Use by' },
-                    ]}
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-semibold">Doesn't expire</span>
+            <Switch aria-label="Doesn't expire" checked={none} onCheckedChange={setKeeps} />
+          </div>
+          {!none && (
+            <Field
+              label="Expiry date (optional)"
+              hint={
+                date
+                  ? undefined
+                  : guess
+                    ? `Without a date we estimate ${guess} (${kindLabel.estimated.toLowerCase()}). Guidance only: check before eating.`
+                    : 'No typical shelf life known for this one.'
+              }
+            >
+              {(props) => (
+                <div className="flex flex-col gap-2">
+                  <Input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    {...props}
                   />
-                )}
-              </div>
-            )}
-          </Field>
+                  {date && (
+                    <Segmented
+                      aria-label="Kind of date"
+                      value={kind}
+                      onValueChange={setKind}
+                      options={[
+                        { value: 'best_before', label: 'Best before' },
+                        { value: 'use_by', label: 'Use by' },
+                      ]}
+                    />
+                  )}
+                </div>
+              )}
+            </Field>
+          )}
           <Button type="submit" size="lg" block disabled={!valid}>
             Add to inventory
           </Button>

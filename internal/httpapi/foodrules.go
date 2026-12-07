@@ -25,10 +25,15 @@ func shelfOut(s inventory.ShelfLife) ShelfLife {
 		}
 		return nil
 	}
-	return ShelfLife{
+	out := ShelfLife{
 		Fridge: get(inventory.KeyFridge), Freezer: get(inventory.KeyFreezer), Pantry: get(inventory.KeyPantry),
 		OpenedFridge: get(inventory.KeyOpenedFridge), ThawedFridge: get(inventory.KeyThawedFridge),
 	}
+	if v := get(inventory.KeyNoExpiry); v != nil {
+		ne := ShelfLifeNoExpiry(*v)
+		out.NoExpiry = &ne
+	}
+	return out
 }
 
 func shelfIn(s ShelfLife) inventory.ShelfLife {
@@ -40,6 +45,9 @@ func shelfIn(s ShelfLife) inventory.ShelfLife {
 		if v != nil {
 			out[k] = *v
 		}
+	}
+	if s.NoExpiry != nil {
+		out[inventory.KeyNoExpiry] = int(*s.NoExpiry)
 	}
 	return out
 }

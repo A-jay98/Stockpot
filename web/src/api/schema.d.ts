@@ -3591,6 +3591,11 @@ export interface components {
                     locationId?: string | null;
                     /** Format: date */
                     expiresOn?: string | null;
+                    /**
+                     * @description Without expiresOn. none: the item doesn't expire (no estimate; the product learns it). estimated: it does expire, estimate it (the product unlearns no-expiry).
+                     * @enum {string|null}
+                     */
+                    expiryKind?: "none" | "estimated" | null;
                     /** @description Decimal string. */
                     quantity?: string | null;
                     unit?: string | null;
@@ -4213,7 +4218,7 @@ export interface components {
                 /** Format: date */
                 expiresOn?: string;
                 /** @enum {string} */
-                expiryKind?: "use_by" | "best_before";
+                expiryKind?: "use_by" | "best_before" | "none" | "estimated";
                 /** Format: date */
                 openedOn?: string;
                 /** @enum {string} */
@@ -4484,7 +4489,7 @@ export interface components {
                 /** Format: date */
                 expiresOn?: string | null;
                 /** @enum {string|null} */
-                expiryKind?: "use_by" | "best_before" | null;
+                expiryKind?: "use_by" | "best_before" | "none" | null;
                 note?: string | null;
                 amount?: {
                     /** @enum {string} */
@@ -4514,6 +4519,11 @@ export interface components {
             pantry?: number;
             opened_fridge?: number;
             thawed_fridge?: number;
+            /**
+             * @description 1 = doesn't expire (no estimates, no freezing), 0 = does (overrides a broader 1).
+             * @enum {integer}
+             */
+            no_expiry?: 0 | 1;
         };
         FoodRule: {
             /** @enum {string} */

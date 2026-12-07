@@ -5549,6 +5549,11 @@ components:
                   type: string
                   format: date
                   nullable: true
+                expiryKind:
+                  type: string
+                  enum: [none, estimated]
+                  nullable: true
+                  description: "Without expiresOn. none: the item doesn't expire (no estimate; the product learns it). estimated: it does expire, estimate it (the product unlearns no-expiry)."
                 quantity:
                   type: string
                   nullable: true
@@ -6618,7 +6623,7 @@ components:
               format: date
             expiryKind:
               type: string
-              enum: [use_by, best_before]
+              enum: [use_by, best_before, none, estimated]
             openedOn:
               type: string
               format: date
@@ -7040,7 +7045,7 @@ components:
               nullable: true
             expiryKind:
               type: string
-              enum: [use_by, best_before]
+              enum: [use_by, best_before, none]
               nullable: true
             note:
               type: string
@@ -7097,6 +7102,10 @@ components:
         pantry: {type: integer, minimum: 1, maximum: 3650}
         opened_fridge: {type: integer, minimum: 1, maximum: 3650}
         thawed_fridge: {type: integer, minimum: 1, maximum: 3650}
+        no_expiry:
+          type: integer
+          enum: [0, 1]
+          description: 1 = doesn't expire (no estimates, no freezing), 0 = does (overrides a broader 1).
     FoodRule:
       type: object
       required: [subjectKind, subjectId, shelfLife, updatedAt]

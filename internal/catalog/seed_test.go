@@ -45,6 +45,21 @@ func TestSeedFileIsConsistent(t *testing.T) {
 			names[n] = it.Slug
 		}
 	}
+	kinds := map[string]bool{"fridge": true, "freezer": true, "pantry": true, "other": true}
+	shelfKeys := map[string]bool{"fridge": true, "freezer": true, "pantry": true, "opened_fridge": true, "thawed_fridge": true}
+	for _, it := range items {
+		if it.Location != nil && !kinds[*it.Location] {
+			t.Errorf("%s: unknown location %q", it.Slug, *it.Location)
+		}
+		for k, v := range it.ShelfLife {
+			switch {
+			case k == "no_expiry" && v != 0 && v != 1:
+				t.Errorf("%s: no_expiry must be 0 or 1", it.Slug)
+			case k != "no_expiry" && !shelfKeys[k]:
+				t.Errorf("%s: unknown shelf-life key %q", it.Slug, k)
+			}
+		}
+	}
 	withConv := 0
 	for _, it := range items {
 		if len(it.Conversions) > 0 {

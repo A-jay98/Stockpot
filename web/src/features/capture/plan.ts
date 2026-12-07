@@ -7,6 +7,7 @@ import type {
   Product,
   StockItem,
 } from '../../offline/replica'
+import { homeLocation, type PlaceContext } from '../inventory/place'
 import { planSplit } from '../inventory/split'
 import { itemId, partId, productId } from './ids'
 
@@ -47,6 +48,8 @@ export type PlanContext = {
   categories: Map<string, Category>
   /** Ingredient id → its category: a product made here takes it (as the server does). */
   ingredientCategories?: Map<string, string | null>
+  /** Where things usually go (with this user's picks); without it, product and category kinds. */
+  places?: PlaceContext
 }
 
 export type CommitPlan = {
@@ -172,9 +175,24 @@ export function commitPlan(lines: CaptureLine[], ctx: PlanContext): CommitPlan {
       ((newProduct ?? reused)?.ingredientId
         ? ctx.ingredientCategories?.get((newProduct ?? reused)?.ingredientId as string)
         : null)
-    const category = categoryId ? ctx.categories.get(categoryId) : undefined
-    const kind = product?.defaultLocationKind ?? (category?.slug === 'frozen' ? 'freezer' : null)
-    const loc = lineLocation(ctx.locations, line.locationId, kind)
+    const places = ctx.places ?? {
+      locations: ctx.locations,
+      ingredients: new Map(),
+      categories: ctx.categories,
+      picks: new Map(),
+    }
+    const own = line.locationId ? ctx.locations.find((l) => l.id === line.locationId) : undefined
+    const loc =
+      own ??
+      homeLocation(
+        {
+          id: product?.id ?? '',
+          ingredientId: product?.ingredientId ?? (newProduct ?? reused)?.ingredientId ?? null,
+          categoryId: categoryId ?? null,
+          defaultLocationKind: product?.defaultLocationKind ?? null,
+        },
+        places,
+      )
     if (!loc) continue
     const amount = lineAmount(line, product)
     const parts = splitParts(line, amount)

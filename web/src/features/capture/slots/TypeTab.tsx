@@ -10,6 +10,7 @@ import { useCategories, useIngredients, useLocations, useProducts } from '../../
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { useSuggestIndex } from '../../catalog/useSuggest'
 import { today } from '../../inventory/dates'
+import { usePlaceContext } from '../../inventory/place'
 import { commitPlan } from '../plan'
 import { LineRow } from '../review/CaptureReview'
 import { guessLines, useVoiceAvailable } from '../text/api'
@@ -135,6 +136,7 @@ export function TypeTab() {
     [drafts, locations, session, skipped],
   )
   const preview = useMemo(() => inputs.map((l, i) => previewLine('', i + 1, l)), [inputs])
+  const places = usePlaceContext()
   const plan = useMemo(
     () =>
       commitPlan(preview, {
@@ -142,8 +144,9 @@ export function TypeTab() {
         locations,
         categories: new Map(categories.map((c) => [c.id, c])),
         ingredientCategories: new Map(ingredients.map((i) => [i.id, i.categoryId])),
+        places,
       }),
-    [preview, byId, locations, categories, ingredients],
+    [preview, byId, locations, categories, ingredients, places],
   )
   const entries = useMemo(() => new Map(plan.entries.map((e) => [e.line.id, e])), [plan])
 

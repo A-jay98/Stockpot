@@ -240,9 +240,7 @@ func (s *Service) product(ctx context.Context, tx pgx.Tx, hh uuid.UUID, l line) 
 }
 
 type productDefaults struct {
-	Qty, Unit   *string
-	LocKind     *string
-	CategoryLoc *string
+	Qty, Unit *string
 }
 
 // amountOf is what a line adds: its own amount (count × qty), else the
@@ -290,13 +288,35 @@ func amountOf(ctx context.Context, tx pgx.Tx, l line, d productDefaults) (invent
 	return a, nil
 }
 
-// location is where a line goes: its own live location, else the product's
-// usual kind, else the category's frozen hint, else the household's first
-// (the web commitPlan picks the same).
-func location(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID, kind *string) (uuid.UUID, error) {
+// lineLocation is where a line goes: its own live location, else where the
+// product usually goes
+// (inventory.HomeLocation; the web commitPlan picks the same).
+func lineLocation(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID, product uuid.UUID) (uuid.UUID, error) {
+	if want != nil {
+		var live bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM location WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL)`,
+			*want, hh).Scan(&live); err != nil {
+			return uuid.Nil, err
+		}
+		if live {
+			return *want, nil
+		}
+	}
+	id, _, err := inventory.HomeLocation(ctx, tx, hh, product)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if id == nil {
+		return uuid.Nil, commands.Invalid("add a storage location first")
+	}
+	return *id, nil
+}
+
+// location is a live location: want, else the household's first.
+func location(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT l.id FROM location l WHERE l.household_id = $1 AND l.deleted_at IS NULL
-		ORDER BY l.id = $2 DESC, coalesce(l.kind = $3, false) DESC, l.sort, l.created_at LIMIT 1`, hh, want, kind).Scan(&id)
+		ORDER BY coalesce(l.id = $2, false) DESC, l.sort, l.created_at LIMIT 1`, hh, want).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return id, commands.Invalid("add a storage location first")
 	}
@@ -307,20 +327,14 @@ func location(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID, kin
 // records the purchase. It returns the live items it made.
 func addLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, product uuid.UUID, on, at time.Time, store *uuid.UUID) ([]uuid.UUID, error) {
 	var d productDefaults
-	if err := tx.QueryRow(ctx, `SELECT p.default_qty::text, p.default_unit, p.default_location_kind,
-			CASE WHEN c.slug = 'frozen' THEN 'freezer' END
-		FROM product p LEFT JOIN category c ON c.id = p.category_id WHERE p.id = $1`, product).Scan(&d.Qty, &d.Unit, &d.LocKind, &d.CategoryLoc); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT p.default_qty::text, p.default_unit FROM product p WHERE p.id = $1`, product).Scan(&d.Qty, &d.Unit); err != nil {
 		return nil, err
 	}
 	amount, err := amountOf(ctx, tx, l, d)
 	if err != nil {
 		return nil, err
 	}
-	kind := d.LocKind
-	if kind == nil {
-		kind = d.CategoryLoc
-	}
-	loc, err := location(ctx, tx, hh, l.Location, kind)
+	loc, err := lineLocation(ctx, tx, hh, l.Location, product)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +350,7 @@ func addLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, prod
 	if sp := l.Split; sp != nil && sp.Parts > 1 && fits(amount, sp) {
 		to := loc
 		if sp.LocationID != nil {
-			if to, err = location(ctx, tx, hh, sp.LocationID, nil); err != nil {
+			if to, err = location(ctx, tx, hh, sp.LocationID); err != nil {
 				return nil, err
 			}
 		}

@@ -306,6 +306,7 @@
    "pantry": 5
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "120 g",
    "cup": "150 g"
@@ -729,6 +730,7 @@
    "pantry": 365
   },
   "default_unit": "box",
+  "location": "pantry",
   "conversions": {
    "ea": "8 g",
    "cup": "150 g"
@@ -819,7 +821,8 @@
   "shelf_life": {
    "pantry": 60
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "pantry"
  },
  {
   "slug": "avocado",
@@ -870,6 +873,7 @@
    "pantry": 180
   },
   "default_unit": "bag",
+  "location": "pantry",
   "conversions": {
    "cup": "150 g"
   }
@@ -885,7 +889,8 @@
   "shelf_life": {
    "pantry": 180
   },
-  "default_unit": "bag"
+  "default_unit": "bag",
+  "location": "pantry"
  },
  {
   "slug": "vegetable",
@@ -977,6 +982,7 @@
    "pantry": 30
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "215 g",
    "cup": "150 g"
@@ -999,6 +1005,7 @@
    "pantry": 30
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "200 g"
   }
@@ -1039,6 +1046,7 @@
    "pantry": 30
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "150 g",
    "cup": "160 g"
@@ -1057,6 +1065,7 @@
    "pantry": 30
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "150 g"
   }
@@ -1096,6 +1105,7 @@
    "pantry": 30
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "45 g"
   }
@@ -1134,6 +1144,7 @@
    "pantry": 30
   },
   "default_unit": "head",
+  "location": "pantry",
   "conversions": {
    "clove": "5 g",
    "head": "50 g",
@@ -1289,7 +1300,8 @@
    "fridge": 30,
    "pantry": 30
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "pantry"
  },
  {
   "slug": "butternut-squash",
@@ -1306,6 +1318,7 @@
    "pantry": 30
   },
   "default_unit": "ea",
+  "location": "pantry",
   "conversions": {
    "ea": "1200 g"
   }
@@ -1322,7 +1335,8 @@
    "fridge": 30,
    "pantry": 30
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "pantry"
  },
  {
   "slug": "pumpkin",
@@ -1338,7 +1352,8 @@
    "fridge": 30,
    "pantry": 30
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "pantry"
  },
  {
   "slug": "eggplant",
@@ -2098,7 +2113,8 @@
   "shelf_life": {
    "pantry": 730
   },
-  "default_unit": "bottle"
+  "default_unit": "bottle",
+  "location": "pantry"
  },
  {
   "slug": "jicama",
@@ -2156,7 +2172,8 @@
   "shelf_life": {
    "freezer": 365
   },
-  "default_unit": "bag"
+  "default_unit": "bag",
+  "location": "freezer"
  },
  {
   "slug": "olives",
@@ -2176,7 +2193,8 @@
   "shelf_life": {
    "pantry": 365
   },
-  "default_unit": "jar"
+  "default_unit": "jar",
+  "location": "pantry"
  },
  {
   "slug": "pickles",
@@ -2195,7 +2213,8 @@
   "shelf_life": {
    "pantry": 365
   },
-  "default_unit": "jar"
+  "default_unit": "jar",
+  "location": "pantry"
  },
  {
   "slug": "sauerkraut",
@@ -2610,6 +2629,7 @@
    "pantry": 730
   },
   "default_unit": "can",
+  "location": "pantry",
   "conversions": {
    "can": "400 ml",
    "cup": "240 g"
@@ -3970,6 +3990,7 @@
    "pantry": 730
   },
   "default_unit": "can",
+  "location": "pantry",
   "conversions": {
    "can": "170 g"
   }
@@ -3988,7 +4009,8 @@
   "shelf_life": {
    "pantry": 730
   },
-  "default_unit": "can"
+  "default_unit": "can",
+  "location": "pantry"
  },
  {
   "slug": "deli-meat",
@@ -4086,7 +4108,8 @@
    "fridge": 14,
    "pantry": 365
   },
-  "default_unit": "jar"
+  "default_unit": "jar",
+  "location": "pantry"
  },
  {
   "slug": "tofu",
@@ -4341,7 +4364,8 @@
    "fridge": 5,
    "freezer": 90
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "fridge"
  },
  {
   "slug": "pie",
@@ -4358,7 +4382,8 @@
    "fridge": 5,
    "freezer": 90
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "fridge"
  },
  {
   "slug": "pancake-mix",
@@ -4392,7 +4417,8 @@
   "shelf_life": {
    "freezer": 180
   },
-  "default_unit": "box"
+  "default_unit": "box",
+  "location": "freezer"
  },
  {
   "slug": "pizza-dough",
@@ -4406,7 +4432,8 @@
    "fridge": 5,
    "freezer": 90
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "fridge"
  },
  {
   "slug": "dough",
@@ -4426,7 +4453,8 @@
    "fridge": 5,
    "freezer": 90
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "fridge"
  },
  {
   "slug": "pasta",
@@ -5150,7 +5178,8 @@
    "hunny"
   ],
   "shelf_life": {
-   "pantry": 1095
+   "pantry": 1095,
+   "no_expiry": 1
   },
   "default_unit": "jar",
   "conversions": {
@@ -5508,7 +5537,8 @@
    "white sugar"
   ],
   "shelf_life": {
-   "pantry": 1095
+   "pantry": 1095,
+   "no_expiry": 1
   },
   "default_unit": "bag",
   "conversions": {
@@ -5776,7 +5806,8 @@
    "table salt"
   ],
   "shelf_life": {
-   "pantry": 1825
+   "pantry": 1825,
+   "no_expiry": 1
   },
   "default_unit": "bag",
   "conversions": {
@@ -6484,7 +6515,8 @@
    "white vinegar"
   ],
   "shelf_life": {
-   "pantry": 1825
+   "pantry": 1825,
+   "no_expiry": 1
   },
   "default_unit": "bottle",
   "conversions": {
@@ -6911,7 +6943,8 @@
    "fridge": 7,
    "pantry": 365
   },
-  "default_unit": "bottle"
+  "default_unit": "bottle",
+  "location": "fridge"
  },
  {
   "slug": "soda",
@@ -7059,7 +7092,9 @@
    "whiskey",
    "whisky"
   ],
-  "shelf_life": {},
+  "shelf_life": {
+   "no_expiry": 1
+  },
   "default_unit": "bottle"
  },
  {
@@ -7073,7 +7108,8 @@
   "shelf_life": {
    "fridge": 90
   },
-  "default_unit": "bottle"
+  "default_unit": "bottle",
+  "location": "fridge"
  },
  {
   "slug": "lemonade",
@@ -7356,9 +7392,11 @@
    "treats"
   ],
   "shelf_life": {
-   "pantry": 365
+   "pantry": 365,
+   "no_expiry": 0
   },
-  "default_unit": "bag"
+  "default_unit": "bag",
+  "location": "other"
  },
  {
   "slug": "toothpaste",
@@ -7517,9 +7555,11 @@
    "infant formula"
   ],
   "shelf_life": {
-   "pantry": 365
+   "pantry": 365,
+   "no_expiry": 0
   },
-  "default_unit": "can"
+  "default_unit": "can",
+  "location": "pantry"
  },
  {
   "slug": "medicine",
@@ -7539,7 +7579,9 @@
    "tylenol",
    "vitamins"
   ],
-  "shelf_life": {},
+  "shelf_life": {
+   "no_expiry": 0
+  },
   "default_unit": "box"
  },
  {
@@ -7560,6 +7602,7 @@
    "fridge": 4,
    "freezer": 90
   },
-  "default_unit": "ea"
+  "default_unit": "ea",
+  "location": "fridge"
  }
 ]

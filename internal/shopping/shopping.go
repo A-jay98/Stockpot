@@ -87,8 +87,10 @@ type InventoryMove struct {
 	StockItemID uuid.UUID  `json:"stockItemId"`
 	LocationID  *uuid.UUID `json:"locationId"`
 	ExpiresOn   *string    `json:"expiresOn"`
-	Quantity    *string    `json:"quantity"`
-	Unit        *string    `json:"unit"`
+	// ExpiryKind "none": it doesn't expire (no estimate; the product learns it).
+	ExpiryKind *string `json:"expiryKind"`
+	Quantity   *string `json:"quantity"`
+	Unit       *string `json:"unit"`
 }
 
 // ItemCheck is shopping.item.check: tick the item (learning from the
@@ -606,19 +608,33 @@ func (h *handlers) addToInventory(ctx context.Context, tx pgx.Tx, hh, item, prod
 		}
 		unit = m.Unit
 	}
-	var expires *time.Time
-	kind := ""
+	var (
+		expires *time.Time
+		kind    *string
+	)
+	none := m.ExpiryKind != nil && *m.ExpiryKind == inventory.ExpiryNone
+	expiring := m.ExpiryKind != nil && *m.ExpiryKind == "estimated"
+	if m.ExpiryKind != nil && !none && !expiring {
+		return commands.Invalid("expiryKind must be none or estimated")
+	}
 	if m.ExpiresOn != nil {
+		if m.ExpiryKind != nil {
+			return commands.Invalid("expiryKind goes without expiresOn")
+		}
 		t, err := time.Parse(time.DateOnly, *m.ExpiresOn)
 		if err != nil {
 			return commands.Invalid("expiresOn must be YYYY-MM-DD")
 		}
-		expires, kind = &t, "best_before"
+		bb := "best_before"
+		expires, kind = &t, &bb
 	}
 
-	// Location: the one asked for, else the product's usual kind, else the first.
-	var loc *uuid.UUID
-	var locKind string
+	// Location: the one asked for (remembered as the user's pick), else
+	// where it usually goes (inventory.HomeLocation).
+	var (
+		loc     *uuid.UUID
+		locKind inventory.LocationKind
+	)
 	if m.LocationID != nil {
 		err := tx.QueryRow(ctx, `SELECT id, kind FROM location WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, *m.LocationID, hh).Scan(&loc, &locKind)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -627,35 +643,40 @@ func (h *handlers) addToInventory(ctx context.Context, tx pgx.Tx, hh, item, prod
 		if err != nil {
 			return err
 		}
+		if err := inventory.RememberPlace(ctx, tx, hh, product, *loc); err != nil {
+			return err
+		}
 	} else {
-		err := tx.QueryRow(ctx, `SELECT l.id, l.kind FROM location l
-			WHERE l.household_id = $1 AND l.deleted_at IS NULL
-			ORDER BY coalesce(l.kind = (SELECT default_location_kind FROM product WHERE id = $2), false) DESC, l.sort, l.created_at LIMIT 1`, hh, product).Scan(&loc, &locKind)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var err error
+		if loc, locKind, err = inventory.HomeLocation(ctx, tx, hh, product); err != nil {
 			return err
 		}
 	}
-	if expires == nil && loc != nil {
-		d, ok, err := inventory.EstimateAdd(ctx, tx, hh, product, inventory.LocationKind(locKind), today(ctx))
-		if err != nil {
+	switch {
+	case none:
+		kind = m.ExpiryKind
+		if err := inventory.LearnNoExpiry(ctx, tx, hh, product, true); err != nil {
 			return err
 		}
-		if ok {
-			expires, kind = &d, "estimated"
+	case expires == nil && loc != nil:
+		if expiring { // the user says it does expire after all
+			if err := inventory.LearnNoExpiry(ctx, tx, hh, product, false); err != nil {
+				return err
+			}
+		}
+		var err error
+		if expires, kind, err = inventory.EstimateAdd(ctx, tx, hh, product, locKind, today(ctx)); err != nil {
+			return err
 		}
 	}
 	var frozen *time.Time
-	if locKind == "freezer" {
+	if locKind == inventory.Freezer {
 		t := today(ctx)
 		frozen = &t
 	}
-	var expiry, kindArg any
-	if expires != nil {
-		expiry, kindArg = *expires, kind
-	}
 	tag, err := tx.Exec(ctx, `INSERT INTO stock_item (id, household_id, product_id, location_id, amount_kind, quantity, unit, expires_on, expiry_kind, frozen_on, source)
 		VALUES ($1, $2, $3, $4, 'exact', $5::text::numeric, $6, $7, $8, $9, 'shopping') ON CONFLICT (id) DO NOTHING`,
-		m.StockItemID, hh, product, loc, qty, unit, expiry, kindArg, frozen)
+		m.StockItemID, hh, product, loc, qty, unit, expires, kind, frozen)
 	if err != nil {
 		return err
 	}

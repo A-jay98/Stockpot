@@ -235,16 +235,17 @@ type CaptureLog struct {
 }
 
 type Category struct {
-	ID          uuid.UUID
-	HouseholdID *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Rev         int64
-	DeletedAt   *time.Time
-	Slug        string
-	Name        string
-	Icon        *string
-	Sort        int32
+	ID                  uuid.UUID
+	HouseholdID         *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Rev                 int64
+	DeletedAt           *time.Time
+	Slug                string
+	Name                string
+	Icon                *string
+	Sort                int32
+	DefaultLocationKind *string
 }
 
 type CookSession struct {
@@ -325,23 +326,24 @@ type IdentityLink struct {
 }
 
 type Ingredient struct {
-	ID          uuid.UUID
-	HouseholdID *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Rev         int64
-	DeletedAt   *time.Time
-	Slug        string
-	Name        string
-	Plural      *string
-	ParentID    *uuid.UUID
-	CategoryID  *uuid.UUID
-	Icon        *string
-	Aliases     []string
-	ShelfLife   []byte
-	DefaultUnit *string
-	Source      string
-	Conversions []byte
+	ID                  uuid.UUID
+	HouseholdID         *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Rev                 int64
+	DeletedAt           *time.Time
+	Slug                string
+	Name                string
+	Plural              *string
+	ParentID            *uuid.UUID
+	CategoryID          *uuid.UUID
+	Icon                *string
+	Aliases             []string
+	ShelfLife           []byte
+	DefaultUnit         *string
+	Source              string
+	Conversions         []byte
+	DefaultLocationKind *string
 }
 
 type Invite struct {
@@ -394,6 +396,18 @@ type Location struct {
 	Name        string
 	Kind        string
 	Sort        int32
+}
+
+type LocationPref struct {
+	ID          uuid.UUID
+	HouseholdID uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Rev         int64
+	DeletedAt   *time.Time
+	UserID      uuid.UUID
+	ProductID   uuid.UUID
+	LocationID  uuid.UUID
 }
 
 type Membership struct {

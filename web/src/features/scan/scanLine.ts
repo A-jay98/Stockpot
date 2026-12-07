@@ -1,6 +1,6 @@
 import type { components } from '../../api/schema'
 import type { Location, LocationKind, Product } from '../../offline/replica'
-import { lineLocation } from '../capture/plan'
+import { homeLocation, type PlaceContext } from '../inventory/place'
 import { barcodeKey } from './commands'
 import type { BarcodeProvider } from './providers'
 import type { BarcodeState } from './useBarcode'
@@ -83,14 +83,24 @@ export function hitOf(
   }
 }
 
-/** Where a hit goes by default: its usual kind, frozen food in the freezer, else the first. */
+/**
+ * Where a hit goes by default: this user's last spot for its product, else where it usually goes
+ * (its own kind, else its ingredient's or category's; see inventory/place.ts), else the first.
+ */
 export function defaultLocation(
   hit: Hit,
   locations: Location[],
-  frozenCategory?: string,
+  places?: PlaceContext,
 ): Location | undefined {
-  const kind = hit.kind ?? (hit.categoryId && hit.categoryId === frozenCategory ? 'freezer' : null)
-  return lineLocation(locations, null, kind)
+  return homeLocation(
+    {
+      id: hit.product?.id ?? '',
+      ingredientId: hit.ingredientId ?? null,
+      categoryId: hit.categoryId ?? null,
+      defaultLocationKind: hit.kind ?? null,
+    },
+    places ?? { locations, ingredients: new Map(), categories: new Map(), picks: new Map() },
+  )
 }
 
 /** The key as the server stores it, or null for one it refuses (a QR that reads "store-local:…"). */

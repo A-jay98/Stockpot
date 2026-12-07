@@ -16,29 +16,43 @@ export type Chain = {
   categoryDefault?: ShelfLife | null
 }
 
-export type ShelfKey = keyof ShelfLife
+export type ShelfKey = Exclude<keyof ShelfLife, 'no_expiry'>
 export type Op = 'add' | 'freeze' | 'thaw' | 'open'
 
-/** Days for `key`: product → household ingredient rules → household category rule → seed ingredients → category default. */
-export function chainDays(c: Chain, key: ShelfKey): number | undefined {
+/** product → household ingredient rules → household category rule → seed ingredients → category default. */
+function layers(c: Chain) {
   // A household rule always beats a Stockpot seed value.
   const ings = c.ingredients ?? []
-  const layers = [
+  return [
     c.product,
     ...ings.map((i) => i.household),
     c.categoryHousehold,
     ...ings.map((i) => i.seed),
     c.categoryDefault,
   ]
-  for (const l of layers) {
+}
+
+/** Days for `key`, from the first layer that knows it. */
+export function chainDays(c: Chain, key: ShelfKey): number | undefined {
+  for (const l of layers(c)) {
     const d = l?.[key]
     if (d !== undefined && d > 0) return d
   }
   return undefined
 }
 
+/** Whether it doesn't expire (detergent): the first layer that says either way decides. */
+export function noExpiry(c: Chain): boolean {
+  for (const l of layers(c)) {
+    const v = l?.no_expiry
+    if (v !== undefined) return v > 0
+  }
+  return false
+}
+
 /** The estimated expiry date for `op`, or null when no rule knows. `loc` is where it is stored: it picks the `add` days, and `open` does nothing in a freezer. */
 export function estimate(c: Chain, op: Op, loc: LocationKind, on: string): string | null {
+  if (noExpiry(c)) return null
   let days: number | undefined
   switch (op) {
     case 'add':

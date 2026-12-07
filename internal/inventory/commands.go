@@ -362,6 +362,9 @@ func finish(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return err
 }
 
+// noExpiry is true for an item marked as not expiring.
+func noExpiry(it *item) bool { return it.ExpiryKind != nil && *it.ExpiryKind == ExpiryNone }
+
 func (h *handlers) chain(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID) (Chain, error) {
 	return LoadChain(ctx, tx, hh, product)
 }
@@ -417,6 +420,10 @@ func (h *handlers) add(ctx context.Context, tx pgx.Tx, p StockAdd) error {
 	}
 	kind := p.ExpiryKind
 	switch {
+	case expires == nil && kind != nil && (*kind == ExpiryNone || *kind == "estimated"):
+		// none: it doesn't expire; estimated: it does, estimate it.
+	case kind != nil && (*kind == ExpiryNone || *kind == "estimated"):
+		return commands.Invalid("an item with expiresOn can't have expiryKind %s", *kind)
 	case expires == nil && kind != nil:
 		return commands.Invalid("expiryKind needs expiresOn")
 	case expires != nil && kind == nil:
@@ -473,6 +480,9 @@ func (h *handlers) add(ctx context.Context, tx pgx.Tx, p StockAdd) error {
 		return err
 	}
 	if p.Source == "manual" || p.Source == "shopping" {
+		if err := RememberPlace(ctx, tx, hh, product, p.LocationID); err != nil {
+			return err
+		}
 		var q, u *string
 		if p.Kind == "exact" {
 			q, u = p.Quantity, p.Unit
@@ -743,8 +753,9 @@ func (h *handlers) relocate(ctx context.Context, tx pgx.Tx, hh uuid.UUID, it *it
 		set += fmt.Sprintf(", thawed_on = $%d", len(args))
 	}
 	// A plain move never re-estimates an existing date: the clock does not
-	// restart, so a move can only keep an expiry, never lengthen it.
-	if crosses || it.ExpiresOn == nil {
+	// restart, so a move can only keep an expiry, never lengthen it. Something
+	// that doesn't expire keeps not expiring wherever it goes.
+	if !noExpiry(it) && (crosses || it.ExpiresOn == nil) {
 		c, err := h.chain(ctx, tx, hh, it.ProductID)
 		if err != nil {
 			return "", err
@@ -829,7 +840,12 @@ func (h *handlers) open(ctx context.Context, tx pgx.Tx, p StockOpen) error {
 	if err != nil {
 		return err
 	}
-	if it.OpenedOn == nil { // already open: opening again only logs the event
+	if it.OpenedOn == nil && noExpiry(it) {
+		// Opening something that doesn't expire changes nothing but the opened date.
+		if _, err := tx.Exec(ctx, "UPDATE stock_item SET opened_on = $2 WHERE id = $1", p.ID, on); err != nil {
+			return err
+		}
+	} else if it.OpenedOn == nil { // already open: opening again only logs the event
 		set, args := "opened_on = $2", []any{p.ID, on}
 		c, err := h.chain(ctx, tx, hh, it.ProductID)
 		if err != nil {
@@ -890,15 +906,31 @@ func (h *handlers) update(ctx context.Context, tx pgx.Tx, p StockUpdate) error {
 			}
 			if expires == nil {
 				kind = nil
-			} else if kind == nil || *kind == "estimated" {
+			} else if kind == nil || *kind == "estimated" || *kind == ExpiryNone {
 				kind = ptr("best_before") // a date the user typed is theirs, not ours
 			}
 		}
+		var learn *bool
 		if p.ExpiryKind.Set {
-			if p.ExpiryKind.Value == nil || !givenKinds[*p.ExpiryKind.Value] || expires == nil {
-				return commands.Invalid("expiryKind must be use_by or best_before, on an item with an expiry")
+			switch {
+			case p.ExpiryKind.Value != nil && *p.ExpiryKind.Value == ExpiryNone:
+				if p.ExpiresOn.Set && p.ExpiresOn.Value != nil {
+					return commands.Invalid("an item that doesn't expire has no expiresOn")
+				}
+				expires, kind, learn = nil, p.ExpiryKind.Value, ptr(true)
+			case p.ExpiryKind.Value == nil || !givenKinds[*p.ExpiryKind.Value] || expires == nil:
+				return commands.Invalid("expiryKind must be use_by, best_before or none (an item with an expiry needs one of the first two)")
+			default:
+				kind = p.ExpiryKind.Value
 			}
-			kind = p.ExpiryKind.Value
+		}
+		if learn == nil && noExpiry(it) && (kind == nil || *kind != ExpiryNone) {
+			learn = ptr(false) // a date, or no longer "doesn't expire": it does expire
+		}
+		if learn != nil {
+			if err := LearnNoExpiry(ctx, tx, hh, it.ProductID, *learn); err != nil {
+				return err
+			}
 		}
 		set("expires_on", "", expires)
 		set("expiry_kind", "", kind)
@@ -1018,7 +1050,7 @@ func SplitStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, s Split) error {
 		kind    = it.ExpiryKind
 		frozen  = it.FrozenOn
 	)
-	if toKind == Freezer && it.LocKind != Freezer {
+	if toKind == Freezer && it.LocKind != Freezer && !noExpiry(it) {
 		c, err := LoadChain(ctx, tx, hh, it.ProductID)
 		if err != nil {
 			return err
