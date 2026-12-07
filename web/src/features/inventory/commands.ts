@@ -95,14 +95,16 @@ registerReducer(
     const loc = await kindOf(db, p.locationId)
     let expiresOn = p.expiresOn ?? null
     let expiryKind: StockItem['expiryKind'] = p.expiresOn
-      ? p.expiryKind && p.expiryKind !== 'none'
-        ? p.expiryKind
+      ? p.expiryKind === 'use_by'
+        ? 'use_by'
         : 'best_before'
       : null
     if (!expiresOn && p.expiryKind === 'none') {
       expiryKind = 'none'
       await learnNoExpiry(db, product, true)
     } else if (!expiresOn) {
+      // "estimated" without a date: the user says it does expire after all.
+      if (p.expiryKind === 'estimated') await learnNoExpiry(db, product, false)
       const chain = await buildChain(db, product)
       expiresOn = estimate(chain, 'add', loc, on)
       const opened = p.openedOn ? estimate(chain, 'open', loc, p.openedOn) : null
@@ -383,7 +385,7 @@ registerReducer(
     if (p.expiryKind === 'none') next.expiresOn = null
     const product = await db.product.get(it.productId)
     if (product && p.expiryKind === 'none') await learnNoExpiry(db, product, true)
-    else if (product && next.expiresOn && it.expiryKind === 'none')
+    else if (product && it.expiryKind === 'none' && next.expiryKind !== 'none')
       await learnNoExpiry(db, product, false)
     if ('note' in p) next.note = p.note ?? null
     if (p.amount) Object.assign(next, amountFields(p.amount))

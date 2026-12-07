@@ -5442,9 +5442,9 @@ components:
                   nullable: true
                 expiryKind:
                   type: string
-                  enum: [none]
+                  enum: [none, estimated]
                   nullable: true
-                  description: "none: the item doesn't expire (no estimate; the product learns it)."
+                  description: "Without expiresOn. none: the item doesn't expire (no estimate; the product learns it). estimated: it does expire, estimate it (the product unlearns no-expiry)."
                 quantity:
                   type: string
                   nullable: true
@@ -6514,7 +6514,7 @@ components:
               format: date
             expiryKind:
               type: string
-              enum: [use_by, best_before, none]
+              enum: [use_by, best_before, none, estimated]
             openedOn:
               type: string
               format: date

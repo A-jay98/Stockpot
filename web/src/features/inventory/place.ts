@@ -97,7 +97,13 @@ function toContext(
     locations,
     ingredients: new Map(ingredients.map((i) => [i.id, i])),
     categories: new Map(categories.map((c) => [c.id, c])),
-    picks: new Map(prefs.filter((p) => p.userId === user).map((p) => [p.productId, p.locationId])),
+    // Newest wins: a local pick and the server's row for it can briefly both exist.
+    picks: new Map(
+      prefs
+        .filter((p) => p.userId === user)
+        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+        .map((p) => [p.productId, p.locationId]),
+    ),
   }
 }
 
@@ -115,17 +121,22 @@ export async function rememberPick(
 ) {
   const user = me()
   if (!user) return
-  const old = await database.location_pref.where('productId').equals(productId).toArray()
-  const mine = old.find((p) => p.userId === user)
-  if (mine?.locationId === locationId) return
-  await database.location_pref.put({
-    id: mine?.id ?? `local-${user}-${productId}`,
-    householdId: null,
-    createdAt: mine?.createdAt ?? clientTime,
-    updatedAt: clientTime,
-    rev: mine?.rev ?? 0,
-    userId: user,
-    productId,
-    locationId,
-  })
+  const mine = (await database.location_pref.where('productId').equals(productId).toArray()).filter(
+    (p) => p.userId === user,
+  )
+  if (mine.length === 0) {
+    // rev 0: dropped once the outbox drains and the server's row arrives.
+    await database.location_pref.put({
+      id: `local-${user}-${productId}`,
+      householdId: null,
+      createdAt: clientTime,
+      updatedAt: clientTime,
+      rev: 0,
+      userId: user,
+      productId,
+      locationId,
+    })
+  }
+  for (const p of mine)
+    await database.location_pref.put({ ...p, locationId, updatedAt: clientTime })
 }

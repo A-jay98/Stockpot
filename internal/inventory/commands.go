@@ -420,9 +420,10 @@ func (h *handlers) add(ctx context.Context, tx pgx.Tx, p StockAdd) error {
 	}
 	kind := p.ExpiryKind
 	switch {
-	case expires == nil && kind != nil && *kind == ExpiryNone:
-	case kind != nil && *kind == ExpiryNone:
-		return commands.Invalid("an item with expiresOn can't have expiryKind none")
+	case expires == nil && kind != nil && (*kind == ExpiryNone || *kind == "estimated"):
+		// none: it doesn't expire; estimated: it does, estimate it.
+	case kind != nil && (*kind == ExpiryNone || *kind == "estimated"):
+		return commands.Invalid("an item with expiresOn can't have expiryKind %s", *kind)
 	case expires == nil && kind != nil:
 		return commands.Invalid("expiryKind needs expiresOn")
 	case expires != nil && kind == nil:
@@ -923,8 +924,8 @@ func (h *handlers) update(ctx context.Context, tx pgx.Tx, p StockUpdate) error {
 				kind = p.ExpiryKind.Value
 			}
 		}
-		if learn == nil && expires != nil && noExpiry(it) {
-			learn = ptr(false) // a date on something we thought keeps: it does expire
+		if learn == nil && noExpiry(it) && (kind == nil || *kind != ExpiryNone) {
+			learn = ptr(false) // a date, or no longer "doesn't expire": it does expire
 		}
 		if learn != nil {
 			if err := LearnNoExpiry(ctx, tx, hh, it.ProductID, *learn); err != nil {

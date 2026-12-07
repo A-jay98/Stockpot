@@ -3521,10 +3521,10 @@ export interface components {
                     /** Format: date */
                     expiresOn?: string | null;
                     /**
-                     * @description none: the item doesn't expire (no estimate; the product learns it).
+                     * @description Without expiresOn. none: the item doesn't expire (no estimate; the product learns it). estimated: it does expire, estimate it (the product unlearns no-expiry).
                      * @enum {string|null}
                      */
-                    expiryKind?: "none" | null;
+                    expiryKind?: "none" | "estimated" | null;
                     /** @description Decimal string. */
                     quantity?: string | null;
                     unit?: string | null;
@@ -4147,7 +4147,7 @@ export interface components {
                 /** Format: date */
                 expiresOn?: string;
                 /** @enum {string} */
-                expiryKind?: "use_by" | "best_before" | "none";
+                expiryKind?: "use_by" | "best_before" | "none" | "estimated";
                 /** Format: date */
                 openedOn?: string;
                 /** @enum {string} */

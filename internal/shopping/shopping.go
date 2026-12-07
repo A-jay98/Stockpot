@@ -613,12 +613,13 @@ func (h *handlers) addToInventory(ctx context.Context, tx pgx.Tx, hh, item, prod
 		kind    *string
 	)
 	none := m.ExpiryKind != nil && *m.ExpiryKind == inventory.ExpiryNone
-	if m.ExpiryKind != nil && !none {
-		return commands.Invalid("expiryKind must be none")
+	expiring := m.ExpiryKind != nil && *m.ExpiryKind == "estimated"
+	if m.ExpiryKind != nil && !none && !expiring {
+		return commands.Invalid("expiryKind must be none or estimated")
 	}
 	if m.ExpiresOn != nil {
-		if none {
-			return commands.Invalid("an item that doesn't expire has no expiresOn")
+		if m.ExpiryKind != nil {
+			return commands.Invalid("expiryKind goes without expiresOn")
 		}
 		t, err := time.Parse(time.DateOnly, *m.ExpiresOn)
 		if err != nil {
@@ -658,6 +659,11 @@ func (h *handlers) addToInventory(ctx context.Context, tx pgx.Tx, hh, item, prod
 			return err
 		}
 	case expires == nil && loc != nil:
+		if expiring { // the user says it does expire after all
+			if err := inventory.LearnNoExpiry(ctx, tx, hh, product, false); err != nil {
+				return err
+			}
+		}
 		var err error
 		if expires, kind, err = inventory.EstimateAdd(ctx, tx, hh, product, locKind, today(ctx)); err != nil {
 			return err

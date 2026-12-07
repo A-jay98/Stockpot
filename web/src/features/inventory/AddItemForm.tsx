@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { db } from '../../offline/db'
@@ -57,10 +57,20 @@ export function AddItemForm() {
   const [keepsByRule, setKeepsByRule] = useState(false)
   const none = keeps ?? keepsByRule
   const places = usePlaceContext()
+  const placedFor = useRef<PickedItem | null | undefined>(undefined)
 
-  // Default the place: this user's last one for the product, else where it usually goes.
+  // A new pick starts over: its own expiry rules, and the switch back to following them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each new pick
   useEffect(() => {
-    if (!locations.length) return
+    setKeeps(null)
+    setKeepsByRule(false)
+  }, [picked])
+
+  // Default the place once per pick (after the places load): this user's last one for the
+  // product, else where it usually goes. A later sync must not undo a spot the user chose.
+  useEffect(() => {
+    if (!locations.length || !places || placedFor.current === picked) return
+    placedFor.current = picked
     const product = picked?.productId ? products.find((p) => p.id === picked.productId) : undefined
     const preferred = places
       ? homeLocation(
@@ -90,7 +100,10 @@ export function AddItemForm() {
       const loc = locations.find((l) => l.id === locationId)
       const product = picked?.productId ? await db.product.get(picked.productId) : undefined
       const ingredientId = picked?.ingredientId ?? product?.ingredientId ?? null
-      if (!loc || (!product && !ingredientId)) return setGuess(null)
+      if (!loc || (!product && !ingredientId)) {
+        setKeepsByRule(false)
+        return setGuess(null)
+      }
       const chain = await buildChain(
         db,
         product ?? { ingredientId, categoryId: picked?.categoryId ?? null, shelfLife: null },
@@ -132,7 +145,13 @@ export function AddItemForm() {
         : mode === 'portions'
           ? { portions: Number(portions) }
           : { level }),
-      ...(none ? { expiryKind: 'none' } : date ? { expiresOn: date, expiryKind: kind } : {}),
+      ...(none
+        ? { expiryKind: 'none' }
+        : date
+          ? { expiresOn: date, expiryKind: kind }
+          : keepsByRule
+            ? { expiryKind: 'estimated' } // switched off against the rules: it does expire
+            : {}),
       source: 'manual',
       ...(picked.storeIds[0] ? { storeId: picked.storeIds[0] } : {}),
       on: today(),

@@ -288,8 +288,8 @@ func amountOf(ctx context.Context, tx pgx.Tx, l line, d productDefaults) (invent
 	return a, nil
 }
 
-// lineLocation is where a line goes: its own live location (remembered as
-// the user's pick), else where the product usually goes
+// lineLocation is where a line goes: its own live location, else where the
+// product usually goes
 // (inventory.HomeLocation; the web commitPlan picks the same).
 func lineLocation(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID, product uuid.UUID) (uuid.UUID, error) {
 	if want != nil {
@@ -299,7 +299,7 @@ func lineLocation(ctx context.Context, tx pgx.Tx, hh uuid.UUID, want *uuid.UUID,
 			return uuid.Nil, err
 		}
 		if live {
-			return *want, inventory.RememberPlace(ctx, tx, hh, product, *want)
+			return *want, nil
 		}
 	}
 	id, _, err := inventory.HomeLocation(ctx, tx, hh, product)

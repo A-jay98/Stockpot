@@ -54,7 +54,11 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
           stockItemId: uuidv7(),
           ...(locationId ? { locationId } : {}),
           ...(date ? { expiresOn: date } : {}),
-          ...(none ? { expiryKind: 'none' as const } : {}),
+          ...(none
+            ? { expiryKind: 'none' as const }
+            : !date && r.product && keepers?.has(r.product.id)
+              ? { expiryKind: 'estimated' as const } // switched off against the rules
+              : {}),
         },
       })
     }
@@ -69,7 +73,7 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
         title={`Move ${rows.length} to inventory`}
         description="Pick where each goes. Expiry is guessed from the food unless you set it."
         footer={
-          <Button block onClick={confirm} disabled={rows.length === 0}>
+          <Button block onClick={confirm} disabled={rows.length === 0 || !places || !keepers}>
             Add to inventory
           </Button>
         }

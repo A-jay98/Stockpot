@@ -72,7 +72,7 @@ export async function buildChain(
 /** Which of these products don't expire (detergent), by id; undefined while loading. */
 export function useNoExpiry(products: (Product | null | undefined)[]): Set<string> | undefined {
   const list = products.filter((p): p is Product => !!p)
-  const key = list.map((p) => `${p.id}:${p.updatedAt}`).join(',')
+  const key = list.map((p) => `${p.id}:${p.updatedAt}:${JSON.stringify(p.shelfLife)}`).join(',')
   return useLiveQuery(async () => {
     const out = new Set<string>()
     for (const p of list) if (noExpiry(await buildChain(db, p))) out.add(p.id)

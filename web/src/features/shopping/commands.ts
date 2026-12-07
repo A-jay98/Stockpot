@@ -132,6 +132,7 @@ async function optimisticStock(
     expiryKind = 'none'
     if (product) await learnNoExpiry(db, product, true)
   } else if (!expiresOn && product && loc) {
+    if (m.expiryKind === 'estimated') await learnNoExpiry(db, product, false)
     const chain = await buildChain(db, product)
     expiresOn = estimate(chain, 'add', loc.kind, on)
     expiryKind = expiresOn ? 'estimated' : noExpiry(chain) ? 'none' : null

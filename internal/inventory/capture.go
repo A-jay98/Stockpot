@@ -21,7 +21,9 @@ type StockIn struct {
 	Item, Event, Product, Location uuid.UUID
 	Amount
 	// ExpiresOn nil: estimated from food rules, unless ExpiryKind is
-	// ExpiryNone (the user says it doesn't expire).
+	// ExpiryNone (the user says it doesn't expire). ExpiryKind "estimated"
+	// without a date: the user says it does expire (the product unlearns
+	// no-expiry), estimate it.
 	ExpiresOn  *time.Time
 	ExpiryKind *string
 	OpenedOn   *time.Time
@@ -48,14 +50,16 @@ func AddStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, in StockIn) (*time.T
 	}
 	expires, kind := in.ExpiresOn, in.ExpiryKind
 	none := expires == nil && kind != nil && *kind == ExpiryNone
-	if expires != nil && (kind == nil || *kind == ExpiryNone) {
+	expiring := expires == nil && kind != nil && *kind == "estimated"
+	if expires != nil && (kind == nil || *kind == ExpiryNone || *kind == "estimated") {
 		kind = ptr("best_before")
 	}
-	if none {
-		if err := LearnNoExpiry(ctx, tx, hh, in.Product, true); err != nil {
+	if none || expiring {
+		if err := LearnNoExpiry(ctx, tx, hh, in.Product, none); err != nil {
 			return nil, err
 		}
-	} else if expires == nil {
+	}
+	if !none && expires == nil {
 		c, err := LoadChain(ctx, tx, hh, in.Product)
 		if err != nil {
 			return nil, err
