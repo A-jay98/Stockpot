@@ -118,6 +118,7 @@ type BarcodeInfo struct {
 	OffPayload    []byte
 	Error         *string
 	FetchedAt     time.Time
+	Provider      *string
 }
 
 type BarcodeLookup struct {
@@ -128,6 +129,19 @@ type BarcodeLookup struct {
 	Source      string
 	Status      string
 	Ms          int32
+	Provider    *string
+}
+
+type BarcodeVote struct {
+	Code         string
+	HouseholdID  uuid.UUID
+	UserID       *uuid.UUID
+	ProductID    uuid.UUID
+	Name         string
+	Brand        *string
+	IngredientID *uuid.UUID
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type BlobOwner struct {
