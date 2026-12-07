@@ -16,10 +16,15 @@ const (
 	SourceNameUPCItemDB = "upcitemdb"
 )
 
+// ErrPartialMiss is returned when some sources said not found, others were rate limited or
+// failed. Cached as not found for a day only.
+var ErrPartialMiss = errors.New("not found by the sources that answered")
+
 // Chain asks each source named in barcode.sources in order until one knows
 // the code. A miss everywhere is not found; a miss where some source failed
-// or was rate limited is that failure (so the miss isn't cached for 30 days
-// before every source had its say).
+// or was rate limited is ErrPartialMiss when another source answered, else
+// that failure (so the miss isn't cached for 30 days before every source
+// had its say).
 type Chain struct {
 	Settings *settings.Store
 	Sources  map[string]Fetcher
@@ -28,6 +33,7 @@ type Chain struct {
 // Get implements Fetcher.
 func (c Chain) Get(ctx context.Context, gtin string) (Product, bool, error) {
 	var failed error
+	answered := false
 	for _, name := range SourceNames(SettingSources.Get(c.Settings)) {
 		f := c.Sources[name]
 		if f == nil {
@@ -37,6 +43,8 @@ func (c Chain) Get(ctx context.Context, gtin string) (Product, bool, error) {
 		switch {
 		case err == nil && found:
 			return p, true, nil
+		case err == nil:
+			answered = true
 		case errors.Is(err, ErrRateLimited):
 			if failed == nil || !errors.Is(failed, ErrRateLimited) {
 				failed = err
@@ -46,6 +54,9 @@ func (c Chain) Get(ctx context.Context, gtin string) (Product, bool, error) {
 				failed = err
 			}
 		}
+	}
+	if failed != nil && answered {
+		return Product{}, false, fmt.Errorf("%w: %v", ErrPartialMiss, failed) //nolint:errorlint // one sentinel to branch on
 	}
 	return Product{}, false, failed
 }

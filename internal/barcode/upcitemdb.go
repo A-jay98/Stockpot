@@ -61,7 +61,10 @@ func (u *UPCItemDB) Get(ctx context.Context, gtin string) (Product, bool, error)
 		return Product{}, false, ErrRateLimited
 	}
 	code := strings.TrimLeft(gtin, "0")
-	if len(code) < 12 {
+	switch {
+	case strings.HasPrefix(gtin, "000000"): // EAN-8: sent as is
+		code = gtin[6:]
+	case len(code) < 12:
 		code = strings.Repeat("0", 12-len(code)) + code
 	}
 	key := strings.TrimSpace(u.key())

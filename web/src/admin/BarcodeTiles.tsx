@@ -34,9 +34,11 @@ export function BarcodeTiles() {
       />
       <Tile
         icon={ScanBarcode}
-        label="Found by"
+        label="Cached codes"
         value={String(b.cached)}
-        detail={byProvider ? `cached codes · 7 days: ${byProvider}` : 'cached codes'}
+        detail={
+          byProvider ? `found in 7 days: ${byProvider}` : 'codes the online databases answered'
+        }
       />
       <Tile
         icon={Vote}

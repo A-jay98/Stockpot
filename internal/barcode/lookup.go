@@ -33,7 +33,10 @@ import (
 const (
 	foundTTL    = 180 * 24 * time.Hour
 	notFoundTTL = 30 * 24 * time.Hour
-	errorTTL    = time.Hour
+	// partialMissTTL: a miss while some source was rate limited or down is
+	// asked again after a day, not on every scan and not after 30 days.
+	partialMissTTL = 24 * time.Hour
+	errorTTL       = time.Hour
 	// imageTimeout bounds the front image download inside a lookup.
 	imageTimeout = 4 * time.Second
 	imageRetry   = 24 * time.Hour // after a failed image download
@@ -151,7 +154,7 @@ func (s *Service) Lookup(ctx context.Context, hh uuid.UUID, raw, format string) 
 		res.Source, res.Status, res.Product = SourceMemory, StatusFound, p
 		return res, nil
 	}
-	if !code.Lookupable() || !FlagLookup.Get(s.d.Settings) {
+	if !code.Lookupable() || !FlagLookup.Get(s.d.Settings) || len(SourceNames(SettingSources.Get(s.d.Settings))) == 0 {
 		return res, nil
 	}
 	row, fresh, err := s.cached(ctx, code.GTIN)
@@ -219,10 +222,15 @@ func (s *Service) cached(ctx context.Context, gtin string) (infoRow, bool, error
 	return r, s.d.Now().Sub(r.fetchedAt) < ttl, nil
 }
 
-// fetch asks OFF and stores the answer. A rate-limited call is not cached
-// (and keeps a stale row's data when there is one).
+// fetch asks the online sources and stores the answer. A rate-limited call
+// is not cached (and keeps a stale row's data when there is one); a miss
+// where only some sources answered is cached for a day.
 func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRow, error) {
 	p, found, err := s.d.OFF.Get(ctx, gtin)
+	partial := errors.Is(err, ErrPartialMiss)
+	if partial {
+		err = nil
+	}
 	if errors.Is(err, ErrRateLimited) {
 		if stale.status == StatusFound || stale.status == StatusNotFound {
 			return stale, nil
@@ -242,9 +250,12 @@ func (s *Service) fetch(ctx context.Context, gtin string, stale infoRow) (infoRo
 		r.status = StatusError
 		e := err.Error()
 		errText = &e
-		slog.WarnContext(ctx, "open food facts lookup failed", "code", gtin, "err", err)
+		slog.WarnContext(ctx, "barcode lookup failed", "code", gtin, "err", err)
 	case !found:
 		r.status = StatusNotFound
+		if partial {
+			r.fetchedAt = s.d.Now().Add(partialMissTTL - notFoundTTL)
+		}
 	default:
 		r.status = StatusFound
 		r.name = &p.Name
@@ -442,6 +453,7 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return st, err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var p string
 		var n int64
@@ -454,7 +466,8 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 		return st, err
 	}
 	err = s.d.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE answers > 1) FROM (
-			SELECT code, count(DISTINCT coalesce(ingredient_id::text, lower(name))) AS answers FROM barcode_vote GROUP BY code) c`).
+			SELECT v.code, count(DISTINCT coalesce(v.ingredient_id::text, lower(v.name))) AS answers FROM barcode_vote v
+			JOIN product p ON p.id = v.product_id AND p.deleted_at IS NULL GROUP BY v.code) c`).
 		Scan(&st.VotedCodes, &st.Disputed)
 	return st, err
 }

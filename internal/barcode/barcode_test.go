@@ -320,6 +320,10 @@ func TestLookupNotFoundCached30Days(t *testing.T) {
 
 func TestLookupErrorsAndRateLimit(t *testing.T) {
 	e := newEnv(t)
+	// One source, so its failures are the lookup's (a second source's clean miss makes a partial miss).
+	if err := e.store.Set(t.Context(), barcode.SettingSources.Key(), json.RawMessage(`"openfacts"`), nil); err != nil {
+		t.Fatal(err)
+	}
 	e.off.status = http.StatusInternalServerError
 	if r := e.lookup(t, "4006381333931"); r.Status != barcode.StatusError {
 		t.Fatalf("5xx: %+v", r)
@@ -494,14 +498,19 @@ func TestLookupUPCItemDBFallback(t *testing.T) {
 	if e.off.n() != 1 || e.upc.n() != 1 || e.upc.calls[0] != "072613460052" {
 		t.Fatalf("calls off %d upc %v", e.off.n(), e.upc.calls)
 	}
-	// UPCitemdb rate limited and OFF doesn't know it: an error, not a cached miss.
+	// UPCitemdb rate limited and OFF doesn't know it: a miss cached for a day only.
 	e.upc.status = http.StatusTooManyRequests
-	if r := e.lookup(t, "4006381333931"); r.Status != barcode.StatusError {
+	if r := e.lookup(t, "4006381333931"); r.Status != barcode.StatusNotFound {
 		t.Fatalf("rate limited: %+v", r)
 	}
-	var n int
-	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM barcode_info WHERE status = 'not_found'`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("miss cached: %d %v", n, err)
+	offCalls := e.off.n()
+	if r := e.lookup(t, "4006381333931"); r.Source != barcode.SourceCache || e.off.n() != offCalls {
+		t.Fatalf("partial miss not cached: %+v", r)
+	}
+	e.now = e.now.Add(25 * time.Hour)
+	e.upc.status = 0
+	if r := e.lookup(t, "4006381333931"); r.Source != barcode.SourceOFF || e.off.n() != offCalls+1 {
+		t.Fatalf("partial miss kept past a day: %+v", r)
 	}
 	// Sources are a setting: openfacts only never asks UPCitemdb.
 	e.upc.status = 0
@@ -514,6 +523,13 @@ func TestLookupUPCItemDBFallback(t *testing.T) {
 	}
 	if err := e.store.Set(t.Context(), barcode.SettingSources.Key(), json.RawMessage(`"openfacts,amazon"`), nil); err == nil {
 		t.Fatal("unknown source accepted")
+	}
+	// No sources: not looked up, nothing cached.
+	if err := e.store.Set(t.Context(), barcode.SettingSources.Key(), json.RawMessage(`""`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.lookup(t, "0068700115202"); r.Status != barcode.StatusSkipped {
+		t.Fatalf("no sources: %+v", r)
 	}
 }
 
@@ -557,9 +573,14 @@ func TestVotes(t *testing.T) {
 	if err != nil || st.VotedCodes != 1 || st.Disputed != 1 {
 		t.Fatalf("stats %+v %v", st, err)
 	}
+	// A deleted product's vote doesn't count.
+	e.apply(octx, t, other, "catalog.product.delete", map[string]any{"id": p3})
+	if vs, _ := e.svc.Votes(t.Context(), 10); vs[0].Households != 2 || len(vs[0].Answers) != 1 {
+		t.Fatalf("after delete %+v", vs)
+	}
 	// Unlinking takes the household's vote back.
 	e.apply(e.ctx, t, e.hh, "catalog.barcode.unlink", map[string]any{"id": link})
-	if vs, _ := e.svc.Votes(t.Context(), 10); vs[0].Households != 2 {
+	if vs, _ := e.svc.Votes(t.Context(), 10); vs[0].Households != 1 {
 		t.Fatalf("after unlink %+v", vs)
 	}
 }

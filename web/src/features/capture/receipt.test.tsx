@@ -246,7 +246,7 @@ test('Admin → Capture shows how receipts are read and what failed', async () =
   expect(screen.getByText('12')).toBeInTheDocument()
   // Barcode lookups by provider, and the vote tally.
   expect(
-    await screen.findByText(/7 days: Open Food Facts 2 · Open Products Facts 1/),
+    await screen.findByText(/found in 7 days: Open Food Facts 2 · Open Products Facts 1/),
   ).toBeInTheDocument()
   const votes = await screen.findByRole('table', { name: 'Barcode votes' })
   expect(votes).toHaveTextContent('0 37000 12786 4')

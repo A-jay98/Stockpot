@@ -23,7 +23,7 @@ func vote(ctx context.Context, tx pgx.Tx, hh uuid.UUID, key string, product uuid
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO barcode_vote (code, household_id, user_id, product_id, name, brand, ingredient_id)
 		SELECT $1, $2, (SELECT u.id FROM app_user u WHERE u.id = $3), p.id, p.name, p.brand, p.ingredient_id
-		FROM product p WHERE p.id = $4 AND p.household_id = $2
+		FROM product p WHERE p.id = $4 AND p.household_id = $2 AND p.deleted_at IS NULL
 		ON CONFLICT (code, household_id) DO UPDATE SET user_id = excluded.user_id, product_id = excluded.product_id,
 			name = excluded.name, brand = excluded.brand, ingredient_id = excluded.ingredient_id, updated_at = now()`,
 		key, hh, user, product)
@@ -60,18 +60,20 @@ type CodeVotes struct {
 }
 
 // Votes lists the most recently voted codes (at most limit) with their
-// tally. Answers are grouped by ingredient when the product has one, else
+// tally (votes for deleted products don't count). Answers are grouped by ingredient when the product has one, else
 // by product name (case folded).
 func (s *Service) Votes(ctx context.Context, limit int) ([]CodeVotes, error) {
 	rows, err := s.d.Pool.Query(ctx, `WITH codes AS (
-			SELECT code, count(*) AS households, max(updated_at) AS last FROM barcode_vote
-			GROUP BY code ORDER BY max(updated_at) DESC LIMIT $1
+			SELECT v.code, count(*) AS households, max(v.updated_at) AS last FROM barcode_vote v
+			JOIN product p ON p.id = v.product_id AND p.deleted_at IS NULL
+			GROUP BY v.code ORDER BY max(v.updated_at) DESC LIMIT $1
 		), answers AS (
 			SELECT v.code, coalesce(v.ingredient_id::text, lower(v.name)) AS answer, count(*) AS votes,
 				(array_agg(v.name ORDER BY v.updated_at DESC))[1] AS name,
 				(array_agg(v.brand ORDER BY v.updated_at DESC))[1] AS brand,
 				(array_agg(v.ingredient_id))[1] AS ingredient_id
 			FROM barcode_vote v JOIN codes c USING (code)
+			JOIN product p ON p.id = v.product_id AND p.deleted_at IS NULL
 			GROUP BY 1, 2
 		)
 		SELECT c.code, c.households, c.last, a.name, a.brand, a.ingredient_id, i.name, a.votes,
