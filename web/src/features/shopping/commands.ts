@@ -2,6 +2,10 @@ import type { CommandPayloads } from '../../offline/commands'
 import { applyReducer, registerReducer } from '../../offline/reducers'
 import type { ShoppingItem, ShoppingList, StockItem } from '../../offline/replica'
 import '../catalog/commands' // a free-text check creates its product
+import { learnNoExpiry } from '../inventory/commands'
+import { estimate, noExpiry } from '../inventory/estimate'
+import { buildChain } from '../inventory/foodRules'
+import { homeLocation, placeContext, rememberPick } from '../inventory/place'
 
 // Optimistic shopping reducers. Each one sets fields (never adds), so replaying them after a
 // pull is harmless. The server derives product links and purchase stats; the next pull brings them.
@@ -103,17 +107,10 @@ registerReducer('shopping.item.reorder', async (db, p) => {
   )
 })
 
-const shelfKey = {
-  fridge: 'fridge',
-  freezer: 'freezer',
-  pantry: 'pantry',
-  other: 'pantry',
-} as const
-
 /**
  * Put-away offline: the stock item the server will create, so the item never vanishes between
- * leaving the list and the next sync. Expiry is the typed date, else a shelf-life estimate from
- * the product, its ingredient or the ingredient's parent (the server computes the same).
+ * leaving the list and the next sync. The spot is the one picked (remembered as this user's), else
+ * where it usually goes; expiry is the typed date, "none", else the shelf-life estimate.
  */
 async function optimisticStock(
   db: import('../../offline/db').StockpotDB,
@@ -123,22 +120,22 @@ async function optimisticStock(
 ) {
   if (await db.stock_item.get(m.stockItemId)) return
   const product = await db.product.get(item.productId)
-  const locations = await db.location.orderBy('sort').toArray()
-  const loc =
-    locations.find((l) => l.id === m.locationId) ??
-    (m.locationId
-      ? undefined
-      : (locations.find((l) => l.kind === product?.defaultLocationKind) ?? locations[0]))
-  const ingredient = product?.ingredientId
-    ? await db.ingredient.get(product.ingredientId)
-    : undefined
-  const parent = ingredient?.parentId ? await db.ingredient.get(ingredient.parentId) : undefined
-  const key = shelfKey[loc?.kind ?? 'other']
-  const days = product?.shelfLife?.[key] ?? ingredient?.shelfLife[key] ?? parent?.shelfLife[key]
-  const day = (offset: number) => {
-    const d = new Date(clientTime)
-    d.setDate(d.getDate() + offset)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const places = await placeContext(db)
+  const loc = m.locationId
+    ? places.locations.find((l) => l.id === m.locationId)
+    : homeLocation(product, places)
+  if (m.locationId && product) await rememberPick(db, product.id, m.locationId, clientTime)
+  const on = localDay(clientTime)
+  let expiresOn = m.expiresOn ?? null
+  let expiryKind: StockItem['expiryKind'] = expiresOn ? 'best_before' : null
+  if (m.expiryKind === 'none') {
+    expiryKind = 'none'
+    if (product) await learnNoExpiry(db, product, true)
+  } else if (!expiresOn && product && loc) {
+    if (m.expiryKind === 'estimated') await learnNoExpiry(db, product, false)
+    const chain = await buildChain(db, product)
+    expiresOn = estimate(chain, 'add', loc.kind, on)
+    expiryKind = expiresOn ? 'estimated' : noExpiry(chain) ? 'none' : null
   }
   const row: StockItem = {
     ...(await base(db, m.stockItemId, clientTime)),
@@ -150,16 +147,22 @@ async function optimisticStock(
     portions: null,
     level: null,
     low: false,
-    expiresOn: m.expiresOn ?? (days ? day(days) : null),
-    expiryKind: m.expiresOn ? 'best_before' : days ? 'estimated' : null,
+    expiresOn,
+    expiryKind,
     openedOn: null,
     thawedOn: null,
-    frozenOn: loc?.kind === 'freezer' ? day(0) : null,
+    frozenOn: loc?.kind === 'freezer' ? on : null,
     source: 'shopping',
     parentItemId: null,
     note: null,
   }
   await db.stock_item.put(row)
+}
+
+/** The local calendar day of an ISO time, as `YYYY-MM-DD`. */
+function localDay(iso: string) {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 /**

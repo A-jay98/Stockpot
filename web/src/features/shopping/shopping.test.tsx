@@ -465,3 +465,87 @@ test('with a store filter on, added items go to that store unless one is typed',
   const sent = (await db.outbox.toArray()).map((r) => r.payload as { storeIds?: string[] })
   expect(sent.map((p) => p.storeIds)).toEqual([['store-wm'], ['store-wm'], ['store-costco']])
 })
+
+test('put-away starts where things usually go, and detergent has no expiry', async () => {
+  const user = userEvent.setup()
+  renderApp('/shopping')
+  await waitFor(async () =>
+    expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+  )
+  await seed()
+  const pantry: Location = { ...base, id: 'loc-pantry', name: 'Pantry', kind: 'pantry', sort: 3 }
+  const household: Category = {
+    ...base,
+    id: 'cat-household',
+    householdId: null,
+    slug: 'household',
+    name: 'Household',
+    icon: null,
+    sort: 9,
+    defaultLocationKind: 'other',
+  }
+  await db.location.put(pantry)
+  await db.category.put(household)
+  // برنج is only linked to rice; rice says pantry.
+  await db.ingredient.put(
+    ingredient('i-rice', 'Rice', { categoryId: null, defaultLocationKind: 'pantry' }),
+  )
+  await db.meta.put({
+    key: 'foodRules',
+    value: [{ subjectKind: 'category', subjectId: 'cat-household', shelfLife: { no_expiry: 1 } }],
+  })
+  const p = (id: string, name: string, extra: Partial<Product>) =>
+    db.product.put({
+      ...base,
+      id,
+      name,
+      brand: null,
+      ingredientId: null,
+      extraIngredientIds: [],
+      categoryId: null,
+      icon: null,
+      defaultStoreId: null,
+      defaultQty: null,
+      defaultUnit: null,
+      package: null,
+      defaultLocationKind: null,
+      shelfLife: null,
+      matchSource: 'rule',
+      matchConfidence: 1,
+      enrichState: 'done',
+      enrichAttempts: 0,
+      offCode: null,
+      note: null,
+      ...extra,
+    })
+  await p('p-rice', 'برنج', { ingredientId: 'i-rice' })
+  await p('p-tide', 'Tide', { categoryId: 'cat-household' })
+  for (const name of ['برنج', 'Tide']) {
+    await user.type(await screen.findByLabelText('Item name'), `${name}{Enter}`)
+    await user.click(await screen.findByRole('checkbox', { name: `Check ${name}` }))
+  }
+  await user.click(await screen.findByRole('button', { name: 'Move 2 to inventory' }))
+  // No "other" spot in this household: household goods fall back to the pantry.
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Location for برنج' })).toHaveValue('loc-pantry'),
+  )
+  expect(screen.getByRole('combobox', { name: 'Location for Tide' })).toHaveValue('loc-pantry')
+  await waitFor(() =>
+    expect(screen.getByRole('switch', { name: "Tide doesn't expire" })).toBeChecked(),
+  )
+  expect(screen.getByRole('switch', { name: "برنج doesn't expire" })).not.toBeChecked()
+  await user.click(await screen.findByRole('button', { name: 'Add to inventory' }))
+  await waitFor(async () => expect(await db.stock_item.count()).toBe(2))
+  const checks = (await db.outbox.toArray())
+    .filter((r) => r.type === 'shopping.item.check')
+    .map(
+      (r) => (r.payload as { inventory?: { expiryKind?: string; locationId?: string } }).inventory,
+    )
+    .filter(Boolean)
+  expect(checks).toEqual([
+    expect.not.objectContaining({ expiryKind: 'none' }),
+    expect.objectContaining({ expiryKind: 'none', locationId: 'loc-pantry' }),
+  ])
+  const tide = (await db.stock_item.toArray()).find((s) => s.productId === 'p-tide')
+  expect(tide).toMatchObject({ expiresOn: null, expiryKind: 'none' })
+})

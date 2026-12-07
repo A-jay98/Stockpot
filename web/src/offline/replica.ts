@@ -20,9 +20,18 @@ export type ShelfLife = {
   pantry?: number
   opened_fridge?: number
   thawed_fridge?: number
+  /** 1 = doesn't expire (detergent), 0 = does (overrides a broader 1). */
+  no_expiry?: 0 | 1
 }
 
-export type Category = Base & { slug: string; name: string; icon: string | null; sort: number }
+export type Category = Base & {
+  slug: string
+  name: string
+  icon: string | null
+  sort: number
+  /** Where things of this category usually go. Absent on rows pulled before it existed. */
+  defaultLocationKind?: LocationKind | null
+}
 
 export type Ingredient = Base & {
   slug: string
@@ -35,6 +44,8 @@ export type Ingredient = Base & {
   shelfLife: ShelfLife
   defaultUnit: string | null
   source: 'seed' | 'household' | 'llm' | 'admin'
+  /** Where it usually goes when that differs from its category's default ("rice": pantry). */
+  defaultLocationKind?: LocationKind | null
   /** Cross-dimension conversions, `{ea: '150 g'}`. Absent on rows pulled before M2. */
   conversions?: Conversions
 }
@@ -96,7 +107,8 @@ export type StockItem = Base & {
   level: StockLevel | null
   low: boolean
   expiresOn: string | null
-  expiryKind: 'use_by' | 'best_before' | 'estimated' | null
+  /** `none`: it doesn't expire (no date, no freezing or opening effect). */
+  expiryKind: 'use_by' | 'best_before' | 'estimated' | 'none' | null
   openedOn: string | null
   thawedOn: string | null
   frozenOn: string | null
@@ -372,6 +384,9 @@ export type ShoppingTrip = Base & {
 /** Learned walking order of a store: lower positions come first. */
 export type StoreCategoryOrder = Base & { storeId: string; categoryId: string; position: number }
 
+/** A user's last put-away spot for a product; the next put-away starts there. */
+export type LocationPref = Base & { userId: string; productId: string; locationId: string }
+
 /** Server table name → row type. Keep in step with `syncdb.Tables`. */
 export type ReplicaTables = {
   category: Category
@@ -395,6 +410,7 @@ export type ReplicaTables = {
   capture_line: CaptureLine
   shopping_trip: ShoppingTrip
   store_category_order: StoreCategoryOrder
+  location_pref: LocationPref
 }
 
 export type ReplicaTable = keyof ReplicaTables
@@ -421,6 +437,7 @@ export const replicaTables: ReplicaTable[] = [
   'capture_line',
   'shopping_trip',
   'store_category_order',
+  'location_pref',
 ]
 
 const snake = /_([a-z])/g

@@ -647,7 +647,7 @@ func (e *Enricher) applyOne(ctx context.Context, p pending, ans enrichItem) (app
 		conf := min(max(ans.Confidence, 0), 1)
 		if _, err := tx.Exec(ctx, `UPDATE product SET ingredient_id = $2, extra_ingredient_ids = $3, match_source = 'llm', match_confidence = $4,
 			enrich_state = 'done', category_id = coalesce(category_id, $5), icon = coalesce(icon, $6), brand = coalesce(brand, $7),
-			shelf_life = coalesce(shelf_life, $8::jsonb)
+			shelf_life = CASE WHEN $8::jsonb IS NULL THEN shelf_life ELSE $8::jsonb || coalesce(shelf_life, '{}'::jsonb) END
 			WHERE id = $1`, p.id, v.ingredient, v.extra, conf, nilUUID(v.category), nullIfEmpty(ans.Icon), newBrand, v.shelf); err != nil {
 			return err
 		}

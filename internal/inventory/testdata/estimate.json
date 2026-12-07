@@ -40,5 +40,14 @@
    "op": "add", "location": "fridge", "on": "2026-11-27", "want": null},
   {"name": "zero days are ignored, not an instant expiry",
    "chain": {"product": {"fridge": 0}, "categoryDefault": {"fridge": 7}},
-   "op": "add", "location": "fridge", "on": "2026-11-27", "want": "2026-12-04"}
+   "op": "add", "location": "fridge", "on": "2026-11-27", "want": "2026-12-04"},
+  {"name": "something that doesn't expire has no estimate",
+   "chain": {"categoryDefault": {"pantry": 30, "no_expiry": 1}},
+   "op": "add", "location": "pantry", "on": "2026-11-27", "want": null},
+  {"name": "opening or freezing something that doesn't expire gives no estimate",
+   "chain": {"ingredients": [{"household": {"no_expiry": 1}, "seed": {"opened_fridge": 3, "freezer": 90}}]},
+   "op": "open", "location": "fridge", "on": "2026-11-27", "want": null},
+  {"name": "a product that does expire beats a category that doesn't",
+   "chain": {"product": {"no_expiry": 0}, "categoryDefault": {"pantry": 30, "no_expiry": 1}},
+   "op": "add", "location": "pantry", "on": "2026-11-27", "want": "2026-12-27"}
 ]

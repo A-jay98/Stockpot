@@ -34,7 +34,7 @@ import { keyLabel, LinkBarcodeSheet, useProductBarcodes } from '../scan/LinkBarc
 import { today as todayOf } from './dates'
 import { type StockRow, useStockEvents, useStockRow } from './hooks'
 import { leftAfter, type PartAmount, parsePart, planSplit } from './split'
-import { amountLabel, expiryLabel, foodState, kindLabel, levelLabel, unitLabel } from './status'
+import { amountLabel, expiryChip, foodState, kindLabel, levelLabel, unitLabel } from './status'
 
 const levels = ['full', 'most', 'half', 'low', 'almost_out'] as const
 
@@ -131,6 +131,7 @@ function Detail({ row }: { row: StockRow }) {
   const locName = (lid: string | null) => locations.find((l) => l.id === lid)?.name ?? 'a location'
   const state = foodState(item, now)
   const kind = row.location?.kind
+  const keeps = item.expiryKind === 'none'
   const ev = () => uuidv7()
   const send = <T extends Parameters<typeof dispatch>[0]>(
     type: T,
@@ -168,9 +169,7 @@ function Detail({ row }: { row: StockRow }) {
         <div className="flex min-w-0 flex-col gap-1.5">
           <h2 className="t-title m-0 truncate">{row.name}</h2>
           <div className="flex flex-wrap gap-1.5">
-            <StateBadge state={state}>
-              {item.expiresOn ? expiryLabel(item.expiresOn, now) : undefined}
-            </StateBadge>
+            <StateBadge state={state}>{expiryChip(item, now)}</StateBadge>
             {item.low && state !== 'low' && <StateBadge state="low" />}
           </div>
         </div>
@@ -237,7 +236,8 @@ function Detail({ row }: { row: StockRow }) {
       </section>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-2">
-        {!item.openedOn && (
+        {/* Opening or freezing something that doesn't expire (detergent) changes nothing. */}
+        {!item.openedOn && !keeps && (
           <ActionButton
             icon={<PackageOpen aria-hidden />}
             label="Open"
@@ -246,7 +246,7 @@ function Detail({ row }: { row: StockRow }) {
         )}
         {kind === 'freezer' ? (
           <ActionButton icon={<Sun aria-hidden />} label="Thaw" onClick={() => setSheet('move')} />
-        ) : (
+        ) : keeps ? null : (
           <ActionButton
             icon={<Snowflake aria-hidden />}
             label="Freeze"
@@ -280,9 +280,11 @@ function Detail({ row }: { row: StockRow }) {
             className="border-0 bg-transparent p-0 font-semibold text-brand"
             onClick={() => setSheet('expiry')}
           >
-            {item.expiresOn
-              ? `${item.expiresOn} · ${item.expiryKind ? kindLabel[item.expiryKind] : ''}`
-              : 'Set a date'}
+            {keeps
+              ? 'No expiry'
+              : item.expiresOn
+                ? `${item.expiresOn} · ${item.expiryKind ? kindLabel[item.expiryKind] : ''}`
+                : 'Set a date'}
           </button>
         </Row>
         {item.openedOn && <Row k="Opened">{item.openedOn}</Row>}
@@ -372,17 +374,22 @@ function MoveSheet({ open, onClose, row }: SheetProps) {
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent title="Move to">
         <div className="flex flex-col gap-2">
-          {locations.map((l) => (
-            <Button
-              key={l.id}
-              variant="secondary"
-              block
-              disabled={l.id === item.locationId}
-              onClick={() => go(l.id, l.kind)}
-            >
-              {l.name}
-            </Button>
-          ))}
+          {locations
+            // Something that doesn't expire has no business in the freezer.
+            .filter(
+              (l) => item.expiryKind !== 'none' || l.kind !== 'freezer' || l.id === item.locationId,
+            )
+            .map((l) => (
+              <Button
+                key={l.id}
+                variant="secondary"
+                block
+                disabled={l.id === item.locationId}
+                onClick={() => go(l.id, l.kind)}
+              >
+                {l.name}
+              </Button>
+            ))}
         </div>
       </SheetContent>
     </Sheet>
@@ -604,13 +611,19 @@ function ExpirySheet({ open, onClose, row }: SheetProps) {
   const [kind, setKind] = useState<'use_by' | 'best_before'>(
     item.expiryKind === 'use_by' ? 'use_by' : 'best_before',
   )
+  const [keeps, setKeeps] = useState(item.expiryKind === 'none')
   const save = () => {
-    void dispatch('inventory.stock.update', {
-      id: item.id,
-      eventId: uuidv7(),
-      expiresOn: date || null,
-      ...(date ? { expiryKind: kind } : {}),
-    })
+    void dispatch(
+      'inventory.stock.update',
+      keeps
+        ? { id: item.id, eventId: uuidv7(), expiryKind: 'none' }
+        : {
+            id: item.id,
+            eventId: uuidv7(),
+            expiresOn: date || null,
+            ...(date ? { expiryKind: kind } : {}),
+          },
+    )
     onClose()
   }
   return (
@@ -624,22 +637,30 @@ function ExpirySheet({ open, onClose, row }: SheetProps) {
           </Button>
         }
       >
-        <Input
-          type="date"
-          aria-label="Expiry date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-        <Segmented
-          aria-label="Kind of date"
-          value={kind}
-          onValueChange={setKind}
-          options={[
-            { value: 'best_before', label: 'Best before' },
-            { value: 'use_by', label: 'Use by' },
-          ]}
-        />
-        {date && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-semibold">Doesn't expire</span>
+          <Switch aria-label="Doesn't expire" checked={keeps} onCheckedChange={setKeeps} />
+        </div>
+        {!keeps && (
+          <>
+            <Input
+              type="date"
+              aria-label="Expiry date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+            <Segmented
+              aria-label="Kind of date"
+              value={kind}
+              onValueChange={setKind}
+              options={[
+                { value: 'best_before', label: 'Best before' },
+                { value: 'use_by', label: 'Use by' },
+              ]}
+            />
+          </>
+        )}
+        {date && !keeps && (
           <button
             type="button"
             className="self-start border-0 bg-transparent p-0 font-semibold text-expired"

@@ -28,6 +28,9 @@ type SeedIngredient struct {
 	DefaultUnit *string        `json:"default_unit"`
 	// Conversions bridge dimensions for recipes ("ea": "150 g"); see units.Convert.
 	Conversions map[string]string `json:"conversions"`
+	// Location is where it usually goes (fridge, freezer, pantry, other) when
+	// that differs from its category's default; empty means the category's.
+	Location *string `json:"location"`
 }
 
 // SeedIngredients returns the embedded global ingredient seed.
@@ -94,19 +97,20 @@ func seedTx(ctx context.Context, tx pgx.Tx, items []SeedIngredient) error {
 		}
 		convJSON, _ := json.Marshal(conv)
 		_, err := tx.Exec(ctx, `
-			INSERT INTO ingredient (household_id, slug, name, plural, category_id, icon, aliases, shelf_life, default_unit, conversions, source)
-			VALUES (NULL, $1, $2, $3, (SELECT id FROM category WHERE household_id IS NULL AND slug = $4), $5, $6, $7, $8, $9, 'seed')
+			INSERT INTO ingredient (household_id, slug, name, plural, category_id, icon, aliases, shelf_life, default_unit, conversions, default_location_kind, source)
+			VALUES (NULL, $1, $2, $3, (SELECT id FROM category WHERE household_id IS NULL AND slug = $4), $5, $6, $7, $8, $9, $10, 'seed')
 			ON CONFLICT ((coalesce(household_id, `+zeroUUID+`)), slug) DO UPDATE
 			SET name = EXCLUDED.name, plural = EXCLUDED.plural, category_id = EXCLUDED.category_id, icon = EXCLUDED.icon,
 			    aliases = EXCLUDED.aliases, shelf_life = EXCLUDED.shelf_life,
 			    default_unit = CASE WHEN `+unitEdited+` THEN ingredient.default_unit ELSE EXCLUDED.default_unit END,
-			    conversions = EXCLUDED.conversions
+			    conversions = EXCLUDED.conversions, default_location_kind = EXCLUDED.default_location_kind
 			WHERE ingredient.source = 'seed' AND ingredient.deleted_at IS NULL
 			  AND (ingredient.name, ingredient.plural, ingredient.category_id, ingredient.icon, ingredient.aliases, ingredient.shelf_life,
-			       CASE WHEN `+unitEdited+` THEN ingredient.default_unit ELSE EXCLUDED.default_unit END, ingredient.conversions)
+			       CASE WHEN `+unitEdited+` THEN ingredient.default_unit ELSE EXCLUDED.default_unit END, ingredient.conversions,
+			       ingredient.default_location_kind)
 			      IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.plural, EXCLUDED.category_id, EXCLUDED.icon, EXCLUDED.aliases, EXCLUDED.shelf_life,
-			       ingredient.default_unit, EXCLUDED.conversions)`,
-			it.Slug, it.Name, it.Plural, it.Category, it.Icon, aliases, shelf, it.DefaultUnit, convJSON)
+			       ingredient.default_unit, EXCLUDED.conversions, EXCLUDED.default_location_kind)`,
+			it.Slug, it.Name, it.Plural, it.Category, it.Icon, aliases, shelf, it.DefaultUnit, convJSON, it.Location)
 		if err != nil {
 			return fmt.Errorf("seed ingredient %s: %w", it.Slug, err)
 		}

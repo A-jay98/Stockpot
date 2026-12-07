@@ -21,8 +21,15 @@ const (
 	KeyThawedFridge = "thawed_fridge"
 )
 
-// ShelfKeys lists every shelf-life key.
+// ShelfKeys lists every shelf-life key in days.
 var ShelfKeys = []string{KeyFridge, KeyFreezer, KeyPantry, KeyOpenedFridge, KeyThawedFridge}
+
+// KeyNoExpiry is the shelf-life flag for things that don't expire
+// (detergent, salt): 1 = doesn't expire, 0 = does (overrides a broader 1).
+const KeyNoExpiry = "no_expiry"
+
+// ExpiryNone is stock_item.expiry_kind for an item that doesn't expire.
+const ExpiryNone = "none"
 
 // ShelfLife maps a key to days. A missing key is unknown.
 type ShelfLife map[string]int
@@ -45,10 +52,10 @@ type Chain struct {
 	CategoryDefault   ShelfLife         `json:"categoryDefault"`
 }
 
-// Days is the shelf life for key, if any layer knows it.
-func (c Chain) Days(key string) (int, bool) {
-	// A household's own rule always beats a Stockpot seed value, so a
-	// Settings edit takes effect whatever level it was made at.
+// layers are the chain's shelf lives in resolution order. A household's own
+// rule always beats a Stockpot seed value, so a Settings edit takes effect
+// whatever level it was made at.
+func (c Chain) layers() []ShelfLife {
 	layers := []ShelfLife{c.Product}
 	for _, i := range c.Ingredients {
 		layers = append(layers, i.Household)
@@ -57,13 +64,28 @@ func (c Chain) Days(key string) (int, bool) {
 	for _, i := range c.Ingredients {
 		layers = append(layers, i.Seed)
 	}
-	layers = append(layers, c.CategoryDefault)
-	for _, l := range layers {
+	return append(layers, c.CategoryDefault)
+}
+
+// Days is the shelf life for key, if any layer knows it.
+func (c Chain) Days(key string) (int, bool) {
+	for _, l := range c.layers() {
 		if d, ok := l[key]; ok && d > 0 {
 			return d, true
 		}
 	}
 	return 0, false
+}
+
+// NoExpiry reports whether the product doesn't expire: the first layer that
+// says either way decides.
+func (c Chain) NoExpiry() bool {
+	for _, l := range c.layers() {
+		if v, ok := l[KeyNoExpiry]; ok {
+			return v > 0
+		}
+	}
+	return false
 }
 
 // Op is the event an expiry is estimated for.
@@ -93,7 +115,11 @@ const DateLayout = "2006-01-02"
 
 // Estimate returns the estimated expiry date (on + days) for op, if the chain
 // knows a shelf life. loc is where it is stored (OpAdd, and OpOpen, which does nothing in a freezer).
+// Something that doesn't expire has no estimate, whatever the op.
 func Estimate(c Chain, op Op, loc LocationKind, on time.Time) (time.Time, bool) {
+	if c.NoExpiry() {
+		return time.Time{}, false
+	}
 	var days int
 	var ok bool
 	switch op {
@@ -200,13 +226,35 @@ func decodeShelf(b []byte) ShelfLife {
 	return s
 }
 
-// EstimateAdd is the expiry estimate for putting a product into a location
-// of the given kind on a day, for callers that insert stock themselves.
-func EstimateAdd(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, loc LocationKind, on time.Time) (time.Time, bool, error) {
+// EstimateAdd is the expiry for putting a product into a location of the
+// given kind on a day, for callers that insert stock themselves: an estimated
+// date, kind ExpiryNone for a product that doesn't expire, or neither.
+func EstimateAdd(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, loc LocationKind, on time.Time) (*time.Time, *string, error) {
 	c, err := LoadChain(ctx, tx, hh, product)
 	if err != nil {
-		return time.Time{}, false, err
+		return nil, nil, err
 	}
-	d, ok := Estimate(c, OpAdd, loc, on)
-	return d, ok, nil
+	if c.NoExpiry() {
+		return nil, ptr(ExpiryNone), nil
+	}
+	if d, ok := Estimate(c, OpAdd, loc, on); ok {
+		return &d, ptr("estimated"), nil
+	}
+	return nil, nil, nil
+}
+
+// LearnNoExpiry records on the product that it does (or doesn't) expire,
+// when a user says so for an item and the chain thought otherwise.
+func LearnNoExpiry(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, none bool) error {
+	c, err := LoadChain(ctx, tx, hh, product)
+	if err != nil || c.NoExpiry() == none {
+		return err
+	}
+	v := 0
+	if none {
+		v = 1
+	}
+	_, err = tx.Exec(ctx, `UPDATE product SET shelf_life = coalesce(shelf_life, '{}'::jsonb) || jsonb_build_object($3::text, $4::int)
+		WHERE id = $1 AND household_id = $2`, product, hh, KeyNoExpiry, v)
+	return err
 }

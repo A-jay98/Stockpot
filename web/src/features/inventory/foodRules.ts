@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { db, type StockpotDB } from '../../offline/db'
 import type { Product, ShelfLife } from '../../offline/replica'
-import type { Chain, Layer } from './estimate'
+import { type Chain, type Layer, noExpiry } from './estimate'
 
 export type FoodRule = components['schemas']['FoodRule']
 
@@ -66,4 +67,15 @@ export async function buildChain(
     categoryHousehold: categoryId ? rule('category', categoryId, false) : undefined,
     categoryDefault: categoryId ? rule('category', categoryId, true) : undefined,
   }
+}
+
+/** Which of these products don't expire (detergent), by id; undefined while loading. */
+export function useNoExpiry(products: (Product | null | undefined)[]): Set<string> | undefined {
+  const list = products.filter((p): p is Product => !!p)
+  const key = list.map((p) => `${p.id}:${p.updatedAt}:${JSON.stringify(p.shelfLife)}`).join(',')
+  return useLiveQuery(async () => {
+    const out = new Set<string>()
+    for (const p of list) if (noExpiry(await buildChain(db, p))) out.add(p.id)
+    return out
+  }, [key])
 }
