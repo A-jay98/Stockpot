@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../offline/db'
 import type { RecipeLine } from '../../offline/replica'
@@ -286,4 +286,43 @@ test('missing to list adds missing lines with products and the recipe, once', as
   // The shopping list says why they're there.
   renderApp('/shopping')
   expect((await screen.findAllByText(/Recipe: Chicken curry/)).length).toBeGreaterThan(0)
+})
+
+const idea = async (id: string, title: string, cookedCount = 0) => {
+  const curry = await db.recipe.get('curry')
+  const v = await db.recipe_version.get('curry-v1')
+  if (!curry || !v) throw new Error('seed missing')
+  await db.recipe.put({
+    ...curry,
+    id,
+    title,
+    sourceKind: 'idea',
+    saved: false,
+    ideaExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    currentVersionId: `${id}-v1`,
+    cookedCount,
+  })
+  await db.recipe_version.put({ ...v, id: `${id}-v1`, recipeId: id, origin: 'idea', title })
+}
+
+test('an unsaved idea can be dismissed, and "Clear ideas" removes the uncooked rest', async () => {
+  await idea('i1', 'Chicken pilaf')
+  await idea('i2', 'Chicken soup')
+  await idea('i3', 'Cooked once', 1)
+  renderApp('/recipes')
+  expect(await screen.findByRole('link', { name: 'Chicken pilaf' })).toBeInTheDocument()
+
+  const card = screen.getByRole('link', { name: 'Chicken pilaf' }).closest('article')
+  if (!card) throw new Error('no card')
+  fireEvent.click(within(card).getByRole('button', { name: /Dismiss/ }))
+  await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Chicken pilaf' })).toBeNull())
+  const queued = await db.outbox.toArray()
+  expect(queued.map((c) => [c.type, c.payload])).toEqual([['recipe.delete', { id: 'i1' }]])
+
+  fireEvent.click(screen.getByRole('button', { name: /Clear ideas/ }))
+  await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Chicken soup' })).toBeNull())
+  // The cooked idea and the saved recipe stay.
+  expect(screen.getByRole('link', { name: 'Cooked once' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Chicken curry' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Clear ideas/ })).toBeNull()
 })

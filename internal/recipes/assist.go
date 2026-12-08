@@ -34,7 +34,8 @@ const (
 	maxIdeas         = 3
 	maxIdeaAvoid     = 60
 	maxIdeaNote      = 200
-	ideaLifetime     = 7 * 24 * time.Hour
+	ideaLifetime     = 24 * time.Hour
+	ideaMemory       = 7 * 24 * time.Hour // dismissed ideas are not suggested again for this long
 	maxSwapRatio     = 20
 	maxIdeaLinesSent = 40
 )
@@ -391,7 +392,7 @@ var ideasSchema = json.RawMessage(`{
 }`)
 
 // Ideas asks the model for up to three recipes from what is in stock and
-// creates them as unsaved ideas (source idea, expiring in 7 days unless
+// creates them as unsaved ideas (source idea, expiring in a day unless
 // saved) through WriteVersion. It returns the new recipes' ids, which can be
 // empty when the kitchen is empty or the model had nothing new.
 func (a *Assistant) Ideas(ctx context.Context, hh uuid.UUID, user *uuid.UUID, note string) ([]uuid.UUID, error) {
@@ -547,10 +548,13 @@ func clip(in []string, n, size int) []string {
 }
 
 // liveTitles are the titles the household already has (saved recipes and
-// live ideas), so "More ideas" asks for something new.
+// live ideas) plus ideas dismissed or expired lately, so "More ideas" asks
+// for something new.
 func liveTitles(ctx context.Context, tx pgx.Tx, hh uuid.UUID) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT title FROM recipe WHERE household_id = $1 AND deleted_at IS NULL
-		ORDER BY saved, created_at DESC LIMIT $2`, hh, maxIdeaAvoid)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT title FROM (
+		SELECT title, saved, created_at FROM recipe WHERE household_id = $1
+			AND (deleted_at IS NULL OR (source_kind = 'idea' AND deleted_at > now() - make_interval(secs => $3)))
+		ORDER BY saved, created_at DESC LIMIT $2) t`, hh, maxIdeaAvoid, ideaMemory.Seconds())
 	if err != nil {
 		return nil, err
 	}
