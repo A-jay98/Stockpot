@@ -1,7 +1,8 @@
-import { Bookmark, Clock, Replace, Sparkles } from 'lucide-react'
+import { Bookmark, Clock, Replace, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { dispatch } from '../../../offline/outbox'
+import type { Recipe } from '../../../offline/replica'
 import { Badge, Button } from '../../../ui'
 import { RecipeCover, useRecipeIcon } from '../look'
 import { requestIdeas } from '../match/assist'
@@ -28,7 +29,10 @@ export function KitchenTab() {
           ))}
         </ul>
       )}
-      <MoreIdeas />
+      <div className="flex flex-wrap gap-2">
+        <MoreIdeas />
+        <ClearIdeas recipes={ranked.map((r) => r.recipe)} />
+      </div>
     </div>
   )
 }
@@ -101,9 +105,37 @@ export function KitchenCard({ r }: { r: RankedRecipe }) {
             <Bookmark aria-hidden />
             Save idea
           </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void dispatch('recipe.delete', { id: r.recipe.id })}
+          >
+            <X aria-hidden />
+            Dismiss
+          </Button>
         </div>
       ) : null}
     </article>
+  )
+}
+
+/** Unsaved ideas that "Clear ideas" removes; a cooked one stays, its cook log points at it. */
+export const clearableIdeas = (recipes: Recipe[]) =>
+  recipes.filter((r) => !r.saved && r.sourceKind === 'idea' && r.cookedCount === 0)
+
+function ClearIdeas({ recipes }: { recipes: Recipe[] }) {
+  const ideas = clearableIdeas(recipes)
+  if (ideas.length === 0) return null
+  return (
+    <Button
+      variant="ghost"
+      onClick={() => {
+        for (const r of ideas) void dispatch('recipe.delete', { id: r.id })
+      }}
+    >
+      <X aria-hidden />
+      Clear ideas
+    </Button>
   )
 }
 
@@ -112,7 +144,6 @@ function MoreIdeas() {
   return (
     <Button
       variant="secondary"
-      className="self-start"
       disabled={busy}
       onClick={async () => {
         setBusy(true)

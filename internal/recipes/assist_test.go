@@ -297,7 +297,7 @@ func TestIdeasCreateUnsavedRecipesThatExpire(t *testing.T) {
 		Scan(&kind, &saved, &expires, &servings, &version); err != nil {
 		t.Fatal(err)
 	}
-	if kind != "idea" || saved || expires == nil || expires.Sub(now) < 6*24*time.Hour || servings != nil {
+	if kind != "idea" || saved || expires == nil || expires.Sub(now) < 23*time.Hour || expires.Sub(now) > 25*time.Hour || servings != nil {
 		t.Fatalf("idea %s saved=%v expires=%v servings=%v", kind, saved, expires, servings)
 	}
 	v := e.version(t, version)
@@ -305,7 +305,7 @@ func TestIdeasCreateUnsavedRecipesThatExpire(t *testing.T) {
 		t.Fatalf("version %+v", v)
 	}
 
-	// Save keeps one; the daily sweep removes the other after a week.
+	// Save keeps one; the daily sweep removes the other after a day.
 	e.mustDo(t, "recipe.update", map[string]any{"id": ids[0], "saved": true})
 	if n, err := recipes.ExpireIdeas(t.Context(), e.pool, now.Add(24*time.Hour)); err != nil || n != 0 {
 		t.Fatalf("early sweep: %d %v", n, err)
@@ -314,13 +314,13 @@ func TestIdeasCreateUnsavedRecipesThatExpire(t *testing.T) {
 	if _, err := e.pool.Exec(t.Context(), `UPDATE recipe SET cooked_count = 1 WHERE id = $1`, ids[1]); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := recipes.ExpireIdeas(t.Context(), e.pool, now.Add(8*24*time.Hour)); err != nil || n != 0 {
+	if n, err := recipes.ExpireIdeas(t.Context(), e.pool, now.Add(2*24*time.Hour)); err != nil || n != 0 {
 		t.Fatalf("cooked sweep: %d %v", n, err)
 	}
 	if _, err := e.pool.Exec(t.Context(), `UPDATE recipe SET cooked_count = 0 WHERE id = $1`, ids[1]); err != nil {
 		t.Fatal(err)
 	}
-	n, err := recipes.ExpireIdeas(t.Context(), e.pool, now.Add(8*24*time.Hour))
+	n, err := recipes.ExpireIdeas(t.Context(), e.pool, now.Add(2*24*time.Hour))
 	if err != nil || n != 1 {
 		t.Fatalf("sweep: %d %v", n, err)
 	}
@@ -329,6 +329,18 @@ func TestIdeasCreateUnsavedRecipesThatExpire(t *testing.T) {
 	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM recipe_version WHERE recipe_id = $1 AND deleted_at IS NULL`, ids[1]).Scan(&versionsLeft)
 	if gone != 1 || kept != 1 || versionsLeft != 0 {
 		t.Fatalf("gone %d kept %d versions %d", gone, kept, versionsLeft)
+	}
+
+	// An idea that expired (or was dismissed) is not suggested again for a while.
+	var expired string
+	_ = e.pool.QueryRow(t.Context(), `SELECT title FROM recipe WHERE id = $1`, ids[1]).Scan(&expired)
+	fake.reply = `{"ideas": []}`
+	if _, err := a.Ideas(e.ctx, e.hh, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal([]byte(fake.reqs[len(fake.reqs)-1].Messages[1].Text), &sent)
+	if !slices.Contains(sent.Avoid, expired) {
+		t.Fatalf("avoid %v lacks dismissed %q", sent.Avoid, expired)
 	}
 }
 
