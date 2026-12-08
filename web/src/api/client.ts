@@ -18,7 +18,7 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler) {
 }
 
 /** Pages a signed-out visitor may be on; a 401 there is expected, not a redirect. */
-const publicPages = ['/login', '/setup', '/invite', '/pending']
+const publicPages = ['/login', '/setup', '/invite', '/pending', '/r']
 export const isPublicPage = (pathname: string) =>
   publicPages.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 

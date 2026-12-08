@@ -1,16 +1,17 @@
-import { ArrowLeft, Bookmark, Pencil } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, Bookmark, Pencil, Share } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
-import type { RecipeLine } from '../../offline/replica'
-import { Badge, Button } from '../../ui'
+import type { Recipe, RecipeLine, RecipeVersion } from '../../offline/replica'
+import { Badge, Button, toast } from '../../ui'
 import { useOriginal, useRecipe, useRecipeVersion } from './hooks'
 import { IngredientPicker } from './IngredientPicker'
 import { isRtl } from './lang'
 import { RecipeCover, useRecipeIcon } from './look'
 import { LanguageToggle, OriginalBody, SourceChip, VersionBody, VersionTimeline } from './parts'
 import { ScaleControl, ScaleNotes, scaleSearch, useScale, useScaledLines } from './ScaleControl'
+import { sharedFrom, shareUrl } from './share'
 import { ChatSection } from './slots/ChatSection'
 import { CookButton } from './slots/CookButton'
 import { CooksSection } from './slots/CooksSection'
@@ -66,6 +67,7 @@ export function RecipePage() {
       actions={
         <>
           {back}
+          {version ? <ShareButton recipe={recipe} version={version} /> : null}
           <Button asChild variant="secondary" size="icon" aria-label="Edit recipe">
             <Link to={`/recipes/${recipe.id}/edit`}>
               <Pencil aria-hidden />
@@ -172,5 +174,54 @@ export function RecipePage() {
         </>
       ) : null}
     </Page>
+  )
+}
+
+/**
+ * Shares the current version as a self-contained link (see share.ts): the system share sheet where
+ * there is one, else the clipboard. Photos stay behind. The link is built ahead of the tap: iOS
+ * only allows share and clipboard calls straight from the gesture.
+ */
+function ShareButton({ recipe, version }: { recipe: Recipe; version: RecipeVersion }) {
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    let live = true
+    setUrl(undefined)
+    void shareUrl(sharedFrom(recipe, version)).then((u) => live && setUrl(u))
+    return () => {
+      live = false
+    }
+  }, [recipe, version])
+
+  async function share(link: string) {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: version.title, url: link })
+        return
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(link)
+      toast({
+        tone: 'success',
+        title: 'Link copied',
+        description: 'Anyone with the link can see this recipe and save a copy. Photos stay here.',
+      })
+    } catch {
+      toast({ tone: 'error', title: "Couldn't copy the link" })
+    }
+  }
+  return (
+    <Button
+      variant="secondary"
+      size="icon"
+      aria-label="Share recipe"
+      disabled={!url}
+      onClick={() => url && void share(url)}
+    >
+      <Share aria-hidden />
+    </Button>
   )
 }
