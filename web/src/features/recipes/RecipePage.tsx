@@ -1,6 +1,6 @@
-import { ArrowLeft, Bookmark, Pencil, Share } from 'lucide-react'
+import { ArrowLeft, Bookmark, Pencil, Share, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import type { Recipe, RecipeLine, RecipeVersion } from '../../offline/replica'
@@ -29,6 +29,7 @@ const NO_LINES: RecipeLine[] = []
  */
 export function RecipePage() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const recipe = useRecipe(id)
   const version = useRecipeVersion(recipe?.currentVersionId)
   const original = useOriginal(version)
@@ -124,6 +125,17 @@ export function RecipePage() {
           >
             <Bookmark aria-hidden />
             Save
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Dismiss idea"
+            onClick={async () => {
+              await dispatch('recipe.delete', { id: recipe.id })
+              navigate('/recipes', { replace: true })
+            }}
+          >
+            <X aria-hidden />
           </Button>
         </div>
       ) : null}
