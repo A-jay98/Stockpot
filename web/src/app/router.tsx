@@ -18,6 +18,7 @@ import { NotificationSettingsPage } from '../features/notifications/Notification
 import { RecipeEditor } from '../features/recipes/RecipeEditor'
 import { RecipePage } from '../features/recipes/RecipePage'
 import { RecipesPage } from '../features/recipes/RecipesPage'
+import { SharedRecipePage } from '../features/recipes/SharedRecipePage'
 import { VersionPage } from '../features/recipes/VersionPage'
 import { FoodRulesPage } from '../features/settings/FoodRulesPage'
 import { LearnedNamesPage } from '../features/settings/LearnedNamesPage'
@@ -44,6 +45,8 @@ export const routes: RouteObject[] = [
       { path: 'setup', Component: SetupPage },
       { path: 'invite', Component: InvitePage },
       { path: 'pending', Component: PendingPage },
+      // A shared recipe link: readable signed out, the recipe rides in the URL fragment.
+      { path: 'r', Component: SharedRecipePage },
       {
         ...adminRoutes,
         // Signed in first; AdminGuard inside explains when the user isn't an admin.
