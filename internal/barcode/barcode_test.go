@@ -452,6 +452,28 @@ func TestLearn(t *testing.T) {
 	}
 }
 
+// A link (shopping list scan, "link a barcode") fills the product like Learn.
+func TestLinkFillsProduct(t *testing.T) {
+	e := newEnv(t)
+	milk := e.product(t, "Milk 2%")
+	e.lookup(t, "068700115202")
+	ref := strings.Repeat("a", 64)
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO blob_owner (ref, household_id, size, content_type, width, height)
+		VALUES ($1, $2, 10, 'image/jpeg', 1, 1)`, ref, e.hh); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.apply(e.ctx, t, e.hh, "catalog.barcode.link", map[string]any{"id": uuid.New(), "productId": milk, "code": "068700115202"}); r.Status != commands.StatusApplied {
+		t.Fatalf("link: %+v", r)
+	}
+	var img, brand, pkg *string
+	if err := e.pool.QueryRow(t.Context(), `SELECT image_blob, brand, package FROM product WHERE id = $1`, milk).Scan(&img, &brand, &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if img == nil || *img != ref || brand == nil || *brand != "Lactantia" || pkg == nil || *pkg != "2 L" {
+		t.Fatalf("product details: %v %v %v", img, brand, pkg)
+	}
+}
+
 func TestStatsAndSweep(t *testing.T) {
 	e := newEnv(t)
 	e.lookup(t, "068700115202")
