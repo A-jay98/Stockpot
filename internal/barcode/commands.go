@@ -75,7 +75,10 @@ func link(ctx context.Context, tx pgx.Tx, p Link) error {
 	if err := put(ctx, tx, hh, p.ID, p.ProductID, key); err != nil {
 		return err
 	}
-	return vote(ctx, tx, hh, key, p.ProductID)
+	if err := vote(ctx, tx, hh, key, p.ProductID); err != nil {
+		return err
+	}
+	return fill(ctx, tx, hh, p.ProductID, key)
 }
 
 // put links key to product under row id: other live links of the same code
@@ -125,11 +128,9 @@ func unlink(ctx context.Context, tx pgx.Tx, p Unlink) error {
 
 // Learn records that key (Parse(raw, format).Key) is product, for commands
 // that link as part of their own work (capture commit), and fills the
-// product's empty fields from the Open Food Facts answer for that code:
-// front image (when the household holds the blob, granted at lookup), brand,
-// package size and off_code. id names the link row when one is created (a
-// derived id, so the client's optimistic row is the same). The caller holds
-// the household lock.
+// product's empty fields from the lookup answer for that code (see fill).
+// id names the link row when one is created (a derived id, so the client's
+// optimistic row is the same). The caller holds the household lock.
 func Learn(ctx context.Context, tx pgx.Tx, hh, id, product uuid.UUID, key string) error {
 	key, err := NormalizeKey(key)
 	if err != nil {
@@ -141,10 +142,18 @@ func Learn(ctx context.Context, tx pgx.Tx, hh, id, product uuid.UUID, key string
 	if err := vote(ctx, tx, hh, key, product); err != nil {
 		return err
 	}
+	return fill(ctx, tx, hh, product, key)
+}
+
+// fill gives product the details it lacks from the product database's answer
+// for key (a normalized key): front image (when the household holds the
+// blob, granted at lookup), brand, package size and off_code. A product made
+// from a scan (Quick add, the shopping list) gets its picture this way.
+func fill(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, key string) error {
 	if len(key) != 14 { // store-local and other keys never reach OFF
 		return nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE product p SET
+	_, err := tx.Exec(ctx, `UPDATE product p SET
 			image_blob = coalesce(p.image_blob, (SELECT o.ref FROM blob_owner o WHERE o.ref = bi.image_ref AND o.household_id = $2)),
 			brand = coalesce(p.brand, CASE WHEN NOT EXISTS (SELECT 1 FROM product q WHERE q.household_id = $2 AND q.id <> p.id
 				AND q.deleted_at IS NULL AND lower(q.name) = lower(p.name) AND lower(coalesce(q.brand, '')) = lower(bi.brand)) THEN bi.brand END),

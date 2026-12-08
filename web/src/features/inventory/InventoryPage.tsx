@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react'
+import { Plus, ScanBarcode, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
@@ -61,12 +61,19 @@ export function InventoryPage() {
     <Page
       title="Inventory"
       actions={
-        <Button asChild size="sm">
-          <Link to="/add">
-            <Plus aria-hidden />
-            Add
-          </Link>
-        </Button>
+        <>
+          <Button asChild variant="ghost" size="icon" aria-label="Scan to add">
+            <Link to="/add?tab=scan">
+              <ScanBarcode aria-hidden />
+            </Link>
+          </Button>
+          <Button asChild size="sm">
+            <Link to="/add">
+              <Plus aria-hidden />
+              Add
+            </Link>
+          </Button>
+        </>
       }
     >
       <label className="flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-[9px] text-ink-muted [&_svg]:size-5">

@@ -4,6 +4,7 @@ import {
   ListPlus,
   PackageCheck,
   Plus,
+  ScanBarcode,
   ShoppingCart,
   Trash2,
   Undo2,
@@ -40,6 +41,7 @@ import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
 import { StorePicker } from './mode/StorePicker'
 import { PutAwaySheet } from './PutAwaySheet'
+import { ScanToAdd } from './ScanToAdd'
 
 export function ShoppingPage() {
   const lists = useShoppingLists()
@@ -60,6 +62,7 @@ export function ShoppingPage() {
   const [editing, setEditing] = useState<Row | null>(null)
   const [putAway, setPutAway] = useState(false)
   const [managing, setManaging] = useState(false)
+  const [scanning, setScanning] = useState(false)
   const [swiped, setSwiped] = useState<string | null>(null)
   // Shopping mode: on while the user has an open trip (architecture-m3 §8).
   const me = useMe().data
@@ -91,10 +94,11 @@ export function ShoppingPage() {
   )
 
   /** The household product a pick is: its own, the one named the same, else none (a new one). */
-  const knownProduct = (p: PickedItem): Product | undefined => {
+  const knownProduct = (p: PickedItem, byIngredient = true): Product | undefined => {
     if (p.productId) return productById.get(p.productId)
     const named = productNamed(products, p.name)
     if (named) return named
+    if (!byIngredient) return undefined
     // The household already buys this ingredient under another name ("tangerine" → its
     // "Tangerines (bag)"): use that product rather than a second one.
     if (!p.ingredientId) return undefined
@@ -102,10 +106,11 @@ export function ShoppingPage() {
   }
 
   // Every item is linked to a product: a known one (filling in its usual store and amount), or a
-  // new one the add creates, so it gets its icon and match straight away.
-  const add = (picked: PickedItem) => {
+  // new one the add creates, so it gets its icon and match straight away. Returns that product.
+  // A scanned pack is that product, not the household's generic one for its ingredient.
+  const add = (picked: PickedItem, scanned = false): string | undefined => {
     if (!list) return
-    const product = knownProduct(picked)
+    const product = knownProduct(picked, !scanned)
     // Shopping one store: what's added goes to that store, unless one was typed.
     let p = shopStore && !picked.storeTyped ? { ...picked, storeIds: [shopStore] } : picked
     if (product) {
@@ -132,13 +137,14 @@ export function ShoppingPage() {
     )
     if (dupe) {
       toast({ title: `${p.name} is already on the list`, tone: 'info' })
-      return
+      return dupe.productId ?? undefined
     }
+    const productId = product?.id ?? uuidv7()
     void dispatch('shopping.item.add', {
       id: uuidv7(),
       listId: list.id,
       text: p.name,
-      productId: product?.id ?? uuidv7(),
+      productId,
       ...(!product && p.ingredientId ? { ingredientId: p.ingredientId } : {}),
       ...(p.qty ? { qty: p.qty } : {}),
       ...(p.unit ? { unit: p.unit } : {}),
@@ -147,6 +153,7 @@ export function ShoppingPage() {
       // A typed unit ("2 kg chicken") is a hand-picked one: it becomes the item's default.
       ...(p.unitTyped && p.unit ? { rememberAmount: true } : {}),
     })
+    return productId
   }
 
   const confirmMatch = (product: Product, m: Extract<MatchState, { kind: 'confirm' }>) =>
@@ -379,14 +386,27 @@ export function ShoppingPage() {
     <Page
       title="Shopping"
       actions={
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Manage lists"
-          onClick={() => setManaging(true)}
-        >
-          <ListPlus />
-        </Button>
+        <>
+          {!trip && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Scan to add"
+              disabled={!list}
+              onClick={() => setScanning(true)}
+            >
+              <ScanBarcode />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Manage lists"
+            onClick={() => setManaging(true)}
+          >
+            <ListPlus />
+          </Button>
+        </>
       }
     >
       {lists.length > 1 && (
@@ -397,7 +417,7 @@ export function ShoppingPage() {
           options={lists.map((l) => ({ value: l.id, label: l.name }))}
         />
       )}
-      <ProductPicker context="shopping" onPick={add} />
+      <ProductPicker context="shopping" onPick={(p) => add(p)} />
       {trip && list ? (
         <ShoppingMode
           trip={trip}
@@ -529,6 +549,12 @@ export function ShoppingPage() {
         stores={pickerStores}
         initial={lastStore(pickerStores, trips, me?.user.id)}
         onStart={start}
+      />
+      <ScanToAdd
+        open={scanning}
+        onOpenChange={setScanning}
+        rows={rows}
+        onAdd={(p) => add(p, true)}
       />
       <Sheet open={managing} onOpenChange={setManaging}>
         <SheetContent title="Shopping lists">
