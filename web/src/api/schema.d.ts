@@ -1063,6 +1063,24 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/v1/me/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the user has seen of the welcome tour, tips and What's new */
+        get: operations["getOnboarding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark tour, tips or What's new as seen (a merge; versions only go up) */
+        patch: operations["updateOnboarding"];
+        trace?: never;
+    };
     "/v1/me/household": {
         parameters: {
             query?: never;
@@ -1376,6 +1394,23 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{userId}/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Reset a user's onboarding so they see the tour and tips again */
+        delete: operations["adminResetOnboarding"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2671,6 +2706,26 @@ export interface components {
         };
         MeUpdate: {
             displayName: components["schemas"]["Name"];
+        };
+        Onboarding: {
+            /** @description Tour or tip id to the version seen. */
+            seen: {
+                [key: string]: number;
+            };
+            /** @description Newest What's new id read; empty for none. */
+            whatsNewSeen: string;
+            /** @description Tips added on or before this day (YYYY-MM-DD) are skipped; empty for none. */
+            knownUntil: string;
+            /** @description The user has never saved onboarding state. */
+            new: boolean;
+        };
+        OnboardingUpdate: {
+            seen?: {
+                [key: string]: number;
+            };
+            whatsNewSeen?: string;
+            /** @description Forget every seen tip (not the tour) first. */
+            resetTips?: boolean;
         };
         PasskeyUpdate: {
             name: components["schemas"]["Name"];
@@ -6023,6 +6078,52 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Onboarding state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingUpdate"];
+            };
+        };
+        responses: {
+            /** @description Onboarding state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     switchHousehold: {
         parameters: {
             query?: never;
@@ -6478,6 +6579,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Session"][];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminResetOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

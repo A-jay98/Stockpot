@@ -2,6 +2,7 @@ import { History, Keyboard, PencilLine, Receipt, ScanBarcode } from 'lucide-reac
 import { Link, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui'
+import { Tip } from '../onboarding'
 import { ReceiptTab } from './slots/ReceiptTab'
 import { ScanTab } from './slots/ScanTab'
 import { TypeTab } from './slots/TypeTab'
@@ -34,6 +35,7 @@ export function AddPage() {
         </Button>
       }
     >
+      <Tip id="tip.add.quick" />
       <Tabs
         value={tab}
         onValueChange={(v) => setParams({ tab: v }, { replace: true })}

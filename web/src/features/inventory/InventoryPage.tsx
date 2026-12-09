@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
 import { Button, List, Segmented } from '../../ui'
 import { useCategories } from '../catalog/hooks'
+import { Tip } from '../onboarding'
 import { today as todayOf } from './dates'
 import { type StockRow, useStock } from './hooks'
 import { StockListItem } from './StockListItem'
@@ -121,21 +122,24 @@ export function InventoryPage() {
           {stock.length === 0 ? 'Nothing here yet. Add items from Quick add.' : 'No items match.'}
         </p>
       ) : (
-        <div className="flex flex-col gap-4 md:grid md:grid-cols-[repeat(auto-fit,minmax(320px,1fr))] md:items-start">
-          {groups.map((g) => (
-            <section key={g.title} aria-label={g.title} className="flex flex-col gap-2">
-              <h2 className="m-0 flex items-baseline gap-2 text-[17px] font-semibold">
-                {g.title}
-                <span className="tabular text-[13px] text-ink-muted">{g.rows.length}</span>
-              </h2>
-              <List>
-                {g.rows.map((r) => (
-                  <StockListItem key={r.item.id} row={r} now={now} />
-                ))}
-              </List>
-            </section>
-          ))}
-        </div>
+        <>
+          <Tip id="tip.inventory.item" />
+          <div className="flex flex-col gap-4 md:grid md:grid-cols-[repeat(auto-fit,minmax(320px,1fr))] md:items-start">
+            {groups.map((g) => (
+              <section key={g.title} aria-label={g.title} className="flex flex-col gap-2">
+                <h2 className="m-0 flex items-baseline gap-2 text-[17px] font-semibold">
+                  {g.title}
+                  <span className="tabular text-[13px] text-ink-muted">{g.rows.length}</span>
+                </h2>
+                <List>
+                  {g.rows.map((r) => (
+                    <StockListItem key={r.item.id} row={r} now={now} />
+                  ))}
+                </List>
+              </section>
+            ))}
+          </div>
+        </>
       )}
     </Page>
   )

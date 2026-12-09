@@ -1,6 +1,10 @@
 import { Bell, BellRing } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button, Sheet, SheetClose, SheetContent, SheetTrigger } from '../../ui'
+import type { WhatsNewEntry } from '../onboarding/registry'
+import { unreadWhatsNew, useOnboardingState, useUpdateOnboarding } from '../onboarding/state'
+import { WhatsNewSection } from '../onboarding/WhatsNew'
 import { type Notification, useInbox, useMarkRead } from './api'
 
 const when = new Intl.DateTimeFormat(undefined, {
@@ -34,14 +38,37 @@ function Entry({ n, onOpen }: { n: Notification; onOpen: () => void }) {
   )
 }
 
-/** Bell with an unread badge; opens the inbox sheet. Lives in the page header. */
+/**
+ * Bell with an unread badge; opens the inbox sheet. Lives in the page header.
+ * Unread What's new entries count too and sit on top; opening the sheet reads them.
+ */
 export function NotificationBell() {
   const inbox = useInbox()
   const mark = useMarkRead()
-  const unread = inbox.data?.unread ?? 0
+  const onboarding = useOnboardingState().data
+  const markNews = useUpdateOnboarding()
+  const news = onboarding ? unreadWhatsNew(onboarding) : []
+  const [open, setOpen] = useState(false)
+  // Kept while the sheet is open, so entries read on opening stay on screen.
+  const [shown, setShown] = useState<WhatsNewEntry[]>([])
+  const unreadInbox = inbox.data?.unread ?? 0
+  const unread = unreadInbox + news.length
   const items = inbox.data?.items ?? []
+  const onOpenChange = (v: boolean) => {
+    setOpen(v)
+    if (v && news.length > 0) {
+      setShown(news)
+      markNews.mutate({
+        whatsNewSeen: news
+          .map((e) => e.id)
+          .sort()
+          .at(-1),
+      })
+    }
+    if (!v) setShown([])
+  }
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
         <Button
           variant="ghost"
@@ -68,7 +95,7 @@ export function NotificationBell() {
             <Button
               variant="secondary"
               className="flex-1"
-              disabled={unread === 0 || mark.isPending}
+              disabled={unreadInbox === 0 || mark.isPending}
               onClick={() => mark.mutate(undefined)}
             >
               Mark all read
@@ -81,6 +108,7 @@ export function NotificationBell() {
           </>
         }
       >
+        <WhatsNewSection entries={shown} onLink={() => onOpenChange(false)} />
         {items.length === 0 ? (
           <p className="t-body-sm m-0 text-ink-muted">
             Expiry digests will show up here, once a day, when something needs attention.

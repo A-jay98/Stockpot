@@ -15,6 +15,7 @@ import { HomePage } from '../features/home/HomePage'
 import { InventoryPage } from '../features/inventory/InventoryPage'
 import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
 import { NotificationSettingsPage } from '../features/notifications/NotificationSettingsPage'
+import { WhatsNewPage } from '../features/onboarding'
 import { RecipeEditor } from '../features/recipes/RecipeEditor'
 import { RecipePage } from '../features/recipes/RecipePage'
 import { RecipesPage } from '../features/recipes/RecipesPage'
@@ -81,6 +82,7 @@ export const routes: RouteObject[] = [
           { path: 'settings/food-rules', Component: FoodRulesPage },
           { path: 'settings/names', Component: LearnedNamesPage },
           { path: 'settings/notifications', Component: NotificationSettingsPage },
+          { path: 'settings/whats-new', Component: WhatsNewPage },
         ],
       },
     ],

@@ -2,6 +2,7 @@ import { Plus, Shield, UserRound } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { useMe } from '../features/auth/session'
 import { NotificationBell } from '../features/notifications/NotificationBell'
+import { WelcomeTour } from '../features/onboarding'
 import { RejectedSheet } from '../offline/RejectedSheet'
 import { useReplicaSync } from '../offline/useReplicaSync'
 import { OfflineIndicator } from '../pwa/OfflineIndicator'
@@ -98,6 +99,7 @@ export function AppShell() {
           ),
         )}
       </nav>
+      <WelcomeTour />
     </div>
   )
 }

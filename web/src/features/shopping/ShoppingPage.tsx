@@ -29,6 +29,7 @@ import { foodIconFor, useIconLookup } from '../catalog/icons'
 import { type MatchState, matchState, matchWorthShowing } from '../catalog/match'
 import { type PickedItem, ProductPicker } from '../catalog/ProductPicker'
 import { guessList, isCountUnit, listQty, usualPick } from '../catalog/suggest'
+import { Tip } from '../onboarding'
 import { recipeReason, useRecipeTitles } from '../recipes/hooks'
 import { ManageList } from '../settings/ManageList'
 import { storeLook } from '../stores/brands'
@@ -418,6 +419,7 @@ export function ShoppingPage() {
         />
       )}
       <ProductPicker context="shopping" onPick={(p) => add(p)} />
+      {!trip && <Tip id="tip.shopping.start" />}
       {trip && list ? (
         <ShoppingMode
           trip={trip}

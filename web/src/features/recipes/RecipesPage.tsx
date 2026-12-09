@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from 'react-router'
 import { Page } from '../../app/Page'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui'
+import { Tip } from '../onboarding'
 import { ImportTab } from './slots/ImportTab'
 import { KitchenTab } from './slots/KitchenTab'
 import { SavedTab } from './slots/SavedTab'
@@ -20,6 +21,7 @@ export function RecipesPage() {
       : 'kitchen'
   return (
     <Page title="Recipes">
+      <Tip id="tip.recipes.kitchen" />
       <Tabs
         value={tab}
         onValueChange={(v) =>
