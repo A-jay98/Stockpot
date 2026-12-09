@@ -32,6 +32,9 @@ function seedHousehold() {
     INSERT INTO app_user (id, display_name, status, system_role) VALUES (${lit(ids.user)}, 'E2E', 'active', 'user');
     INSERT INTO household (id, name, created_by) VALUES (${lit(ids.household)}, 'E2E home', ${lit(ids.user)});
     INSERT INTO membership (user_id, household_id, role) VALUES (${lit(ids.user)}, ${lit(ids.household)}, 'owner');
+    -- Onboarded: no welcome tour, tips or news in the way.
+    INSERT INTO user_onboarding (user_id, seen, whats_new_seen, known_until)
+      VALUES (${lit(ids.user)}, '{"welcome": 100}', '9999', '9999-12-31');
     INSERT INTO session (id, token_hash, user_id, household_id, provider, expires_at)
       VALUES (${lit(randomUUID())}, '\\x${hash}', ${lit(ids.user)}, ${lit(ids.household)}, 'e2e', now() + interval '1 day');
     INSERT INTO product (id, household_id, name) VALUES (${lit(ids.tomato)}, ${lit(ids.household)}, 'Tomato');

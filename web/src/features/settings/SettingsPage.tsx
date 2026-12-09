@@ -1,13 +1,25 @@
-import { Bell, MapPin, Store, Tags, Timer, UserRound } from 'lucide-react'
+import {
+  Bell,
+  Lightbulb,
+  MapPin,
+  PlayCircle,
+  Sparkles,
+  Store,
+  Tags,
+  Timer,
+  UserRound,
+} from 'lucide-react'
 import { Link } from 'react-router'
 import { Page } from '../../app/Page'
-import { List, ListItem, Switch } from '../../ui'
+import { List, ListItem, Switch, toast } from '../../ui'
 import { FoodIcon, useColourfulIcons } from '../../ui/food-icons'
 import { useMe } from '../auth/session'
+import { replayTour, useUpdateOnboarding } from '../onboarding/state'
 
 export function SettingsPage() {
   const me = useMe().data
   const [colourful, setColourful] = useColourfulIcons()
+  const onboarding = useUpdateOnboarding()
   return (
     <Page title="Settings">
       <List aria-label="Account">
@@ -63,6 +75,35 @@ export function SettingsPage() {
             <Switch id="colourful-icons" checked={colourful} onCheckedChange={setColourful} />
           }
         />
+      </List>
+      <List aria-label="Help">
+        <ListItem asChild leading={<Sparkles />} title="What’s new" subtitle="Recent features">
+          <Link to="/settings/whats-new" />
+        </ListItem>
+        <ListItem
+          asChild
+          leading={<PlayCircle />}
+          title="Replay the tour"
+          subtitle="A quick look around"
+        >
+          <button type="button" onClick={replayTour} />
+        </ListItem>
+        <ListItem
+          asChild
+          leading={<Lightbulb />}
+          title="Show tips again"
+          subtitle="One-time hints on each screen"
+        >
+          <button
+            type="button"
+            onClick={() =>
+              onboarding.mutate(
+                { resetTips: true },
+                { onSuccess: () => toast({ title: 'Tips will show again', tone: 'success' }) },
+              )
+            }
+          />
+        </ListItem>
       </List>
     </Page>
   )

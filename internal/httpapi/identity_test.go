@@ -520,6 +520,7 @@ func TestAuthzMatrix(t *testing.T) {
 		{http.MethodGet, "/v1/me", "aomp"},
 		{http.MethodGet, "/v1/me/sessions", "aomp"},
 		{http.MethodGet, "/v1/me/passkeys", "aom"},
+		{http.MethodGet, "/v1/me/onboarding", "aom"},
 		{http.MethodGet, "/v1/invites", "ao"},
 		{http.MethodGet, "/v1/admin/users", "a"},
 		{http.MethodGet, "/v1/admin/households", "a"},

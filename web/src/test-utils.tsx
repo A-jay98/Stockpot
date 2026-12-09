@@ -3,6 +3,8 @@ import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { routes } from './app/router'
 import { type Me, meKey } from './features/auth/session'
+import { latestWhatsNewId } from './features/onboarding/registry'
+import { type Onboarding, onboardingKey } from './features/onboarding/state'
 import { Toaster } from './ui'
 
 /** A signed-in admin who owns one household. */
@@ -21,14 +23,27 @@ export const adminMe: Me = {
   activeHouseholdId: '0190a1b2-0000-7000-8000-0000000000a1',
 }
 
+/** Someone who has done the tour, read What's new and gets no tips. */
+export const onboardedState: Onboarding = {
+  seen: { welcome: 1 },
+  whatsNewSeen: latestWhatsNewId,
+  knownUntil: '9999-12-31',
+  new: false,
+}
+
 /**
  * Renders the real route tree at `path` with a fresh, retry-free query client.
- * `me` seeds the session (default: a signed-in admin; null: signed out).
+ * `me` seeds the session (default: a signed-in admin; null: signed out); `onboarding`
+ * seeds the tour/tips state (default: done, so no tour or tips get in the way).
  */
-export function renderApp(path = '/', { me = adminMe }: { me?: Me | null } = {}) {
+export function renderApp(
+  path = '/',
+  { me = adminMe, onboarding = onboardedState }: { me?: Me | null; onboarding?: Onboarding } = {},
+) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   queryClient.setQueryData(meKey, me)
+  queryClient.setQueryData(onboardingKey, onboarding)
   const result = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

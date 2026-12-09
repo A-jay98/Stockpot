@@ -866,6 +866,14 @@ type TelegramPoll struct {
 	UpdateOffset int64
 }
 
+type UserOnboarding struct {
+	UserID       uuid.UUID
+	Seen         []byte
+	WhatsNewSeen string
+	KnownUntil   string
+	UpdatedAt    time.Time
+}
+
 type WebauthnCredential struct {
 	ID              []byte
 	UserHandle      []byte

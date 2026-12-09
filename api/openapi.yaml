@@ -1293,6 +1293,41 @@ paths:
                 $ref: "#/components/schemas/Me"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/me/onboarding:
+    get:
+      operationId: getOnboarding
+      summary: What the user has seen of the welcome tour, tips and What's new
+      tags: [account]
+      x-roles: [user]
+      responses:
+        "200":
+          description: Onboarding state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Onboarding"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateOnboarding
+      summary: Mark tour, tips or What's new as seen (a merge; versions only go up)
+      tags: [account]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingUpdate"
+      responses:
+        "200":
+          description: Onboarding state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Onboarding"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/household:
     put:
       operationId: switchHousehold
@@ -1680,6 +1715,19 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/users/{userId}/onboarding:
+    delete:
+      operationId: adminResetOnboarding
+      summary: Reset a user's onboarding so they see the tour and tips again
+      tags: [admin-users]
+      x-roles: [admin]
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "204":
+          description: Reset
         default:
           $ref: "#/components/responses/Problem"
   /v1/admin/sessions/{sessionId}:
@@ -3782,6 +3830,39 @@ components:
       properties:
         displayName:
           $ref: "#/components/schemas/Name"
+    Onboarding:
+      type: object
+      required: [seen, whatsNewSeen, knownUntil, new]
+      properties:
+        seen:
+          type: object
+          description: Tour or tip id to the version seen.
+          additionalProperties:
+            type: integer
+        whatsNewSeen:
+          type: string
+          description: Newest What's new id read; empty for none.
+        knownUntil:
+          type: string
+          description: Tips added on or before this day (YYYY-MM-DD) are skipped; empty for none.
+        new:
+          type: boolean
+          description: The user has never saved onboarding state.
+    OnboardingUpdate:
+      type: object
+      properties:
+        seen:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+            maximum: 1000
+        whatsNewSeen:
+          type: string
+          maxLength: 64
+        resetTips:
+          type: boolean
+          description: Forget every seen tip (not the tour) first.
     PasskeyUpdate:
       type: object
       required: [name]

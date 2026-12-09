@@ -87,6 +87,21 @@ export const useRevokeSession = () =>
     unwrap(api.DELETE('/v1/admin/sessions/{sessionId}', { params: { path: { sessionId } } })),
   )
 
+/** Forgets what the user has seen of the tour, tips and What's new (also refreshes our own). */
+export const useResetOnboarding = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (userId: string) =>
+      unwrap(api.DELETE('/v1/admin/users/{userId}/onboarding', { params: { path: { userId } } })),
+    onSettled: () =>
+      Promise.all(
+        [[...adminKeys.all, 'audit'], ['onboarding']].map((queryKey) =>
+          qc.invalidateQueries({ queryKey }),
+        ),
+      ),
+  })
+}
+
 export const useCreateInvite = () =>
   useUserMutation((body: InviteCreate) => unwrap(api.POST('/v1/invites', { body })))
 

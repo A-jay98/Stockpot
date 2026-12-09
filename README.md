@@ -26,7 +26,7 @@ Go tests that need Postgres get their own migrated database from
 `internal/testdb`, which starts a throwaway cluster per test run (initdb
 refuses root; set `STOCKPOT_TEST_DATABASE_URL` to an existing server instead).
 
-Design and conventions: [docs/architecture.md](docs/architecture.md).
+Design and conventions: [docs/architecture.md](docs/architecture.md). Shipping a feature? Add a tip or What's new entry: [docs/onboarding.md](docs/onboarding.md).
 
 ## Layout
 

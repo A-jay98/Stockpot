@@ -1,4 +1,4 @@
-import { Check, Copy, Plus, UserCheck, UserX, X } from 'lucide-react'
+import { Check, Copy, Plus, RotateCcw, UserCheck, UserX, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { useMe } from '../features/auth/session'
@@ -25,6 +25,7 @@ import {
   useHouseholds,
   useInvites,
   useRejectUser,
+  useResetOnboarding,
   useRevokeInvite,
   useRevokeSession,
   useUpdateUser,
@@ -261,6 +262,7 @@ function ManageUser({ user, self }: { user: AdminUser; self: boolean }) {
   const update = useUpdateUser()
   const sessions = useUserSessions(user.id, true)
   const revoke = useRevokeSession()
+  const resetOnboarding = useResetOnboarding()
   const [error, setError] = useState<string>()
   const change = (patch: { status?: 'active' | 'disabled'; systemRole?: 'admin' | 'user' }) => {
     setError(undefined)
@@ -330,6 +332,26 @@ function ManageUser({ user, self }: { user: AdminUser; self: boolean }) {
             </Button>
           </Confirm>
         )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex-1 text-[14px] text-ink-muted">
+          Show the welcome tour and every tip again on their next visit.
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={resetOnboarding.isPending}
+          onClick={() =>
+            resetOnboarding.mutate(user.id, {
+              onSuccess: () => toast({ title: 'Onboarding reset', tone: 'success' }),
+              onError: failed('Could not reset onboarding'),
+            })
+          }
+        >
+          <RotateCcw aria-hidden />
+          Reset onboarding
+        </Button>
       </div>
 
       <section aria-label="Sessions" className="flex flex-col gap-2">
