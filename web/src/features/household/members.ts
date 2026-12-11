@@ -4,12 +4,15 @@ import type { components } from '../../api/schema'
 
 export type Member = components['schemas']['HouseholdMember']
 
-const CACHE = 'stockpot.members'
+import { lastMe } from '../auth/session'
+
+/** Per household, so a switch or another account never shows someone else's names. */
+const cacheKey = () => `stockpot.members.${lastMe.get()?.activeHouseholdId ?? 'none'}`
 
 /** The last member list this device saw, so names show offline too. */
 function cached(): Member[] | undefined {
   try {
-    const raw = localStorage.getItem(CACHE)
+    const raw = localStorage.getItem(cacheKey())
     const ms: unknown = raw ? JSON.parse(raw) : undefined
     return Array.isArray(ms) ? (ms as Member[]) : undefined
   } catch {
@@ -20,7 +23,7 @@ function cached(): Member[] | undefined {
 async function fetchMembers(): Promise<Member[]> {
   const ms = await unwrap(api.GET('/v1/household/members'))
   try {
-    localStorage.setItem(CACHE, JSON.stringify(ms))
+    localStorage.setItem(cacheKey(), JSON.stringify(ms))
   } catch {
     // storage unavailable: names just don't show offline
   }
@@ -30,7 +33,7 @@ async function fetchMembers(): Promise<Member[]> {
 /** Members of the active household (names and initials for "Sam added 3"). */
 export function useMembers(): Member[] {
   const q = useQuery({
-    queryKey: ['household', 'members'],
+    queryKey: ['household', 'members', lastMe.get()?.activeHouseholdId],
     queryFn: fetchMembers,
     staleTime: 10 * 60_000,
     initialData: cached,

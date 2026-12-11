@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { db } from '../../../offline/db'
 import type { ShoppingItem } from '../../../offline/replica'
 import { adminMe, renderApp } from '../../../test-utils'
+import { lastMe } from '../../auth/session'
 import type { Member } from '../../household/members'
 import { ago, onDay, originMeta } from './origin'
 import { isNewSince, listSeen } from './seen'
@@ -127,7 +128,8 @@ describe('List screen', () => {
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('offline')
     })
-    localStorage.setItem('stockpot.members', JSON.stringify([sam]))
+    lastMe.set(adminMe)
+    localStorage.setItem(`stockpot.members.${adminMe.activeHouseholdId}`, JSON.stringify([sam]))
   })
   afterEach(async () => {
     vi.unstubAllGlobals()

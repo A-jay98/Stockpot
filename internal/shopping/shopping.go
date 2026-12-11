@@ -413,6 +413,9 @@ func itemOrigin(ctx context.Context, tx pgx.Tx, hh uuid.UUID, p *ItemAdd) (strin
 		}
 		origin = *p.Origin
 	}
+	if origin == "recipe" && p.RecipeID == nil {
+		origin = "manual" // the recipe was deleted meanwhile (see itemAdd)
+	}
 	if p.OriginStockID == nil {
 		return origin, nil
 	}

@@ -111,7 +111,7 @@ export function ShoppingPage() {
     now,
   }
   const isNew = (r: Row) => isNewSince(r, seenAt, me?.user.id)
-  const added = addedSince(items, seenAt, me?.user.id, memberById)
+  const added = addedSince(rows.filter(inStore), seenAt, me?.user.id, memberById)
   const today = todayOf()
   const useSoon = stock.filter((s) => {
     const f = freshness(s, today)
@@ -385,10 +385,10 @@ export function ShoppingPage() {
   const ul =
     'm-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border'
   // The CTA goes straight to the store this user last shopped; the first time, it asks where.
-  const shopped = trips.some((t) => t.userId === me?.user.id && t.storeId)
-  const ctaStore = shopped
-    ? pickerStores.find((s) => s.id === lastStore(pickerStores, trips, me?.user.id))
-    : undefined
+  const lastTrip = trips
+    .filter((t) => t.userId === me?.user.id && t.storeId)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
+  const ctaStore = pickerStores.find((s) => s.id === lastTrip?.storeId)
   const openCount = rows.filter((r) => !r.checkedAt).length
 
   return (
@@ -418,26 +418,28 @@ export function ShoppingPage() {
         onPick={(p) => add(p)}
         onSubmitText={(p) => add(p)}
         actions={
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Paste a list"
-              disabled={!list}
-              onClick={() => setPasting(true)}
-            >
-              <List />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Scan to add"
-              disabled={!list}
-              onClick={() => setScanning(true)}
-            >
-              <ScanBarcode />
-            </Button>
-          </>
+          !trip && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Paste a list"
+                disabled={!list}
+                onClick={() => setPasting(true)}
+              >
+                <List />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Scan to add"
+                disabled={!list}
+                onClick={() => setScanning(true)}
+              >
+                <ScanBarcode />
+              </Button>
+            </>
+          )
         }
       />
       {!trip && (
@@ -514,6 +516,25 @@ export function ShoppingPage() {
         />
       ) : (
         <>
+          {guesses.length > 0 && (
+            <section
+              aria-label="Suggested"
+              className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0"
+            >
+              <h2 className="t-label m-0 shrink-0 text-ink-muted">Due again</h2>
+              {guesses.map((g) => (
+                <button
+                  key={g.productId}
+                  type="button"
+                  onClick={() => add(g.item)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-ink hover:bg-surface-2"
+                >
+                  <Plus aria-hidden className="size-4 text-brand" />
+                  {g.name}
+                </button>
+              ))}
+            </section>
+          )}
           {open.length === 0 && (
             <p className="t-body-sm m-0 text-ink-muted">
               {cart.length > 0 ? 'Everything is in the cart.' : 'Nothing for this store.'}

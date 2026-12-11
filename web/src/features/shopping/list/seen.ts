@@ -29,5 +29,5 @@ export const listSeen = {
  */
 export function isNewSince(item: ShoppingItem, seenAt: string | null, meId: string | undefined) {
   if (!seenAt || !item.addedBy || item.addedBy === meId) return false
-  return item.createdAt > seenAt
+  return Date.parse(item.createdAt) > Date.parse(seenAt)
 }
