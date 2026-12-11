@@ -17,13 +17,18 @@ export type AddToListOptions = {
   storeId?: string | null
 }
 
-/** The item's product, and whether it went on (false: it was already on the list). */
-export type AddResult = { productId: string; added: boolean }
+/** The item's product, and whether it went on (false: it was already on the list) as `itemId`. */
+export type AddResult = { productId: string; added: boolean; itemId?: string }
 
 /** Adds one picked or typed item to a list. Nothing happens (undefined) without a list. */
 export type AddToList = (
   picked: PickedItem,
-  opts?: { scanned?: boolean; origin?: ShoppingOrigin },
+  opts?: {
+    scanned?: boolean
+    origin?: ShoppingOrigin
+    /** The stock item that ran low or out (origin low/out). */
+    originStockId?: string
+  },
 ) => AddResult | undefined
 
 /**
@@ -57,7 +62,7 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
     return products.find((x) => !x.brand && x.ingredientId === p.ingredientId)
   }
 
-  return (picked, { scanned = false, origin } = {}) => {
+  return (picked, { scanned = false, origin, originStockId } = {}) => {
     if (!list) return
     const product = knownProduct(picked, !scanned)
     let p = storeId && !picked.storeTyped ? { ...picked, storeIds: [storeId] } : picked
@@ -88,12 +93,14 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
       return dupe.productId ? { productId: dupe.productId, added: false } : undefined
     }
     const productId = product?.id ?? uuidv7()
+    const itemId = uuidv7()
     void dispatch('shopping.item.add', {
-      id: uuidv7(),
+      id: itemId,
       listId: list.id,
       text: p.name,
       productId,
       ...(origin ? { origin } : {}),
+      ...(originStockId ? { originStockId } : {}),
       ...(!product && p.ingredientId ? { ingredientId: p.ingredientId } : {}),
       ...(p.qty ? { qty: p.qty } : {}),
       ...(p.unit ? { unit: p.unit } : {}),
@@ -102,6 +109,6 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
       // A typed unit ("2 kg chicken") is a hand-picked one: it becomes the item's default.
       ...(p.unitTyped && p.unit ? { rememberAmount: true } : {}),
     })
-    return { productId, added: true }
+    return { productId, added: true, itemId }
   }
 }

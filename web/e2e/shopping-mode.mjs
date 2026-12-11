@@ -117,7 +117,7 @@ try {
   try {
     await page.getByRole('checkbox', { name: 'Check Milk 2%' }).waitFor()
 
-    await page.getByRole('button', { name: 'Start shopping' }).click()
+    await page.getByRole('button', { name: /^Start shopping ·/ }).click()
     const picker = page.getByRole('dialog', { name: 'Where are you shopping?' })
     await picker.getByRole('button', { name: 'Corner Grocer' }).click()
     await picker.getByRole('button', { name: 'Start shopping' }).click()
@@ -146,7 +146,8 @@ try {
     check('put-away starts from the scanned best before', expiry !== '', expiry)
     await sheet.getByRole('button', { name: 'Add to inventory' }).click()
     await sheet.waitFor({ state: 'hidden' })
-    await page.getByRole('button', { name: 'Start shopping' }).waitFor()
+    // Everything was put away: the List is empty again.
+    await page.getByRole('region', { name: 'Nothing on the list' }).waitFor()
     check('outbox synced', await synced(page))
 
     const trips = rows(

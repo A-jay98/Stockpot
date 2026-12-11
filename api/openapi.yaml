@@ -4293,6 +4293,8 @@ components:
         - $ref: "#/components/schemas/CmdInventoryStockFreeze"
         - $ref: "#/components/schemas/CmdInventoryStockDiscard"
         - $ref: "#/components/schemas/CmdInventoryStockUpdate"
+        - $ref: "#/components/schemas/CmdInventoryStockUseUp"
+        - $ref: "#/components/schemas/CmdInventoryStockRestore"
         - $ref: "#/components/schemas/CmdShoppingListCreate"
         - $ref: "#/components/schemas/CmdShoppingListRename"
         - $ref: "#/components/schemas/CmdShoppingListDelete"
@@ -4358,6 +4360,8 @@ components:
           inventory.stock.freeze: "#/components/schemas/CmdInventoryStockFreeze"
           inventory.stock.discard: "#/components/schemas/CmdInventoryStockDiscard"
           inventory.stock.update: "#/components/schemas/CmdInventoryStockUpdate"
+          inventory.stock.use_up: "#/components/schemas/CmdInventoryStockUseUp"
+          inventory.stock.restore: "#/components/schemas/CmdInventoryStockRestore"
           shopping.list.create: "#/components/schemas/CmdShoppingListCreate"
           shopping.list.rename: "#/components/schemas/CmdShoppingListRename"
           shopping.list.delete: "#/components/schemas/CmdShoppingListDelete"
@@ -7108,6 +7112,61 @@ components:
             on:
               type: string
               format: date
+    CmdInventoryStockUseUp:
+      type: object
+      description: "The item ran out: finishes it whatever its amount kind, keeping the amount for restore."
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [inventory.stock.use_up]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, eventId]
+          properties:
+            id:
+              type: string
+              format: uuid
+            eventId:
+              type: string
+              format: uuid
+    CmdInventoryStockRestore:
+      type: object
+      description: "Undo of a use_up or discard (of = its eventId) while nothing else happened to the item since."
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [inventory.stock.restore]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, eventId, of]
+          properties:
+            id:
+              type: string
+              format: uuid
+            eventId:
+              type: string
+              format: uuid
+            of:
+              type: string
+              format: uuid
     CmdInventoryStockDiscard:
       type: object
       required: [id, type, payload, clientTime]

@@ -35,7 +35,7 @@ export const tourCards: TourCard[] = [
     id: 'inventory',
     since: 1,
     icon: Refrigerator,
-    title: 'Your inventory',
+    title: 'Your kitchen',
     body: 'Everything in the fridge, freezer and pantry, with when it expires. You get a heads-up before food goes off.',
   },
   {
@@ -50,7 +50,7 @@ export const tourCards: TourCard[] = [
     since: 1,
     icon: ShoppingBasket,
     title: 'Shopping together',
-    body: 'One list for the household. Start shopping in the store, tick things off, and they move into inventory.',
+    body: 'One list for the household. Start shopping in the store, tick things off, and they move into the Kitchen.',
   },
   {
     id: 'recipes',
@@ -64,6 +64,7 @@ export const tourCards: TourCard[] = [
 /** Tip ids start with `tip.`; Settings → Show tips again clears them. */
 export type TipId =
   | 'tip.inventory.item'
+  | 'tip.kitchen.swipe'
   | 'tip.add.quick'
   | 'tip.shopping.start'
   | 'tip.recipes.kitchen'
@@ -79,7 +80,12 @@ export const tips: Record<TipId, TipDef> = {
   'tip.inventory.item': {
     added: '2026-12-09',
     title: 'Tap an item for more',
-    body: 'Use some, move it to another spot or fix its expiry. Sort by Expiry to see what to eat first.',
+    body: 'Use some, move it to another spot or fix its expiry. Use soon at the top shows what to eat first.',
+  },
+  'tip.kitchen.swipe': {
+    added: '2026-12-11',
+    title: 'Running low or out?',
+    body: 'Swipe a row left and tap Low or Out. Either one puts it on the List, and you can undo it.',
   },
   'tip.add.quick': {
     added: '2026-12-09',
@@ -89,7 +95,7 @@ export const tips: Record<TipId, TipDef> = {
   'tip.shopping.start': {
     added: '2026-12-09',
     title: 'Shopping in the store?',
-    body: 'Tap Start shopping. Stockpot learns the order you walk the aisles, and what you buy goes into Kitchen.',
+    body: 'Tap Start shopping. Stockpot learns the order you walk the aisles, and what you buy goes into the Kitchen.',
   },
   'tip.recipes.kitchen': {
     added: '2026-12-09',
@@ -113,6 +119,12 @@ export const whatsNew: WhatsNewEntry[] = [
     title: 'See who added what to the List',
     body: 'Each item now says who added it, or why it’s there: for a recipe, ran out, or low in the kitchen. A dot marks what others added since you last looked, and one line on top sums it up with what to use soon and tonight’s recipe.',
     link: { to: '/', label: 'Open the List' },
+  },
+  {
+    id: '2026-12-11-kitchen-low-out',
+    title: 'Kitchen: Use soon and swipe for Low or Out',
+    body: 'Kitchen now starts with what to use soon. Swipe an item left and tap Low or Out: it goes on the List straight away, with Undo if you slipped.',
+    link: { to: '/kitchen', label: 'Open the Kitchen' },
   },
   {
     id: '2026-12-11-cook-more',
