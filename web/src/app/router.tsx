@@ -16,9 +16,15 @@ import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
 import { MorePage } from '../features/more/MorePage'
 import { NotificationSettingsPage } from '../features/notifications/NotificationSettingsPage'
 import { WhatsNewPage } from '../features/onboarding'
+import { CookHomePage } from '../features/recipes/CookHomePage'
+import {
+  AllRecipesPage,
+  CookedLatelyPage,
+  ImportPage,
+  KitchenMatchesPage,
+} from '../features/recipes/LibraryPages'
 import { RecipeEditor } from '../features/recipes/RecipeEditor'
 import { RecipePage } from '../features/recipes/RecipePage'
-import { RecipesPage } from '../features/recipes/RecipesPage'
 import { SharedRecipePage } from '../features/recipes/SharedRecipePage'
 import { VersionPage } from '../features/recipes/VersionPage'
 import { FoodRulesPage } from '../features/settings/FoodRulesPage'
@@ -67,8 +73,11 @@ export const routes: RouteObject[] = [
           // Fill your kitchen (ux-5) replaces this; until then, quick add.
           { path: 'kitchen/fill', element: <Navigate to="/capture?tab=scan" replace /> },
           { path: 'kitchen/:id', Component: ItemDetailPage },
-          { path: 'cook', Component: RecipesPage },
-          { path: 'cook/import', Component: RecipesPage },
+          { path: 'cook', Component: CookHomePage },
+          { path: 'cook/recipes', Component: AllRecipesPage },
+          { path: 'cook/import', Component: ImportPage },
+          { path: 'cook/cooked', Component: CookedLatelyPage },
+          { path: 'cook/kitchen', Component: KitchenMatchesPage },
           { path: 'more', Component: MorePage },
           { path: 'recipes/new', Component: RecipeEditor },
           { path: 'recipes/:id', Component: RecipePage },

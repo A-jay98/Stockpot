@@ -202,7 +202,7 @@ async function seedKitchen() {
 }
 
 test('kitchen tab ranks recipes with what is in stock, soon chips and the first swap', async () => {
-  renderApp('/cook')
+  renderApp('/cook/kitchen')
   expect(await screen.findByRole('link', { name: 'Chicken curry' })).toBeInTheDocument()
   expect(screen.getByText(/^2 of 6/)).toBeInTheDocument()
   expect(screen.getByText('Chicken thighs, tomorrow')).toBeInTheDocument()
@@ -219,7 +219,7 @@ test('kitchen tab ranks recipes with what is in stock, soon chips and the first 
 
 test('kitchen cards show the cover photo, or the tile without one', async () => {
   const ref = 'a'.repeat(64)
-  renderApp('/cook')
+  renderApp('/cook/kitchen')
   await screen.findByRole('link', { name: 'Chicken curry' })
   expect(document.querySelector('article img')).toBeNull()
 
@@ -231,29 +231,10 @@ test('kitchen cards show the cover photo, or the tile without one', async () => 
 
 test("the household's staples are skipped, not the defaults", async () => {
   staples = ['water', 'rice']
-  renderApp('/cook')
+  renderApp('/cook/kitchen')
   // Rice is a staple here: 2 of 5 instead of 2 of 6.
   expect(await screen.findByText(/^2 of 5/)).toBeInTheDocument()
   expect((await db.meta.get('recipes.staples'))?.value).toEqual(['water', 'rice'])
-})
-
-test('cook tonight needs 70% in stock and something urgent', async () => {
-  renderApp('/cook')
-  await screen.findByRole('heading', { name: 'Cook' })
-  // 2 of 6 in stock: not enough for Cook tonight.
-  expect(screen.queryByText('Cook tonight')).not.toBeInTheDocument()
-
-  await db.stock_item.bulkPut([
-    stock('s-onion', 'p-onion', '3', null),
-    stock('s-rice', 'p-rice', '2', null),
-    stock('s-coco', 'p-coco', '1', null),
-  ])
-  expect(await screen.findByText('Cook tonight')).toBeInTheDocument()
-  expect(
-    screen.getByText(
-      /Uses the chicken thighs \(tomorrow\) and the cilantro \(2 days\)\. You have 5 of 6/,
-    ),
-  ).toBeInTheDocument()
 })
 
 test('missing to list adds missing lines with products and the recipe, once', async () => {
@@ -309,7 +290,7 @@ test('an unsaved idea can be dismissed, and "Clear ideas" removes the uncooked r
   await idea('i1', 'Chicken pilaf')
   await idea('i2', 'Chicken soup')
   await idea('i3', 'Cooked once', 1)
-  renderApp('/cook')
+  renderApp('/cook/kitchen')
   expect(await screen.findByRole('link', { name: 'Chicken pilaf' })).toBeInTheDocument()
 
   const card = screen.getByRole('link', { name: 'Chicken pilaf' }).closest('article')
@@ -325,4 +306,119 @@ test('an unsaved idea can be dismissed, and "Clear ideas" removes the uncooked r
   expect(screen.getByRole('link', { name: 'Cooked once' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Chicken curry' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Clear ideas/ })).toBeNull()
+})
+
+test('Cook: the Tonight hero needs 70% in stock and something urgent', async () => {
+  renderApp('/cook')
+  await screen.findByRole('heading', { name: 'Cook' })
+  // 2 of 6 in stock: no hero, and too much missing for "Missing a couple".
+  expect(screen.queryByRole('article', { name: 'Tonight' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Missing a couple' })).not.toBeInTheDocument()
+
+  await db.stock_item.bulkPut([
+    stock('s-onion', 'p-onion', '3', null),
+    stock('s-rice', 'p-rice', '2', null),
+    stock('s-coco', 'p-coco', '1', null),
+  ])
+  const hero = await screen.findByRole('article', { name: 'Tonight' })
+  expect(within(hero).getByRole('link', { name: 'Chicken curry' })).toHaveAttribute(
+    'href',
+    '/recipes/curry',
+  )
+  expect(within(hero).getByText('Have 5 of 6')).toBeInTheDocument()
+  expect(
+    within(hero).getByText(/45 min · uses chicken thighs and cilantro before they turn/),
+  ).toBeInTheDocument()
+  expect(within(hero).getByRole('link', { name: /Cook this/ })).toHaveAttribute(
+    'href',
+    '/recipes/curry/cook',
+  )
+  // Only one pick: no "Another".
+  expect(within(hero).queryByRole('button', { name: 'Another' })).toBeNull()
+
+  // Saffron goes on the List: the hero says so.
+  await db.shopping_list.put({ ...base, id: 'list-1', name: 'Groceries', sort: 10 })
+  await db.shopping_item.put(listItem('i-saf', 'list-1', 'saffron'))
+  expect(await within(hero).findByText('Saffron is already on the List')).toBeInTheDocument()
+})
+
+const listItem = (id: string, listId: string, text: string) => ({
+  ...base,
+  id,
+  listId,
+  text,
+  productId: null,
+  qty: null,
+  unit: null,
+  categoryId: null,
+  storeIds: [],
+  note: null,
+  sort: 10,
+  checkedAt: null,
+  checkedBy: null,
+  stockItemId: null,
+})
+
+test('Cook: "Missing a couple" adds the missing lines for the recipe, then shows On List', async () => {
+  await db.shopping_list.put({ ...base, id: 'list-1', name: 'Groceries', sort: 10 })
+  await db.stock_item.bulkPut([
+    stock('s-onion', 'p-onion', '3', null),
+    stock('s-rice', 'p-rice', '2', null),
+  ])
+  renderApp('/cook')
+  const section = await screen.findByRole('list', { name: 'Missing a couple' })
+  expect(within(section).getByText('Missing saffron')).toBeInTheDocument()
+  fireEvent.click(within(section).getByRole('button', { name: 'Add 1 to List for Chicken curry' }))
+  expect(await within(section).findByText('On List')).toBeInTheDocument()
+  expect(await screen.findByText('1 added to Groceries for Chicken curry')).toBeInTheDocument()
+  const items = await db.shopping_item.toArray()
+  expect(items).toHaveLength(1)
+  expect(items[0]).toMatchObject({ text: 'saffron', recipeId: 'curry', listId: 'list-1' })
+})
+
+test('Cook: one idea with Dismiss, the library links, and old tab links', async () => {
+  await idea('i1', 'Chicken pilaf')
+  const { router } = renderApp('/cook')
+  const section = await screen.findByRole('list', { name: 'Idea for what’s left' })
+  expect(within(section).getByRole('link', { name: /Chicken pilaf/ })).toHaveAttribute(
+    'href',
+    '/recipes/i1',
+  )
+  fireEvent.click(within(section).getByRole('button', { name: 'Dismiss idea Chicken pilaf' }))
+  await vi.waitFor(() =>
+    expect(screen.queryByRole('list', { name: 'Idea for what’s left' })).toBeNull(),
+  )
+  expect((await db.outbox.toArray()).map((c) => [c.type, c.payload])).toEqual([
+    ['recipe.delete', { id: 'i1' }],
+  ])
+  // No idea left: ask for one (the assistant is down here, so it explains).
+  fireEvent.click(screen.getByRole('button', { name: /Get an idea/ }))
+  expect(
+    (await screen.findAllByText(/The assistant is unavailable right now/)).length,
+  ).toBeGreaterThan(0)
+
+  const library = screen.getByRole('list', { name: 'Library' })
+  expect(within(library).getByRole('link', { name: /All recipes/ })).toHaveAttribute(
+    'href',
+    '/cook/recipes',
+  )
+  expect(within(library).getByRole('link', { name: /Import/ })).toHaveAttribute(
+    'href',
+    '/cook/import',
+  )
+  expect(within(library).getByRole('link', { name: /Cooked lately/ })).toHaveAttribute(
+    'href',
+    '/cook/cooked',
+  )
+
+  await router.navigate('/cook?tab=saved')
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe('/cook/recipes'))
+  expect(await screen.findByRole('heading', { name: 'All recipes' })).toBeInTheDocument()
+})
+
+test('Cook → Cooked lately lists cooked recipes, latest first', async () => {
+  await db.recipe.update('curry', { cookedCount: 2, lastCookedAt: new Date().toISOString() })
+  renderApp('/cook/cooked')
+  expect(await screen.findByRole('link', { name: /Chicken curry/ })).toBeInTheDocument()
+  expect(screen.getByText('Today · Cooked 2 times')).toBeInTheDocument()
 })

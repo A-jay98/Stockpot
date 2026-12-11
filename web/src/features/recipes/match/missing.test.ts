@@ -5,8 +5,9 @@ import type {
   Recipe,
   RecipeLine,
   RecipeVersion,
+  ShoppingItem,
 } from '../../../offline/replica'
-import { missingItems } from './missing'
+import { missingItems, missingOnList } from './missing'
 import { indexKitchen, rankRecipe } from './rank'
 
 const ing = (id: string, parentId: string | null = null) =>
@@ -51,4 +52,8 @@ test('lines for the same product, ingredient or name add one item', () => {
     // "handful" isn't a list unit: no bare quantity.
     { lineId: 'g', text: 'cilantro' },
   ])
+  // A repeated line folded into one item is still not "on the list".
+  expect(missingOnList(k, r, [prod('p-onion', 'Red onions', 'red-onion')], [])).toEqual([])
+  const open = [{ id: 'i', productId: null, text: 'Saffron', checkedAt: null }] as ShoppingItem[]
+  expect(missingOnList(k, r, [], open)).toEqual(['Saffron', 'saffron '])
 })
