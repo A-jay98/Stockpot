@@ -109,6 +109,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-11-paste-a-list',
+    title: 'Paste a whole shopping list',
+    body: 'Tap the list button at the top of Shopping to paste or type many items at once; you check the matches before they’re added. Picking a suggestion now adds it by its own name, so “tooth” picked as Toothpaste stays Toothpaste.',
+    link: { to: '/shopping', label: 'Open Shopping' },
+  },
+  {
     id: '2026-12-09-tour',
     title: 'A quick tour, and tips as you go',
     body: 'New people get a short tour and one-time tips. Replay it any time from Settings. Also new lately: scan barcodes onto the shopping list, share recipes by link, and dismiss recipe ideas you don’t want.',

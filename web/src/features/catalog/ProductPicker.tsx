@@ -5,7 +5,6 @@ import { FoodIcon } from '../../ui/food-icons'
 import { useStores } from './hooks'
 import { foodIconFor, useIconLookup } from './icons'
 import { formatQty, type Suggestion, search } from './suggest'
-import { normalize, SCORE_TYPO, tokenScore, words } from './suggest/text'
 import { useSuggestIndex } from './useSuggest'
 
 /** What the user picked, shared by shopping add and inventory add. */
@@ -22,21 +21,6 @@ export type PickedItem = {
   unitTyped?: boolean
   /** A store was typed ("milk @costco"): it beats the list's store filter. */
   storeTyped?: boolean
-}
-
-/**
- * Picking a catalog ingredient keeps what was typed as the item's name when it named the
- * ingredient another way ("philadelphia" for Cream cheese, via an alias), so the list says
- * what the user wrote and shows the match next to it. A prefix or typo of the name keeps the name.
- */
-export function pickedName(s: Pick<Suggestion, 'entry'>, typed: string): string | undefined {
-  if (s.entry.kind !== 'ingredient') return undefined
-  const name = words(s.entry.nameNorm)
-  const tokens = words(normalize(typed))
-  if (!tokens.length || tokens.every((t) => name.some((w) => tokenScore(t, w) >= SCORE_TYPO)))
-    return undefined
-  const text = typed.trim()
-  return text.charAt(0).toLocaleUpperCase() + text.slice(1)
 }
 
 type Props = {
@@ -84,10 +68,9 @@ export function ProductPicker({ onPick, autoFocus }: Props) {
     setActive(0)
   }
 
-  const choose = (s: Suggestion): PickedItem => {
-    const name = pickedName(s, parsed.text || query)
-    return name ? { ...s.item, name } : s.item
-  }
+  // A suggestion keeps its own name: "tooth" picked as Toothpaste is Toothpaste, so a partial or
+  // fuzzy word never becomes a learned name. Only "Add … as typed" keeps the words.
+  const choose = (s: Suggestion): PickedItem => s.item
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

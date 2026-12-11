@@ -277,7 +277,7 @@ async function openList() {
 const sent = async (type: string) =>
   (await db.outbox.toArray()).filter((r) => r.type === type).map((r) => r.payload)
 
-test('an alias pick keeps the typed name, shows the match and its icon', async () => {
+test('a picked suggestion keeps its own name, shows the match and its icon', async () => {
   const user = userEvent.setup()
   await openList()
   await db.ingredient.bulkPut([
@@ -287,17 +287,64 @@ test('an alias pick keeps the typed name, shows the match and its icon', async (
   await user.type(await screen.findByLabelText('Item name'), 'philadelphia cheese{Enter}')
   await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(1))
   const [add] = (await sent('shopping.item.add')) as { productId: string; text: string }[]
-  expect(add).toMatchObject({ text: 'Philadelphia cheese', ingredientId: 'cream-cheese' })
-  // The new product exists locally at once, matched as the user picked.
+  // Not "Philadelphia cheese": what was typed never becomes a learned name for the pick.
+  expect(add).toMatchObject({ text: 'Cream cheese', ingredientId: 'cream-cheese' })
   expect(await db.product.get(add?.productId ?? '')).toMatchObject({
-    name: 'Philadelphia cheese',
+    name: 'Cream cheese',
     ingredientId: 'cream-cheese',
     matchSource: 'user',
   })
-  const row = (await screen.findByRole('button', { name: /Philadelphia cheese/ })) as HTMLElement
-  expect(row).toHaveTextContent('Cream cheese')
+  const row = (await screen.findByRole('button', { name: /Cream cheese/ })) as HTMLElement
   // Not the dairy category's milk glass: the ingredient's parent icon.
   expect(row.querySelector('svg[data-icon]')?.getAttribute('data-icon')).toBe('cheese-wedge')
+})
+
+test('a partial word picks the suggestion by its name', async () => {
+  const user = userEvent.setup()
+  await openList()
+  await db.ingredient.put(ingredient('toothpaste', 'Toothpaste', { aliases: ['tooth paste'] }))
+  await user.type(await screen.findByLabelText('Item name'), 'tooth')
+  await user.click(await screen.findByRole('button', { name: /^Toothpaste/ }))
+  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(1))
+  expect((await sent('shopping.item.add'))[0]).toMatchObject({
+    text: 'Toothpaste',
+    ingredientId: 'toothpaste',
+  })
+})
+
+test('a pasted list shows no suggestions, then matches each line by its own name', async () => {
+  const user = userEvent.setup()
+  await openList()
+  await db.ingredient.put(ingredient('toothpaste', 'Toothpaste', { aliases: ['tooth paste'] }))
+  await user.click(await screen.findByRole('button', { name: 'Add a list' }))
+  const box = await screen.findByLabelText('List')
+  await user.type(box, 'tooth{Enter}2 mand, dragon fruit, toothpast')
+  expect(screen.queryByRole('list', { name: 'Suggestions' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Match items' }))
+  const items = await screen.findByRole('list', { name: 'Items to add' })
+  expect(
+    within(items)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent),
+  ).toEqual([
+    expect.stringMatching(/^Toothpaste.*You wrote “Tooth”/),
+    expect.stringMatching(/^Mandarins/),
+    expect.stringMatching(/^Dragon fruitNew item/),
+    expect.stringMatching(/^Toothpaste.*You wrote “Toothpast”/),
+  ])
+  // Keep one as typed, drop another.
+  const first = within(items).getAllByRole('listitem')[0] as HTMLElement
+  await user.click(within(first).getByRole('button', { name: 'Keep as typed' }))
+  expect(first).toHaveTextContent('Instead of Toothpaste')
+  await user.click(within(items).getByRole('button', { name: 'Remove Dragon fruit' }))
+  await user.click(screen.getByRole('button', { name: 'Add 3 items' }))
+  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(3))
+  const adds = (await sent('shopping.item.add')) as { text: string; qty?: string }[]
+  expect(adds).toMatchObject([
+    { text: 'Tooth' },
+    { text: 'Mandarins', qty: '2' },
+    { text: 'Toothpaste', ingredientId: 'toothpaste' },
+  ])
 })
 
 test('an unsure LLM match asks, and Yes makes it the user match', async () => {
