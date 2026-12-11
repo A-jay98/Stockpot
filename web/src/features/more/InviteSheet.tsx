@@ -64,12 +64,13 @@ function Body({ householdId, householdName }: { householdId: string; householdNa
           <Button
             className="flex-1"
             variant={share ? 'secondary' : 'primary'}
-            onClick={() =>
-              void navigator.clipboard.writeText(url).then(
-                () => setCopied(true),
-                () => toast({ title: 'Copy failed; select the link and copy it', tone: 'error' }),
-              )
-            }
+            onClick={() => {
+              const failed = () =>
+                toast({ title: 'Copy failed; select the link and copy it', tone: 'error' })
+              // No clipboard outside secure contexts and in some webviews.
+              if (!navigator.clipboard) return failed()
+              navigator.clipboard.writeText(url).then(() => setCopied(true), failed)
+            }}
           >
             {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
             {copied ? 'Copied' : 'Copy link'}

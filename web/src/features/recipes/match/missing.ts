@@ -1,7 +1,7 @@
 import type { Product, ProductStat, ShoppingItem } from '../../../offline/replica'
 import { unitFromWord } from '../../catalog/suggest/units'
 import { scaleLine } from '../scale'
-import type { Kitchen, RankedRecipe } from './rank'
+import type { Kitchen, LineMatch, RankedRecipe } from './rank'
 
 /** A shopping line "Missing to list" would add. */
 export type MissingItem = {
@@ -30,6 +30,35 @@ function satisfies(k: Kitchen, p: Product, want: string): boolean {
   return false
 }
 
+/** Whether a recipe line is open on the list: a product of its ingredient, or the same name. */
+function onListFor(
+  k: Kitchen,
+  m: LineMatch,
+  byId: Map<string, Product>,
+  open: ShoppingItem[],
+): boolean {
+  const want = m.line.ingredient_id
+  return open.some((i) => {
+    if (i.checkedAt) return false
+    const p = i.productId ? byId.get(i.productId) : undefined
+    if (want && p && satisfies(k, p, want)) return true
+    return norm(p?.name ?? i.text) === norm(m.line.name)
+  })
+}
+
+/** Names of the recipe's missing lines that are already open on the list. */
+export function missingOnList(
+  k: Kitchen,
+  r: RankedRecipe,
+  products: Product[],
+  open: ShoppingItem[],
+): string[] {
+  const byId = new Map(products.map((p) => [p.id, p]))
+  return r.lines
+    .filter((m) => m.status === 'missing' && onListFor(k, m, byId, open))
+    .map((m) => m.line.name)
+}
+
 /**
  * The missing lines of a recipe as shopping items: scaled by factor, matched to the household's
  * product for that ingredient (the one bought most often), and skipping lines already open on the
@@ -52,13 +81,7 @@ export function missingItems(
   for (const m of r.lines) {
     if (m.status !== 'missing') continue
     const want = m.line.ingredient_id
-    const onList = open.some((i) => {
-      if (i.checkedAt) return false
-      const p = i.productId ? byId.get(i.productId) : undefined
-      if (want && p && satisfies(k, p, want)) return true
-      return norm(p?.name ?? i.text) === norm(m.line.name)
-    })
-    if (onList) continue
+    if (onListFor(k, m, byId, open)) continue
     const product = want
       ? products
           .filter((p) => !p.recipeId && satisfies(k, p, want))

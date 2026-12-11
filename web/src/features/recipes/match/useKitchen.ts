@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { db } from '../../../offline/db'
 import type { RecipeVersion } from '../../../offline/replica'
 import { today } from '../../inventory/dates'
-import { type MissingItem, missingItems } from './missing'
+import { type MissingItem, missingItems, missingOnList } from './missing'
 import {
   indexKitchen,
   isCandidate,
@@ -65,6 +65,8 @@ export type CookData = {
   ranked: RankedRecipe[]
   /** recipe id → missing lines not on the list yet (recipes with something missing only). */
   pending: Map<string, MissingItem[]>
+  /** recipe id → names of missing lines already open on the list. */
+  onList: Map<string, string[]>
 }
 
 export function useCookData(): CookData | undefined {
@@ -85,8 +87,12 @@ export function useCookData(): CookData | undefined {
     for (const v of await db.recipe_version.bulkGet(ids)) if (v) versions.set(v.id, v)
     const ranked = rankRecipes(kitchen, recipes, versions)
     const pending = new Map<string, MissingItem[]>()
+    const onList = new Map<string, string[]>()
     for (const r of ranked)
-      if (r.missing > 0) pending.set(r.recipe.id, missingItems(kitchen, r, products, stats, open))
-    return { kitchen, ranked, pending }
+      if (r.missing > 0) {
+        pending.set(r.recipe.id, missingItems(kitchen, r, products, stats, open))
+        onList.set(r.recipe.id, missingOnList(kitchen, r, products, open))
+      }
+    return { kitchen, ranked, pending, onList }
   }, [])
 }

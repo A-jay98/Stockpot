@@ -35,14 +35,6 @@ export const andList = (xs: string[]) =>
 const missingNames = (r: RankedRecipe) =>
   r.lines.filter((m) => m.status === 'missing').map((m) => m.line.name)
 
-/** Missing lines that are already open on the List (missing, but nothing left to add for them). */
-export function alreadyOnList(r: RankedRecipe, pending: MissingItem[] | undefined): string[] {
-  const left = new Set((pending ?? []).map((p) => p.lineId))
-  return r.lines
-    .filter((m) => m.status === 'missing' && !left.has(m.line.line_id))
-    .map((m) => m.line.name)
-}
-
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Cook (architecture-ux-aplus §6): tonight's pick, what's ready, what's nearly ready, an idea. */
@@ -72,7 +64,7 @@ export function CookHomePage() {
       {data && s?.tonight ? (
         <TonightHero
           r={s.tonight}
-          pending={data.pending.get(s.tonight.recipe.id)}
+          onList={data.onList.get(s.tonight.recipe.id) ?? []}
           onAnother={s.tonightChoices > 1 ? () => setAnother((n) => n + 1) : undefined}
         />
       ) : null}
@@ -118,16 +110,19 @@ function Section({
 }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
-      <h2 className="t-label m-0 flex items-baseline justify-between gap-2 px-1 text-ink-muted">
-        <span>{label}</span>
+      <div className="flex items-baseline gap-2 px-1">
+        <h2 className="t-label m-0 text-ink-muted">{label}</h2>
+        {hint ? <span className="flex-1 text-[13px] text-ink-muted">{hint}</span> : null}
         {more ? (
-          <Link to={more} className="font-semibold text-brand normal-case no-underline">
+          <Link
+            to={more}
+            className="ml-auto text-[13px] font-semibold text-brand no-underline"
+            aria-label={`See all: ${label}`}
+          >
             See all
           </Link>
-        ) : hint ? (
-          <span className="font-normal normal-case">{hint}</span>
         ) : null}
-      </h2>
+      </div>
       {children}
     </section>
   )
@@ -135,11 +130,11 @@ function Section({
 
 function TonightHero({
   r,
-  pending,
+  onList,
   onAnother,
 }: {
   r: RankedRecipe
-  pending: MissingItem[] | undefined
+  onList: string[]
   onAnother?: () => void
 }) {
   const icon = useRecipeIcon(r.version)
@@ -151,7 +146,6 @@ function TonightHero({
     r.recipe.totalMinutes ? `${r.recipe.totalMinutes} min` : '',
     uses.length ? `uses ${andList(uses)} before ${uses.length > 1 ? 'they turn' : 'it turns'}` : '',
   ].filter(Boolean)
-  const onList = alreadyOnList(r, pending)
   return (
     <article
       aria-label="Tonight"
