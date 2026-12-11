@@ -94,7 +94,7 @@ export const tips: Record<TipId, TipDef> = {
   'tip.recipes.kitchen': {
     added: '2026-12-09',
     title: 'What can I cook?',
-    body: 'From your kitchen ranks recipes by what you have, using what expires first. Import takes links and reels.',
+    body: 'Tonight is the best pick for what needs using first. Missing a couple? Add N puts what’s missing on the List.',
   },
 }
 
@@ -108,6 +108,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-11-cook-more',
+    title: 'Cook shows what to make tonight',
+    body: 'Cook now leads with tonight’s pick, what you can make right now and recipes missing just one or two things (Add puts them on the List). Under More you can invite someone to your household and report a wrong unit, match or icon.',
+    link: { to: '/cook', label: 'Open Cook' },
+  },
   {
     id: '2026-12-11-new-tabs',
     title: 'New tabs: List, Kitchen, Cook, More',
