@@ -722,27 +722,30 @@ type Setting struct {
 }
 
 type ShoppingItem struct {
-	ID          uuid.UUID
-	HouseholdID uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Rev         int64
-	DeletedAt   *time.Time
-	ListID      uuid.UUID
-	ProductID   *uuid.UUID
-	Text        string
-	Qty         pgtype.Numeric
-	Unit        *string
-	CategoryID  *uuid.UUID
-	StoreIds    []uuid.UUID
-	Note        *string
-	Sort        int32
-	CheckedAt   *time.Time
-	CheckedBy   *uuid.UUID
-	StockItemID *uuid.UUID
-	RecipeID    *uuid.UUID
-	TripID      *uuid.UUID
-	ExpiresOn   pgtype.Date
+	ID            uuid.UUID
+	HouseholdID   uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Rev           int64
+	DeletedAt     *time.Time
+	ListID        uuid.UUID
+	ProductID     *uuid.UUID
+	Text          string
+	Qty           pgtype.Numeric
+	Unit          *string
+	CategoryID    *uuid.UUID
+	StoreIds      []uuid.UUID
+	Note          *string
+	Sort          int32
+	CheckedAt     *time.Time
+	CheckedBy     *uuid.UUID
+	StockItemID   *uuid.UUID
+	RecipeID      *uuid.UUID
+	TripID        *uuid.UUID
+	ExpiresOn     pgtype.Date
+	AddedBy       *uuid.UUID
+	Origin        string
+	OriginStockID *uuid.UUID
 }
 
 type ShoppingList struct {
