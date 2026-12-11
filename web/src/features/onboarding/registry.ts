@@ -115,6 +115,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-11-list-who-added',
+    title: 'See who added what to the List',
+    body: 'Each item now says who added it, or why it’s there: for a recipe, ran out, or low in the kitchen. A dot marks what others added since you last looked, and one line on top sums it up with what to use soon and tonight’s recipe.',
+    link: { to: '/', label: 'Open the List' },
+  },
+  {
     id: '2026-12-11-kitchen-low-out',
     title: 'Kitchen: Use soon and swipe for Low or Out',
     body: 'Kitchen now starts with what to use soon. Swipe an item left and tap Low or Out: it goes on the List straight away, with Undo if you slipped.',

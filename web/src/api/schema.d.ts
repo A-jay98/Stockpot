@@ -1098,6 +1098,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/household/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members of the active household (names for "Sam added 3" on the List) */
+        get: operations["listHouseholdMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/sessions": {
         parameters: {
             query?: never;
@@ -2689,6 +2706,17 @@ export interface components {
             /** Format: date-time */
             lastLoginAt?: string;
         };
+        /**
+         * @description Why an item is on the shopping list. Absent means manual, or recipe when recipeId is set. The member who added it is taken from the session.
+         * @enum {string}
+         */
+        ShoppingOrigin: "manual" | "recipe" | "low" | "out" | "staple" | "capture";
+        HouseholdMember: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            role: components["schemas"]["HouseholdRole"];
+        };
         HouseholdMembership: {
             /** Format: uuid */
             householdId: string;
@@ -3525,6 +3553,12 @@ export interface components {
                  * @description The recipe this item is for ("Missing to list").
                  */
                 recipeId?: string | null;
+                origin?: components["schemas"]["ShoppingOrigin"];
+                /**
+                 * Format: uuid
+                 * @description The stock item that ran low or out (origin low or out only).
+                 */
+                originStockId?: string | null;
                 sort?: number | null;
                 /**
                  * Format: uuid
@@ -6182,6 +6216,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listHouseholdMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Members, oldest membership first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdMember"][];
                 };
             };
             default: components["responses"]["Problem"];

@@ -266,7 +266,7 @@ test('missing to list adds missing lines with products and the recipe, once', as
 
   // The shopping list says why they're there.
   renderApp('/')
-  expect((await screen.findAllByText(/Recipe: Chicken curry/)).length).toBeGreaterThan(0)
+  expect((await screen.findAllByText('For Chicken curry')).length).toBeGreaterThan(0)
 })
 
 const idea = async (id: string, title: string, cookedCount = 0) => {

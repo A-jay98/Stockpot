@@ -581,3 +581,79 @@ func TestAClearedUnitIsNotRefilled(t *testing.T) {
 		t.Fatalf("untouched item unit = %v (%v)", unit, err)
 	}
 }
+
+func TestAddRecordsWhoAndWhy(t *testing.T) {
+	e := newEnv(t)
+	me := identity.PrincipalFrom(e.ctx).UserID
+	type row struct {
+		addedBy *uuid.UUID
+		origin  string
+		stock   *uuid.UUID
+	}
+	get := func(id uuid.UUID) (r row) {
+		t.Helper()
+		if err := e.pool.QueryRow(t.Context(), `SELECT added_by, origin, origin_stock_id FROM shopping_item WHERE id = $1`, id).
+			Scan(&r.addedBy, &r.origin, &r.stock); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	// The adder comes from the session; no origin means manual.
+	plain := get(e.addItem(t, map[string]any{"text": "Milk"}))
+	if plain.addedBy == nil || *plain.addedBy != me || plain.origin != "manual" || plain.stock != nil {
+		t.Fatalf("plain add = %+v", plain)
+	}
+
+	// A stock item that ran out is linked.
+	product := uuid.New()
+	e.addItem(t, map[string]any{"text": "Eggs", "productId": product})
+	stock := uuid.New()
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO stock_item (id, household_id, product_id, quantity, unit, amount_kind)
+		VALUES ($1, $2, $3, 0, 'ea', 'exact')`, stock, e.hh, product); err != nil {
+		t.Fatal(err)
+	}
+	out := get(e.addItem(t, map[string]any{"text": "Eggs", "origin": "out", "originStockId": stock}))
+	if out.origin != "out" || out.stock == nil || *out.stock != stock {
+		t.Fatalf("out add = %+v", out)
+	}
+
+	// A stock item that is gone only drops the link, so the queued add still lands.
+	gone := get(e.addItem(t, map[string]any{"text": "Bread", "origin": "low", "originStockId": uuid.New()}))
+	if gone.origin != "low" || gone.stock != nil {
+		t.Fatalf("gone stock add = %+v", gone)
+	}
+
+	// Unknown origins, a stock link without low/out, and another household's stock are refused.
+	other := uuid.New()
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO household (id, name) VALUES ($1, 'Other')`, other); err != nil {
+		t.Fatal(err)
+	}
+	theirs := uuid.New()
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO stock_item (id, household_id, product_id, quantity, unit, amount_kind)
+		VALUES ($1, $2, $3, 1, 'ea', 'exact')`, theirs, other, product); err != nil {
+		t.Fatal(err)
+	}
+	for name, extra := range map[string]map[string]any{
+		"unknown origin":  {"origin": "magic"},
+		"stock w/o out":   {"origin": "manual", "originStockId": stock},
+		"other household": {"origin": "out", "originStockId": theirs},
+	} {
+		p := map[string]any{"id": uuid.New(), "listId": e.list, "text": "Tea"}
+		for k, v := range extra {
+			p[k] = v
+		}
+		if r := e.do(t, "shopping.item.add", p); r.Status != commands.StatusRejected {
+			t.Errorf("%s: status %s, want rejected", name, r.Status)
+		}
+	}
+
+	// A recipe item without an origin is a recipe item.
+	var recipe uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `INSERT INTO recipe (id, household_id, title, source_kind) VALUES (gen_random_uuid(), $1, 'Curry', 'manual') RETURNING id`, e.hh).Scan(&recipe); err != nil {
+		t.Fatal(err)
+	}
+	if r := get(e.addItem(t, map[string]any{"text": "Rice", "recipeId": recipe})); r.origin != "recipe" {
+		t.Fatalf("recipe add origin = %q", r.origin)
+	}
+}

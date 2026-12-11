@@ -281,7 +281,7 @@ describe('shopping mode', () => {
     )
     await seed()
 
-    await user.click(await screen.findByRole('button', { name: 'Start shopping' }))
+    await user.click(await screen.findByRole('button', { name: /^Start shopping/ }))
     const picker = await screen.findByRole('dialog', { name: 'Where are you shopping?' })
     await user.click(within(picker).getByRole('button', { name: 'No Frills' }))
     await user.click(within(picker).getByRole('button', { name: 'Start shopping' }))
@@ -331,7 +331,7 @@ describe('shopping mode', () => {
       }),
     )
     // Out of shopping mode again.
-    expect(await screen.findByRole('button', { name: 'Start shopping' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Start shopping/ })).toBeInTheDocument()
   })
 
   test('scanning something not on the list adds it to the cart', async () => {

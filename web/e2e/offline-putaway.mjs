@@ -191,7 +191,7 @@ async function putAwayOffline(page, ctx, names, { addFirst = [], tick = true, be
   }
   if (tick) for (const n of names) await page.getByRole('checkbox', { name: `Check ${n}` }).click()
   await page
-    .getByRole('button', { name: `Move ${names.length} to inventory` })
+    .getByRole('button', { name: `Put away ${names.length}` })
     .click({ timeout: 8000 })
     .catch((e) => explain(page, e))
   await page.getByRole('button', { name: 'Add to inventory' }).click()

@@ -31,7 +31,10 @@ export function lowOut(row: StockRow, kind: LowOut, { items, addToList }: Deps):
   }
   const onList = items.some((i) => !i.checkedAt && i.productId === product.id)
   if (!onList) {
-    const r = addToList({ productId: product.id, name: product.name, storeIds: [] })
+    const r = addToList(
+      { productId: product.id, name: product.name, storeIds: [] },
+      { origin: kind, originStockId: item.id },
+    )
     const itemId = r?.added ? r.itemId : undefined
     if (itemId) undo.push(() => dispatch('shopping.item.delete', { id: itemId }))
   }

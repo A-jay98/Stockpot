@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { v7 as uuidv7 } from 'uuid'
 import { dispatch } from '../../offline/outbox'
-import type { Product, ProductStat } from '../../offline/replica'
+import type { Product, ProductStat, ShoppingOrigin } from '../../offline/replica'
 import { toast } from '../../ui'
 import { useProductStats, useProducts } from '../catalog/hooks'
 import { useIconLookup } from '../catalog/icons'
@@ -21,7 +21,15 @@ export type AddToListOptions = {
 export type AddResult = { productId: string; added: boolean; itemId?: string }
 
 /** Adds one picked or typed item to a list. Nothing happens (undefined) without a list. */
-export type AddToList = (picked: PickedItem, opts?: { scanned?: boolean }) => AddResult | undefined
+export type AddToList = (
+  picked: PickedItem,
+  opts?: {
+    scanned?: boolean
+    origin?: ShoppingOrigin
+    /** The stock item that ran low or out (origin low/out). */
+    originStockId?: string
+  },
+) => AddResult | undefined
 
 /**
  * The one way to put an item on the shopping list. Every item is linked to a product: a known
@@ -54,7 +62,7 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
     return products.find((x) => !x.brand && x.ingredientId === p.ingredientId)
   }
 
-  return (picked, { scanned = false } = {}) => {
+  return (picked, { scanned = false, origin, originStockId } = {}) => {
     if (!list) return
     const product = knownProduct(picked, !scanned)
     let p = storeId && !picked.storeTyped ? { ...picked, storeIds: [storeId] } : picked
@@ -91,6 +99,8 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
       listId: list.id,
       text: p.name,
       productId,
+      ...(origin ? { origin } : {}),
+      ...(originStockId ? { originStockId } : {}),
       ...(!product && p.ingredientId ? { ingredientId: p.ingredientId } : {}),
       ...(p.qty ? { qty: p.qty } : {}),
       ...(p.unit ? { unit: p.unit } : {}),

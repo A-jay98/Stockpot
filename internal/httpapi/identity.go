@@ -553,3 +553,16 @@ func (s *Server) AdminListHouseholds(ctx context.Context, _ AdminListHouseholdsR
 	}
 	return out, nil
 }
+
+// ListHouseholdMembers serves listHouseholdMembers.
+func (s *Server) ListHouseholdMembers(ctx context.Context, _ ListHouseholdMembersRequestObject) (ListHouseholdMembersResponseObject, error) {
+	ms, err := s.identity.Members(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(ListHouseholdMembers200JSONResponse, len(ms))
+	for i, m := range ms {
+		out[i] = HouseholdMember{Id: m.ID, DisplayName: m.DisplayName, Role: HouseholdRole(m.Role)}
+	}
+	return out, nil
+}
