@@ -182,6 +182,9 @@ async function applyUse(
         qty: u.toShopping.qty ?? undefined,
         unit: u.toShopping.unit ?? undefined,
         recipeId,
+        // Used up while cooking: it ran out (the server sets the same).
+        origin: 'out',
+        originStockId: it.id,
       },
       clientTime,
     )

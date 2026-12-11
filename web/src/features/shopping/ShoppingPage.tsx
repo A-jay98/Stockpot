@@ -1,9 +1,8 @@
 import {
   Check,
-  ClipboardList,
   Link2,
+  List,
   ListPlus,
-  PackageCheck,
   Plus,
   ScanBarcode,
   ShoppingCart,
@@ -18,6 +17,7 @@ import type { Product, Store } from '../../offline/replica'
 import { Button, cn, Segmented, Sheet, SheetContent, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { SwipeRow } from '../../ui/swipe-row'
+import { ItemAutocomplete } from '../add'
 import { useMe } from '../auth/session'
 import {
   useCategories,
@@ -28,16 +28,27 @@ import {
 } from '../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../catalog/icons'
 import { type MatchState, matchState, matchWorthShowing } from '../catalog/match'
-import { type PickedItem, ProductPicker } from '../catalog/ProductPicker'
+import type { PickedItem } from '../catalog/picked'
 import { guessList, isCountUnit, listQty } from '../catalog/suggest'
+import { useMembers } from '../household/members'
+import { today as todayOf } from '../inventory/dates'
+import { freshness } from '../inventory/status'
 import { Tip } from '../onboarding'
-import { recipeReason, useRecipeTitles } from '../recipes/hooks'
+import { useRecipeTitles } from '../recipes/hooks'
+import { cookTonight } from '../recipes/match/rank'
+import { useRankedRecipes } from '../recipes/match/useKitchen'
 import { ManageList } from '../settings/ManageList'
 import { storeLook } from '../stores/brands'
 import { StoreBadge, StoreChip } from '../stores/StoreChip'
 import { useAllShoppingItems, useShoppingItems, useShoppingLists, useStockItems } from './hooks'
 import { ItemSheet } from './ItemSheet'
 import { groupRows, productNamed, productPick, type Row, toRows } from './items'
+import { EmptyList, NewDot, OriginLine, type Staple, SummaryRow } from './list/ListParts'
+import { originMeta } from './list/origin'
+import { isNewSince } from './list/seen'
+import { STAPLES } from './list/staples'
+import { addedSince } from './list/summary'
+import { useListSeen } from './list/useListSeen'
 import { useOpenTrip, useTrips } from './mode/hooks'
 import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
@@ -88,6 +99,27 @@ export function ShoppingPage() {
   const cart = rows.filter((r) => r.checkedAt && !r.stockItemId)
   const groups = groupRows(open, by, categories, stores)
 
+  const members = useMembers()
+  const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members])
+  const seenAt = useListSeen(me?.user.id)
+  const [now] = useState(() => new Date())
+  const originCtx = {
+    meId: me?.user.id,
+    meName: me?.user.displayName,
+    members: memberById,
+    recipeTitles,
+    now,
+  }
+  const isNew = (r: Row) => isNewSince(r, seenAt, me?.user.id)
+  const added = addedSince(items, seenAt, me?.user.id, memberById)
+  const today = todayOf()
+  const useSoon = stock.filter((s) => {
+    const f = freshness(s, today)
+    return f === 'soon' || f === 'expired'
+  }).length
+  const ranked = useRankedRecipes()
+  const tonight = ranked ? cookTonight(ranked) : undefined
+
   const guesses = useMemo(
     () => guessList({ products, stats, stockItems: stock, shoppingItems: allItems }),
     [products, stats, stock, allItems],
@@ -95,6 +127,27 @@ export function ShoppingPage() {
 
   const addToList = useAddToList({ listId: list?.id, storeId: shopStore })
   const add = (picked: PickedItem, scanned = false) => addToList(picked, { scanned })
+
+  // A new household's quick picks: what it usually buys once it has history, else the basics.
+  const staples: Staple[] = (
+    guesses.length > 0
+      ? guesses.slice(0, 8).map((g) => ({
+          key: g.productId,
+          name: g.name,
+          icon: iconFor({
+            product: productById.get(g.productId) ?? null,
+            text: '',
+            categoryId: null,
+          }),
+          picked: g.item,
+        }))
+      : STAPLES.map((s) => ({
+          key: s.name,
+          name: s.name,
+          icon: s.icon,
+          picked: { name: s.name, storeIds: [] },
+        }))
+  ).map(({ picked, ...s }) => ({ ...s, onAdd: () => addToList(picked, { origin: 'staple' }) }))
 
   const confirmMatch = (product: Product, m: Extract<MatchState, { kind: 'confirm' }>) =>
     void dispatch('catalog.product.set_ingredient', {
@@ -151,6 +204,8 @@ export function ShoppingPage() {
             unit: r.unit,
             sort: r.sort,
             ...(r.recipeId ? { recipeId: r.recipeId } : {}),
+            ...(r.origin ? { origin: r.origin } : {}),
+            ...(r.originStockId ? { originStockId: r.originStockId } : {}),
             ...(r.categoryId ? { categoryId: r.categoryId } : {}),
             storeIds: r.storeIds,
             ...(r.note ? { note: r.note } : {}),
@@ -175,8 +230,8 @@ export function ShoppingPage() {
   }
 
   // Items added before every item had a product fall back to the product their text names.
-  const iconFor = (r: Row) => {
-    const p = r.product ?? productNamed(products, r.text)
+  function iconFor(r: Pick<Row, 'product' | 'text' | 'categoryId'>) {
+    const p = r.product ?? (r.text ? productNamed(products, r.text) : undefined)
     return foodIconFor(
       { icon: p?.icon, ingredientId: p?.ingredientId, categoryId: p?.categoryId ?? r.categoryId },
       icons,
@@ -227,137 +282,127 @@ export function ShoppingPage() {
     )
   }
 
-  const row = (r: Row, done = false) => (
-    <li key={r.id}>
-      <SwipeRow
-        open={swiped === r.id}
-        onOpenChange={(o) => setSwiped(o ? r.id : null)}
-        start={{
-          label: done ? 'Back to list' : 'In cart',
-          icon: done ? <Undo2 aria-hidden /> : <Check aria-hidden />,
-          tone: 'bg-brand text-on-brand',
-          onAction: () => toggle(r),
-        }}
-        end={
-          done || !countable(r)
-            ? [
-                {
-                  label: 'Remove',
-                  icon: <Trash2 aria-hidden />,
-                  tone: 'bg-expired text-on-brand',
-                  onAction: () => remove(r),
-                },
-              ]
-            : [
-                {
-                  label: 'One more',
-                  icon: <Plus aria-hidden />,
-                  tone: 'bg-surface-2 text-ink',
-                  onAction: () => bump(r),
-                },
-                {
-                  label: 'Remove',
-                  icon: <Trash2 aria-hidden />,
-                  tone: 'bg-expired text-on-brand',
-                  onAction: () => remove(r),
-                },
-              ]
-        }
-      >
-        <div className={cn('flex flex-col px-3 py-2.5', done && 'opacity-70')}>
-          <div className="flex items-center gap-3">
-            {/* biome-ignore lint/a11y/useSemanticElements: a styled button; a native checkbox can't take the design */}
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={done}
-              aria-label={`${done ? 'Uncheck' : 'Check'} ${r.title}`}
-              onClick={() => toggle(r)}
-              className={cn(
-                'grid size-[26px] shrink-0 place-items-center rounded-[8px] border-2 border-border bg-surface p-0 text-on-brand',
-                done && 'border-brand bg-brand',
-              )}
-            >
-              {done && <Check aria-hidden className="size-4" strokeWidth={3} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditing(r)}
-              className="flex min-w-0 flex-1 items-center gap-3 border-0 bg-transparent p-0 text-left text-ink"
-            >
-              <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface-2">
-                <FoodIcon k={iconFor(r)} size={20} />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span
-                  className={cn('truncate font-semibold', done && 'line-through text-ink-muted')}
-                >
-                  {r.brand ? `${r.title} · ${r.brand}` : r.title}
-                </span>
-                {(r.storeIds.length > 0 || r.note || r.recipeId) && (
-                  <span className="t-body-sm flex min-w-0 items-center gap-1 text-ink-muted">
-                    {r.storeIds.map((id) => {
-                      const s = storeById.get(id)
-                      return s && <StoreBadge key={id} store={s} size={16} labelled />
-                    })}
-                    <span className="truncate">
-                      {[
-                        ...r.storeIds.map((id) => storeText(storeById.get(id))),
-                        r.note,
-                        recipeReason(r.recipeId, recipeTitles),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </span>
+  const row = (r: Row, done = false) => {
+    const origin = done ? null : originMeta(r, originCtx)
+    const fresh = !done && isNew(r)
+    return (
+      <li key={r.id} id={`item-${r.id}`}>
+        <SwipeRow
+          open={swiped === r.id}
+          onOpenChange={(o) => setSwiped(o ? r.id : null)}
+          start={{
+            label: done ? 'Back to list' : 'In cart',
+            icon: done ? <Undo2 aria-hidden /> : <Check aria-hidden />,
+            tone: 'bg-brand text-on-brand',
+            onAction: () => toggle(r),
+          }}
+          end={
+            done || !countable(r)
+              ? [
+                  {
+                    label: 'Remove',
+                    icon: <Trash2 aria-hidden />,
+                    tone: 'bg-expired text-on-brand',
+                    onAction: () => remove(r),
+                  },
+                ]
+              : [
+                  {
+                    label: 'One more',
+                    icon: <Plus aria-hidden />,
+                    tone: 'bg-surface-2 text-ink',
+                    onAction: () => bump(r),
+                  },
+                  {
+                    label: 'Remove',
+                    icon: <Trash2 aria-hidden />,
+                    tone: 'bg-expired text-on-brand',
+                    onAction: () => remove(r),
+                  },
+                ]
+          }
+        >
+          <div className={cn('flex flex-col px-3 py-2.5', done && 'opacity-70')}>
+            <div className="flex items-center gap-3">
+              {/* biome-ignore lint/a11y/useSemanticElements: a styled button; a native checkbox can't take the design */}
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={done}
+                aria-label={`${done ? 'Uncheck' : 'Check'} ${r.title}`}
+                onClick={() => toggle(r)}
+                className={cn(
+                  'grid size-[26px] shrink-0 place-items-center rounded-[8px] border-2 border-border bg-surface p-0 text-on-brand',
+                  done && 'border-brand bg-brand',
                 )}
-                {matchLine(r, done)}
-              </span>
-              {amount(r)}
-            </button>
+              >
+                {done && <Check aria-hidden className="size-4" strokeWidth={3} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing(r)}
+                className="flex min-w-0 flex-1 items-center gap-3 border-0 bg-transparent p-0 text-left text-ink"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface-2">
+                  <FoodIcon k={iconFor(r)} size={20} />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span
+                    className={cn('truncate font-semibold', done && 'line-through text-ink-muted')}
+                  >
+                    {r.brand ? `${r.title} · ${r.brand}` : r.title}
+                  </span>
+                  {(r.storeIds.length > 0 || r.note || origin) && (
+                    <span className="mt-[3px] flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-ink-muted">
+                      {origin && <OriginLine meta={origin} />}
+                      {r.storeIds.map((id) => {
+                        const s = storeById.get(id)
+                        return s && <StoreBadge key={id} store={s} size={16} labelled />
+                      })}
+                      {(r.storeIds.length > 0 || r.note) && (
+                        <span className="truncate">
+                          {[...r.storeIds.map((id) => storeText(storeById.get(id))), r.note]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {matchLine(r, done)}
+                </span>
+                {amount(r)}
+                {fresh && <NewDot />}
+              </button>
+            </div>
+            {confirmBar(r, done)}
           </div>
-          {confirmBar(r, done)}
-        </div>
-      </SwipeRow>
-    </li>
-  )
+        </SwipeRow>
+      </li>
+    )
+  }
+
+  const listEmpty = open.length === 0 && cart.length === 0 && !storeFilter
+  const ul =
+    'm-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border'
+  // The CTA goes straight to the store this user last shopped; the first time, it asks where.
+  const shopped = trips.some((t) => t.userId === me?.user.id && t.storeId)
+  const ctaStore = shopped
+    ? pickerStores.find((s) => s.id === lastStore(pickerStores, trips, me?.user.id))
+    : undefined
+  const openCount = rows.filter((r) => !r.checkedAt).length
 
   return (
     <Page
       title="List"
       actions={
-        <>
-          {!trip && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Scan to add"
-              disabled={!list}
-              onClick={() => setScanning(true)}
-            >
-              <ScanBarcode />
-            </Button>
-          )}
-          {!trip && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Add a list"
-              disabled={!list}
-              onClick={() => setPasting(true)}
-            >
-              <ClipboardList />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Manage lists"
-            onClick={() => setManaging(true)}
-          >
-            <ListPlus />
-          </Button>
-        </>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Manage lists"
+          onClick={() => setManaging(true)}
+        >
+          <ListPlus />
+        </Button>
       }
     >
       {lists.length > 1 && (
@@ -368,8 +413,88 @@ export function ShoppingPage() {
           options={lists.map((l) => ({ value: l.id, label: l.name }))}
         />
       )}
-      <ProductPicker context="shopping" onPick={(p) => add(p)} />
+      <ItemAutocomplete
+        placeholder="Add an item"
+        onPick={(p) => add(p)}
+        onSubmitText={(p) => add(p)}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Paste a list"
+              disabled={!list}
+              onClick={() => setPasting(true)}
+            >
+              <List />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Scan to add"
+              disabled={!list}
+              onClick={() => setScanning(true)}
+            >
+              <ScanBarcode />
+            </Button>
+          </>
+        }
+      />
+      {!trip && (
+        <SummaryRow
+          added={
+            added
+              ? {
+                  text: added.text,
+                  names: added.names,
+                  onClick: () =>
+                    document
+                      .getElementById(`item-${added.firstId}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+                }
+              : undefined
+          }
+          useSoon={useSoon}
+          tonight={tonight && { title: tonight.recipe.title }}
+        />
+      )}
       {!trip && <Tip id="tip.shopping.start" />}
+      {!trip && stores.length > 0 && (
+        <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0">
+          <fieldset className="m-0 flex shrink-0 gap-1.5 border-0 p-0" aria-label="Store filter">
+            <button
+              type="button"
+              aria-pressed={storeFilter === null}
+              onClick={() => setStoreFilter(null)}
+              className={cn(
+                'shrink-0 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-ink-muted',
+                storeFilter === null && 'border-brand bg-brand-soft text-brand',
+              )}
+            >
+              All stores
+            </button>
+            {stores.map((s) => (
+              <StoreChip
+                key={s.id}
+                store={s}
+                pressed={storeFilter === s.id}
+                onClick={() => setStoreFilter(s.id)}
+              />
+            ))}
+          </fieldset>
+          <button
+            type="button"
+            aria-pressed={by === 'store'}
+            onClick={() => setBy(by === 'store' ? 'type' : 'store')}
+            className={cn(
+              'ml-auto shrink-0 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-ink-muted',
+              by === 'store' && 'border-brand bg-brand-soft text-brand',
+            )}
+          >
+            By store
+          </button>
+        </div>
+      )}
       {trip && list ? (
         <ShoppingMode
           trip={trip}
@@ -381,77 +506,17 @@ export function ShoppingPage() {
           renderRow={(r, done) => row(r, done)}
           onFinish={finish}
         />
+      ) : listEmpty ? (
+        <EmptyList
+          kitchenEmpty={stock.length === 0}
+          staples={staples}
+          inviteTo={me?.user.systemRole === 'admin' ? '/admin/users' : '/more'}
+        />
       ) : (
         <>
-          {guesses.length > 0 && (
-            <section aria-label="Suggested" className="flex flex-col gap-1.5">
-              <h2 className="t-label m-0 text-ink-muted">Suggested</h2>
-              <div className="flex flex-wrap gap-1.5">
-                {guesses.map((g) => (
-                  <button
-                    key={g.productId}
-                    type="button"
-                    onClick={() => add(g.item)}
-                    className="flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-surface-2"
-                  >
-                    <ListPlus aria-hidden className="size-4 text-brand" />
-                    {g.name}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-          <Button block onClick={() => setPicking(true)} disabled={!list}>
-            <ShoppingCart aria-hidden />
-            Start shopping
-          </Button>
-          <Segmented
-            aria-label="Group by"
-            value={by}
-            onValueChange={setBy}
-            options={[
-              { value: 'type', label: 'By type' },
-              { value: 'store', label: 'By store' },
-            ]}
-          />
-          {stores.length > 0 && (
-            <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0" aria-label="Store filter">
-              <button
-                type="button"
-                aria-pressed={storeFilter === null}
-                onClick={() => setStoreFilter(null)}
-                className={cn(
-                  'rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink-muted',
-                  storeFilter === null && 'border-brand bg-brand-soft text-brand',
-                )}
-              >
-                All stores
-              </button>
-              {stores.map((s) => (
-                <StoreChip
-                  key={s.id}
-                  store={s}
-                  pressed={storeFilter === s.id}
-                  onClick={() => setStoreFilter(s.id)}
-                />
-              ))}
-            </fieldset>
-          )}
-          {cart.length > 0 && (
-            <div className="flex items-center gap-3 rounded-lg bg-brand-soft p-3">
-              <PackageCheck aria-hidden className="shrink-0 text-brand" />
-              <div className="flex-1 text-[14px]">
-                <b className="block">{cart.length} in your cart</b>
-                Put them away to add them to inventory.
-              </div>
-              <Button size="sm" onClick={() => setPutAway(true)}>
-                Move {cart.length} to inventory
-              </Button>
-            </div>
-          )}
-          {open.length === 0 && cart.length === 0 && (
+          {open.length === 0 && (
             <p className="t-body-sm m-0 text-ink-muted">
-              Nothing on the list. Type above to add something.
+              {cart.length > 0 ? 'Everything is in the cart.' : 'Nothing for this store.'}
             </p>
           )}
           {groups.map((g) => (
@@ -462,18 +527,37 @@ export function ShoppingPage() {
                   title={g.title}
                 />
               </h3>
-              <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
-                {g.rows.map((r) => row(r))}
-              </ul>
+              <ul className={ul}>{g.rows.map((r) => row(r))}</ul>
             </section>
           ))}
           {cart.length > 0 && (
-            <section className="flex flex-col gap-1.5">
-              <h3 className="t-label m-0 px-0.5 tracking-wide text-ink-muted uppercase">In cart</h3>
-              <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
-                {cart.map((r) => row(r, true))}
-              </ul>
+            <section aria-label="Got it" className="flex flex-col gap-1.5">
+              <h3 className="t-label m-0 flex items-center justify-between gap-2 px-0.5 tracking-wide text-ink-muted uppercase">
+                <span>Got it · {cart.length}</span>
+                <Button size="sm" variant="link" onClick={() => setPutAway(true)}>
+                  Put away {cart.length}
+                </Button>
+              </h3>
+              <ul className={ul}>{cart.map((r) => row(r, true))}</ul>
             </section>
+          )}
+          {openCount > 0 && (
+            <div className="sticky bottom-3 z-10 mt-2">
+              <Button
+                block
+                size="lg"
+                className="h-[54px] rounded-[14px] text-[16px] shadow-[0_6px_20px_rgba(35,68,166,.35)]"
+                onClick={() => (ctaStore ? start(ctaStore.id) : setPicking(true))}
+                disabled={!list}
+              >
+                <ShoppingCart aria-hidden />
+                Start shopping{' '}
+                <span className="font-medium opacity-85">
+                  {ctaStore ? `· ${ctaStore.name} ` : ''}· {openCount}{' '}
+                  {openCount === 1 ? 'item' : 'items'}
+                </span>
+              </Button>
+            </div>
           )}
         </>
       )}

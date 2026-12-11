@@ -57,6 +57,7 @@ export function MissingToListButton({
           id: uuidv7(),
           listId: list.id,
           recipeId,
+          origin: 'recipe',
           text: it.text,
           // Every item gets a product: the household's, or a new one with the line's ingredient.
           productId: it.productId ?? uuidv7(),

@@ -1,6 +1,7 @@
 import type { CommandPayloads } from '../../offline/commands'
 import { applyReducer, registerReducer } from '../../offline/reducers'
 import type { ShoppingItem, ShoppingList, StockItem } from '../../offline/replica'
+import { lastMe } from '../auth/session'
 import '../catalog/commands' // a free-text check creates its product
 import { learnNoExpiry } from '../inventory/commands'
 import { estimate, noExpiry } from '../inventory/estimate'
@@ -84,6 +85,10 @@ registerReducer('shopping.item.add', async (db, p, { clientTime }) => {
     checkedBy: null,
     stockItemId: null,
     recipeId: p.recipeId ?? null,
+    // Mirrors the server: the adder is this device's user, the origin defaults like itemOrigin.
+    addedBy: lastMe.get()?.user.id ?? null,
+    origin: p.origin ?? (p.recipeId ? 'recipe' : 'manual'),
+    originStockId: p.originStockId ?? null,
   }
   await db.shopping_item.put(row)
 })

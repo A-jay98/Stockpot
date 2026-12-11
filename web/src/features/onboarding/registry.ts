@@ -89,7 +89,7 @@ export const tips: Record<TipId, TipDef> = {
   'tip.shopping.start': {
     added: '2026-12-09',
     title: 'Shopping in the store?',
-    body: 'Tap Start shopping. Stockpot learns the order you walk the aisles, and what you buy goes into inventory.',
+    body: 'Tap Start shopping. Stockpot learns the order you walk the aisles, and what you buy goes into Kitchen.',
   },
   'tip.recipes.kitchen': {
     added: '2026-12-09',
@@ -108,6 +108,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-11-list-who-added',
+    title: 'See who added what to the List',
+    body: 'Each item now says who added it, or why it’s there: for a recipe, ran out, or low in the kitchen. A dot marks what others added since you last looked, and one line on top sums it up with what to use soon and tonight’s recipe.',
+    link: { to: '/', label: 'Open the List' },
+  },
   {
     id: '2026-12-11-new-tabs',
     title: 'New tabs: List, Kitchen, Cook, More',
