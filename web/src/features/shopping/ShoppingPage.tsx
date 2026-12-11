@@ -1,5 +1,6 @@
 import {
   Check,
+  ClipboardList,
   Link2,
   ListPlus,
   PackageCheck,
@@ -41,6 +42,7 @@ import { useOpenTrip, useTrips } from './mode/hooks'
 import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
 import { StorePicker } from './mode/StorePicker'
+import { PasteList } from './PasteList'
 import { PutAwaySheet } from './PutAwaySheet'
 import { ScanToAdd } from './ScanToAdd'
 
@@ -64,6 +66,7 @@ export function ShoppingPage() {
   const [putAway, setPutAway] = useState(false)
   const [managing, setManaging] = useState(false)
   const [scanning, setScanning] = useState(false)
+  const [pasting, setPasting] = useState(false)
   const [swiped, setSwiped] = useState<string | null>(null)
   // Shopping mode: on while the user has an open trip (architecture-m3 §8).
   const me = useMe().data
@@ -399,6 +402,17 @@ export function ShoppingPage() {
               <ScanBarcode />
             </Button>
           )}
+          {!trip && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Add a list"
+              disabled={!list}
+              onClick={() => setPasting(true)}
+            >
+              <ClipboardList />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -558,6 +572,7 @@ export function ShoppingPage() {
         rows={rows}
         onAdd={(p) => add(p, true)}
       />
+      <PasteList open={pasting} onOpenChange={setPasting} onAdd={(p) => add(p)} />
       <Sheet open={managing} onOpenChange={setManaging}>
         <SheetContent title="Shopping lists">
           <ManageList
