@@ -150,6 +150,23 @@ type StockDiscard struct {
 	Reason  string    `json:"reason"`
 }
 
+// StockUseUp is inventory.stock.use_up: the item ran out ("Out" in Kitchen).
+// It finishes the item whatever its amount kind and keeps its last amount, so
+// inventory.stock.restore can bring it back.
+type StockUseUp struct {
+	ID      uuid.UUID `json:"id"`
+	EventID uuid.UUID `json:"eventId"`
+}
+
+// StockRestore is inventory.stock.restore: undo of the command whose event is
+// Of (a use_up or discard). The item comes back as it was, but only while
+// nothing else has happened to it since.
+type StockRestore struct {
+	ID      uuid.UUID `json:"id"`
+	EventID uuid.UUID `json:"eventId"`
+	Of      uuid.UUID `json:"of"`
+}
+
 // StockUpdate is inventory.stock.update: expiry, note, or switch the amount mode.
 type StockUpdate struct {
 	ID         uuid.UUID   `json:"id"`
@@ -178,6 +195,8 @@ func Register(r *commands.Registry, res catalog.Resolver, rec PurchaseRecorder) 
 	commands.Register(r, "inventory.stock.freeze", h.transfer(OpFreeze))
 	commands.Register(r, "inventory.stock.discard", h.discard)
 	commands.Register(r, "inventory.stock.update", h.update)
+	commands.Register(r, "inventory.stock.use_up", h.useUp)
+	commands.Register(r, "inventory.stock.restore", h.restore)
 }
 
 // PurchaseRecorder logs a purchase and refreshes product_stat. The shopping
@@ -879,6 +898,69 @@ func (h *handlers) discard(ctx context.Context, tx pgx.Tx, p StockDiscard) error
 		return err
 	}
 	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "discard", Delta: delta(true, it.Quantity, it.Portions), Unit: it.Unit, From: it.LocationID, Reason: &p.Reason})
+}
+
+func (h *handlers) useUp(ctx context.Context, tx pgx.Tx, p StockUseUp) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	it, err := load(ctx, tx, hh, p.ID)
+	if err != nil {
+		return err
+	}
+	if err := finish(ctx, tx, p.ID); err != nil {
+		return err
+	}
+	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "consume", Delta: delta(true, it.Quantity, it.Portions), Unit: it.Unit, From: it.LocationID, Reason: ptr("used_up")})
+}
+
+func (h *handlers) restore(ctx context.Context, tx pgx.Tx, p StockRestore) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	var (
+		deleted  bool
+		loc      *uuid.UUID
+		qty      *string
+		unit     *string
+		portions *int
+	)
+	err = tx.QueryRow(ctx, `SELECT deleted_at IS NOT NULL, location_id, quantity::text, unit, portions FROM stock_item
+		WHERE id = $1 AND household_id = $2 FOR UPDATE`, p.ID, hh).Scan(&deleted, &loc, &qty, &unit, &portions)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return commands.Gone("item no longer exists")
+	}
+	if err != nil {
+		return err
+	}
+	// Only a use_up or a user's discard can be undone: other events that
+	// finish an item (a split using it all, a capture or cook undo) can't.
+	var undoable bool
+	err = tx.QueryRow(ctx, `SELECT (kind = 'consume' AND reason = 'used_up')
+			OR (kind = 'discard' AND reason <> ALL('{capture_undo,cook_undo}'))
+		FROM stock_event WHERE id = $1 AND stock_item_id = $2`, p.Of, p.ID).Scan(&undoable)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !undoable) {
+		return commands.Gone("nothing to undo")
+	}
+	if err != nil {
+		return err
+	}
+	// The undone event must be the item's last one: anything after it (a
+	// restore already applied, an edit on another device) wins over the undo.
+	var last uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT id FROM stock_event WHERE stock_item_id = $1 ORDER BY rev DESC LIMIT 1`, p.ID).Scan(&last)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if !deleted || last != p.Of {
+		return commands.Gone("item changed since; nothing to undo")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE stock_item SET deleted_at = NULL WHERE id = $1`, p.ID); err != nil {
+		return err
+	}
+	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "adjust", Delta: delta(false, qty, portions), Unit: unit, To: loc, Reason: ptr("undo")})
 }
 
 func (h *handlers) update(ctx context.Context, tx pgx.Tx, p StockUpdate) error {

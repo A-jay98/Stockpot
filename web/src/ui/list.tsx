@@ -28,6 +28,8 @@ type ListItemProps = Omit<ComponentProps<'div'>, 'title'> & {
   asChild?: boolean
   /** Only with `asChild`: the element to render the row as. */
   children?: ReactNode
+  /** Wraps the row inside its `<li>`, e.g. in a `SwipeRow`. */
+  wrap?: (row: ReactNode) => ReactNode
 }
 
 export function ListItem({
@@ -38,6 +40,7 @@ export function ListItem({
   asChild,
   className,
   children,
+  wrap = (row) => row,
   ...props
 }: ListItemProps) {
   const Comp = asChild ? Slot.Root : 'div'
@@ -57,18 +60,20 @@ export function ListItem({
   )
   return (
     <li>
-      <Comp
-        data-slot="list-item"
-        className={cn(
-          'flex w-full items-center gap-3 px-4 py-[11px] text-left text-ink no-underline',
-          asChild && 'hover:bg-surface-2',
-          className,
-        )}
-        {...props}
-      >
-        {asChild && <Slot.Slottable>{children}</Slot.Slottable>}
-        {content}
-      </Comp>
+      {wrap(
+        <Comp
+          data-slot="list-item"
+          className={cn(
+            'flex w-full items-center gap-3 px-4 py-[11px] text-left text-ink no-underline',
+            asChild && 'hover:bg-surface-2',
+            className,
+          )}
+          {...props}
+        >
+          {asChild && <Slot.Slottable>{children}</Slot.Slottable>}
+          {content}
+        </Comp>,
+      )}
     </li>
   )
 }
