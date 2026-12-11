@@ -145,7 +145,7 @@ describe('Receipt tab', () => {
     await screen.findByText("That doesn't look like a receipt.")
     expect(screen.getByText('Type the items instead').closest('a')).toHaveAttribute(
       'href',
-      '/add?tab=type',
+      '/capture?tab=type',
     )
     await userEvent.click(screen.getByText('Retake photo'))
     await screen.findByText('Read receipt')

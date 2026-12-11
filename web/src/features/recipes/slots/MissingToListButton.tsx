@@ -69,7 +69,7 @@ export function MissingToListButton({
           ? {
               title: `Added ${items.length} to ${listName}`,
               tone: 'success',
-              action: { label: 'Open list', onClick: () => navigate('/shopping') },
+              action: { label: 'Open list', onClick: () => navigate('/') },
             }
           : { title: `Already on ${listName}`, description: 'Everything missing is on the list.' },
       )

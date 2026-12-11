@@ -27,9 +27,9 @@ export function HomePage() {
     (a.item.expiresOn ?? '').localeCompare(b.item.expiresOn ?? ''),
   )
   const stats = [
-    { tone: 'soon', label: 'Within 3 days', n: soon.length, to: '/inventory?show=soon' },
-    { tone: 'expired', label: 'Expired', n: expired.length, to: '/inventory?show=expired' },
-    { tone: 'low', label: 'Running low', n: low.length, to: '/inventory?show=low' },
+    { tone: 'soon', label: 'Within 3 days', n: soon.length, to: '/kitchen?show=soon' },
+    { tone: 'expired', label: 'Expired', n: expired.length, to: '/kitchen?show=expired' },
+    { tone: 'low', label: 'Running low', n: low.length, to: '/kitchen?show=low' },
   ] as const
 
   return (
@@ -71,7 +71,7 @@ export function HomePage() {
             ))}
           </List>
           {useFirst.length > 8 && (
-            <Link to="/inventory?show=soon" className="text-sm font-semibold text-brand">
+            <Link to="/kitchen?show=soon" className="text-sm font-semibold text-brand">
               See all {useFirst.length}
             </Link>
           )}

@@ -109,10 +109,16 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-11-new-tabs',
+    title: 'New tabs: List, Kitchen, Cook, More',
+    body: 'The shopping list now opens first. Inventory is Kitchen, Recipes is Cook, and settings, receipts and stores live under More. The + button adds to the tab you’re on: to Kitchen on Kitchen, to the List everywhere else.',
+    link: { to: '/', label: 'Open the List' },
+  },
+  {
     id: '2026-12-11-paste-a-list',
     title: 'Paste a whole shopping list',
-    body: 'Tap the list button at the top of Shopping to paste or type many items at once; you check the matches before they’re added. Picking a suggestion now adds it by its own name, so “tooth” picked as Toothpaste stays Toothpaste.',
-    link: { to: '/shopping', label: 'Open Shopping' },
+    body: 'Tap the list button at the top of the List to paste or type many items at once; you check the matches before they’re added. Picking a suggestion now adds it by its own name, so “tooth” picked as Toothpaste stays Toothpaste.',
+    link: { to: '/', label: 'Open List' },
   },
   {
     id: '2026-12-09-tour',

@@ -41,7 +41,7 @@ export function RecipePage() {
 
   const back = (
     <Button asChild variant="secondary" size="icon" aria-label="Back to recipes">
-      <Link to="/recipes?tab=saved">
+      <Link to="/cook?tab=saved">
         <ArrowLeft aria-hidden />
       </Link>
     </Button>
@@ -132,7 +132,7 @@ export function RecipePage() {
             aria-label="Dismiss idea"
             onClick={async () => {
               await dispatch('recipe.delete', { id: recipe.id })
-              navigate('/recipes', { replace: true })
+              navigate('/cook', { replace: true })
             }}
           >
             <X aria-hidden />

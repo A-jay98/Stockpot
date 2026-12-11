@@ -1,0 +1,29 @@
+import { createContext, useContext } from 'react'
+
+/** Where an add goes: the shopping List or the Kitchen (stock). */
+export type AddTarget = 'list' | 'kitchen'
+/** One item with autocomplete (default), or a pasted list reviewed before adding. */
+export type AddMode = 'one' | 'paste'
+
+export type AddSheetRequest = {
+  /** Defaults to the List. The + button passes the current tab's target. */
+  target?: AddTarget
+  mode?: AddMode
+}
+
+export type AddSheetState = { open: boolean; target: AddTarget; mode: AddMode }
+
+export type AddSheetApi = {
+  open: (req?: AddSheetRequest) => void
+  close: () => void
+  state: AddSheetState
+}
+
+export const AddSheetContext = createContext<AddSheetApi | null>(null)
+
+/** Opens the shared + sheet from anywhere inside the app shell. */
+export function useAddSheet(): AddSheetApi {
+  const api = useContext(AddSheetContext)
+  if (!api) throw new Error('useAddSheet needs an <AddSheetProvider> (the app shell has one)')
+  return api
+}

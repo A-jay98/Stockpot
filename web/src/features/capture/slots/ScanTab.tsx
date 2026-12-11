@@ -80,7 +80,7 @@ export function ScanTab() {
         toast({
           title: `Added ${n} scanned ${n === 1 ? 'item' : 'items'}`,
           tone: 'success',
-          action: { label: 'Review', onClick: () => nav.current(`/add/captures/${id}`) },
+          action: { label: 'Review', onClick: () => nav.current(`/captures/${id}`) },
         }),
       )
     }
@@ -96,7 +96,7 @@ export function ScanTab() {
     if (!p.id || !p.lines.length || p.committed) return
     p.committed = true
     await dispatch('capture.commit', { id: p.id, lines: [...p.lines], tickList: true })
-    if (alive.current) navigate(`/add/captures/${p.id}`)
+    if (alive.current) navigate(`/captures/${p.id}`)
   }
 
   const add = async (line: ScanLine, next: boolean) => {

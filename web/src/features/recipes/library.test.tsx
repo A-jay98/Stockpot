@@ -362,7 +362,7 @@ test('editor creates a recipe offline, then saving unchanged content adds no ver
 
 test('saved tab lists, searches and links to new recipe', async () => {
   await seed()
-  renderApp('/recipes?tab=saved')
+  renderApp('/cook?tab=saved')
   const list = await screen.findByRole('list', { name: 'Saved recipes' })
   expect(within(list).getByText('Khoresh gheymeh')).toBeInTheDocument()
   expect(within(list).getByText('Cooked 3 times')).toBeInTheDocument()

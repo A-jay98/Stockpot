@@ -158,7 +158,7 @@ test('unmatched text is added as typed, with a leading quantity', async () => {
 
 test('guess chips add an overdue item with its usual store and quantity, then disappear', async () => {
   const user = userEvent.setup()
-  renderApp('/shopping')
+  renderApp('/')
   await waitFor(async () =>
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )
@@ -189,7 +189,7 @@ test('guess chips add an overdue item with its usual store and quantity, then di
 
 test('ticking items offers to move them to inventory', async () => {
   const user = userEvent.setup()
-  renderApp('/shopping')
+  renderApp('/')
   await waitFor(async () =>
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )
@@ -221,7 +221,7 @@ test('ticking items offers to move them to inventory', async () => {
 
 test('a typed-in item gets a product when added, offline too', async () => {
   const user = userEvent.setup()
-  renderApp('/shopping')
+  renderApp('/')
   await waitFor(async () =>
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )
@@ -267,7 +267,7 @@ const ingredient = (id: string, name: string, extra: Partial<Ingredient> = {}): 
 })
 
 async function openList() {
-  renderApp('/shopping')
+  renderApp('/')
   await waitFor(async () =>
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )
@@ -495,7 +495,7 @@ test('a weighed item offers only remove when swiped left', async () => {
 
 test('with a store filter on, added items go to that store unless one is typed', async () => {
   const user = userEvent.setup()
-  renderApp('/shopping')
+  renderApp('/')
   await waitFor(async () =>
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )
@@ -515,7 +515,7 @@ test('with a store filter on, added items go to that store unless one is typed',
 
 test('put-away starts where things usually go, and detergent has no expiry', async () => {
   const user = userEvent.setup()
-  renderApp('/shopping')
+  renderApp('/')
   await waitFor(async () =>
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )

@@ -22,7 +22,7 @@ export function StockListItem({ row, now }: { row: StockRow; now: string }) {
         </>
       }
     >
-      <Link to={`/inventory/${item.id}`} />
+      <Link to={`/kitchen/${item.id}`} />
     </ListItem>
   )
 }

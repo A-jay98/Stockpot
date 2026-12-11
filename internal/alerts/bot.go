@@ -258,7 +258,7 @@ func (s *Service) cmdExpiring(ctx context.Context, chat int64) (string, error) {
 		return fmt.Sprintf("Nothing is expiring in the next %d days.", prefs.LeadDays), nil
 	}
 	text := strings.Join(parts, "\n\n")
-	if l := s.appLink("/inventory"); l != "" {
+	if l := s.appLink("/kitchen"); l != "" {
 		text += "\n\n" + l
 	}
 	return text, nil

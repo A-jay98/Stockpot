@@ -160,7 +160,7 @@ export function AddItemForm() {
     setPicked(null)
     setDate('')
     setKeeps(null)
-    void navigate('/inventory')
+    void navigate('/kitchen')
   }
 
   return (

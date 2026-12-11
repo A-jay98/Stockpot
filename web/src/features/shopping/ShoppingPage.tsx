@@ -14,7 +14,7 @@ import { useMemo, useState } from 'react'
 import { v7 as uuidv7 } from 'uuid'
 import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
-import type { Product, ProductStat, Store } from '../../offline/replica'
+import type { Product, Store } from '../../offline/replica'
 import { Button, cn, Segmented, Sheet, SheetContent, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { SwipeRow } from '../../ui/swipe-row'
@@ -29,7 +29,7 @@ import {
 import { foodIconFor, useIconLookup } from '../catalog/icons'
 import { type MatchState, matchState, matchWorthShowing } from '../catalog/match'
 import { type PickedItem, ProductPicker } from '../catalog/ProductPicker'
-import { guessList, isCountUnit, listQty, usualPick } from '../catalog/suggest'
+import { guessList, isCountUnit, listQty } from '../catalog/suggest'
 import { Tip } from '../onboarding'
 import { recipeReason, useRecipeTitles } from '../recipes/hooks'
 import { ManageList } from '../settings/ManageList'
@@ -37,7 +37,7 @@ import { storeLook } from '../stores/brands'
 import { StoreBadge, StoreChip } from '../stores/StoreChip'
 import { useAllShoppingItems, useShoppingItems, useShoppingLists, useStockItems } from './hooks'
 import { ItemSheet } from './ItemSheet'
-import { buyUnit, groupRows, productNamed, productPick, type Row, toRows } from './items'
+import { groupRows, productNamed, productPick, type Row, toRows } from './items'
 import { useOpenTrip, useTrips } from './mode/hooks'
 import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
@@ -45,6 +45,7 @@ import { StorePicker } from './mode/StorePicker'
 import { PasteList } from './PasteList'
 import { PutAwaySheet } from './PutAwaySheet'
 import { ScanToAdd } from './ScanToAdd'
+import { useAddToList } from './useAddToList'
 
 export function ShoppingPage() {
   const lists = useShoppingLists()
@@ -79,11 +80,6 @@ export function ShoppingPage() {
 
   const icons = useIconLookup()
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
-  const statsByProduct = useMemo(() => {
-    const m = new Map<string, ProductStat[]>()
-    for (const s of stats) m.set(s.productId, [...(m.get(s.productId) ?? []), s])
-    return m
-  }, [stats])
   const storeById = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores])
   const rows = useMemo(() => toRows(items, productById), [items, productById])
   const inStore = (r: Row) =>
@@ -97,68 +93,8 @@ export function ShoppingPage() {
     [products, stats, stock, allItems],
   )
 
-  /** The household product a pick is: its own, the one named the same, else none (a new one). */
-  const knownProduct = (p: PickedItem, byIngredient = true): Product | undefined => {
-    if (p.productId) return productById.get(p.productId)
-    const named = productNamed(products, p.name)
-    if (named) return named
-    if (!byIngredient) return undefined
-    // The household already buys this ingredient under another name ("tangerine" → its
-    // "Tangerines (bag)"): use that product rather than a second one.
-    if (!p.ingredientId) return undefined
-    return products.find((x) => !x.brand && x.ingredientId === p.ingredientId)
-  }
-
-  // Every item is linked to a product: a known one (filling in its usual store and amount), or a
-  // new one the add creates, so it gets its icon and match straight away. Returns that product.
-  // A scanned pack is that product, not the household's generic one for its ingredient.
-  const add = (picked: PickedItem, scanned = false): string | undefined => {
-    if (!list) return
-    const product = knownProduct(picked, !scanned)
-    // Shopping one store: what's added goes to that store, unless one was typed.
-    let p = shopStore && !picked.storeTyped ? { ...picked, storeIds: [shopStore] } : picked
-    if (product) {
-      const usual = usualPick(product, statsByProduct.get(product.id))
-      p = {
-        ...p,
-        productId: product.id,
-        name: product.name,
-        qty: p.qty ?? (p.unit && p.unit !== usual.unit ? undefined : usual.qty),
-        unit: p.unit ?? usual.unit,
-        storeIds: p.storeIds.length ? p.storeIds : usual.storeIds,
-        categoryId: p.categoryId ?? usual.categoryId,
-      }
-    }
-    // No unit yet: how it's usually bought ("salt" is a bag), one of them unless a number was typed.
-    if (!p.unit) {
-      const unit = buyUnit(p.ingredientId ?? product?.ingredientId, icons.ingredients)
-      if (unit) p = { ...p, unit, qty: p.qty ?? (isCountUnit(unit) ? '1' : undefined) }
-    }
-    const dupe = items.find(
-      (i) =>
-        !i.checkedAt &&
-        (product ? i.productId === product.id : i.text.toLowerCase() === p.name.toLowerCase()),
-    )
-    if (dupe) {
-      toast({ title: `${p.name} is already on the list`, tone: 'info' })
-      return dupe.productId ?? undefined
-    }
-    const productId = product?.id ?? uuidv7()
-    void dispatch('shopping.item.add', {
-      id: uuidv7(),
-      listId: list.id,
-      text: p.name,
-      productId,
-      ...(!product && p.ingredientId ? { ingredientId: p.ingredientId } : {}),
-      ...(p.qty ? { qty: p.qty } : {}),
-      ...(p.unit ? { unit: p.unit } : {}),
-      ...(p.categoryId ? { categoryId: p.categoryId } : {}),
-      ...(p.storeIds.length ? { storeIds: p.storeIds } : {}),
-      // A typed unit ("2 kg chicken") is a hand-picked one: it becomes the item's default.
-      ...(p.unitTyped && p.unit ? { rememberAmount: true } : {}),
-    })
-    return productId
-  }
+  const addToList = useAddToList({ listId: list?.id, storeId: shopStore })
+  const add = (picked: PickedItem, scanned = false) => addToList(picked, { scanned })
 
   const confirmMatch = (product: Product, m: Extract<MatchState, { kind: 'confirm' }>) =>
     void dispatch('catalog.product.set_ingredient', {
@@ -388,7 +324,7 @@ export function ShoppingPage() {
 
   return (
     <Page
-      title="Shopping"
+      title="List"
       actions={
         <>
           {!trip && (
@@ -570,7 +506,7 @@ export function ShoppingPage() {
         open={scanning}
         onOpenChange={setScanning}
         rows={rows}
-        onAdd={(p) => add(p, true)}
+        onAdd={(p) => add(p, true)?.productId}
       />
       <PasteList open={pasting} onOpenChange={setPasting} onAdd={(p) => add(p)} />
       <Sheet open={managing} onOpenChange={setManaging}>

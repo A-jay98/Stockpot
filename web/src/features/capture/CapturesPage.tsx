@@ -40,7 +40,7 @@ function CaptureRow({ c }: { c: Capture }) {
   return (
     <li>
       <Link
-        to={`/add/captures/${c.id}`}
+        to={`/captures/${c.id}`}
         className="flex items-center gap-3 px-4 py-[11px] text-ink no-underline hover:bg-surface-2"
       >
         <span className="grid size-[38px] shrink-0 place-items-center rounded-[10px] bg-surface-2 text-ink-muted [&_svg]:size-[19px]">
@@ -83,7 +83,7 @@ export function CapturesPage() {
         <Button
           variant="secondary"
           className="self-start"
-          onClick={async () => navigate(`/add/captures/${await loadSampleReceipt(db)}`)}
+          onClick={async () => navigate(`/captures/${await loadSampleReceipt(db)}`)}
         >
           <FlaskConical aria-hidden />
           Load a sample receipt (dev)

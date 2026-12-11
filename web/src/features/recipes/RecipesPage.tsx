@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { Page } from '../../app/Page'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui'
 import { Tip } from '../onboarding'
+import { CookTonightCard } from './slots/CookTonightCard'
 import { ImportTab } from './slots/ImportTab'
 import { KitchenTab } from './slots/KitchenTab'
 import { SavedTab } from './slots/SavedTab'
@@ -20,12 +21,13 @@ export function RecipesPage() {
       ? fromQuery
       : 'kitchen'
   return (
-    <Page title="Recipes">
+    <Page title="Cook">
       <Tip id="tip.recipes.kitchen" />
+      <CookTonightCard />
       <Tabs
         value={tab}
         onValueChange={(v) =>
-          navigate(v === 'kitchen' ? '/recipes' : `/recipes?tab=${v}`, { replace: true })
+          navigate(v === 'kitchen' ? '/cook' : `/cook?tab=${v}`, { replace: true })
         }
         className="flex flex-col gap-4"
       >

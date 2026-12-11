@@ -189,7 +189,7 @@ export function ReceiptTab() {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="secondary" size="sm">
-              <Link to="/add?tab=type" onClick={retake}>
+              <Link to="/capture?tab=type" onClick={retake}>
                 <Keyboard aria-hidden />
                 Type the items instead
               </Link>

@@ -80,7 +80,7 @@ describe('scan to add to the shopping list', () => {
 
   async function start() {
     const user = userEvent.setup()
-    renderApp('/shopping')
+    renderApp('/')
     await waitFor(async () =>
       expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
     )

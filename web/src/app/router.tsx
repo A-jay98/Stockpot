@@ -11,9 +11,9 @@ import { CapturePage } from '../features/capture/CapturePage'
 import { CapturesPage } from '../features/capture/CapturesPage'
 import { ManualAddPage } from '../features/capture/ManualAddPage'
 import { CookPage } from '../features/cook/CookPage'
-import { HomePage } from '../features/home/HomePage'
 import { InventoryPage } from '../features/inventory/InventoryPage'
 import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
+import { MorePage } from '../features/more/MorePage'
 import { NotificationSettingsPage } from '../features/notifications/NotificationSettingsPage'
 import { WhatsNewPage } from '../features/onboarding'
 import { RecipeEditor } from '../features/recipes/RecipeEditor'
@@ -31,6 +31,7 @@ import { ShoppingPage } from '../features/shopping/ShoppingPage'
 import { IconGallery } from '../ui/food-icons/IconGallery'
 import { AppShell } from './AppShell'
 import { ErrorPage } from './ErrorPage'
+import { legacyRedirects } from './redirects'
 
 // Dev builds only: tree-shaken out of production.
 const devRoutes: RouteObject[] = import.meta.env.DEV
@@ -48,6 +49,7 @@ export const routes: RouteObject[] = [
       { path: 'pending', Component: PendingPage },
       // A shared recipe link: readable signed out, the recipe rides in the URL fragment.
       { path: 'r', Component: SharedRecipePage },
+      ...legacyRedirects,
       {
         ...adminRoutes,
         // Signed in first; AdminGuard inside explains when the user isn't an admin.
@@ -60,21 +62,21 @@ export const routes: RouteObject[] = [
           </RequireSession>
         ),
         children: [
-          { index: true, Component: HomePage },
-          { path: 'inventory', Component: InventoryPage },
-          { path: 'inventory/:id', Component: ItemDetailPage },
-          { path: 'add', Component: AddPage },
-          { path: 'add/manual', Component: ManualAddPage },
-          { path: 'add/captures', Component: CapturesPage },
-          { path: 'add/captures/:id', Component: CapturePage },
-          { path: 'shopping', Component: ShoppingPage },
-          { path: 'recipes', Component: RecipesPage },
-          { path: 'recipes/import', Component: RecipesPage },
+          { index: true, Component: ShoppingPage },
+          { path: 'kitchen', Component: InventoryPage },
+          { path: 'kitchen/:id', Component: ItemDetailPage },
+          { path: 'cook', Component: RecipesPage },
+          { path: 'cook/import', Component: RecipesPage },
+          { path: 'more', Component: MorePage },
           { path: 'recipes/new', Component: RecipeEditor },
           { path: 'recipes/:id', Component: RecipePage },
           { path: 'recipes/:id/v/:n', Component: VersionPage },
           { path: 'recipes/:id/edit', Component: RecipeEditor },
           { path: 'recipes/:id/cook', Component: CookPage },
+          { path: 'capture', Component: AddPage },
+          { path: 'capture/manual', Component: ManualAddPage },
+          { path: 'captures', Component: CapturesPage },
+          { path: 'captures/:id', Component: CapturePage },
           { path: 'settings', Component: SettingsPage },
           { path: 'settings/profile', Component: ProfilePage },
           { path: 'settings/stores', Component: StoresPage },

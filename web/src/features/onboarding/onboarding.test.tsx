@@ -72,7 +72,7 @@ test('a new user sees the tour; skipping saves it as done', async () => {
 test('one tip at a time, and Got it saves it', async () => {
   const state = { ...onboardedState, knownUntil: '' }
   const patches = mockApi(state)
-  renderApp('/shopping', { onboarding: state })
+  renderApp('/', { onboarding: state })
   const tip = await screen.findByRole('complementary', { name: 'Tip' })
   expect(within(tip).getByText('Shopping in the store?')).toBeInTheDocument()
   expect(screen.getAllByRole('complementary', { name: 'Tip' })).toHaveLength(1)

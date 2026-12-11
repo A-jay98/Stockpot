@@ -143,7 +143,7 @@ export function CookPage() {
   const data = useCookData(id)
   const back = (
     <Button asChild variant="secondary" size="icon" aria-label="Back to the recipe">
-      <Link to={id ? `/recipes/${id}` : '/recipes'}>
+      <Link to={id ? `/recipes/${id}` : '/cook'}>
         <ArrowLeft aria-hidden />
       </Link>
     </Button>

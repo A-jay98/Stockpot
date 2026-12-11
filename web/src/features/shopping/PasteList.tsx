@@ -8,6 +8,7 @@ import { foodIconFor, useIconLookup } from '../catalog/icons'
 import type { PickedItem } from '../catalog/ProductPicker'
 import { formatQty, type Index, search } from '../catalog/suggest'
 import { useSuggestIndex } from '../catalog/useSuggest'
+import type { AddResult } from './useAddToList'
 
 /** One pasted line: what was typed, and what it matched (if anything confidently). */
 export type PastedLine = {
@@ -29,7 +30,7 @@ export function readList(text: string, index: Index, pairs: Iterable<string> = K
     if (!parsed.tokens.length) return []
     const flags = {
       ...(parsed.unit ? { unitTyped: true } : {}),
-      ...(parsed.storeId ? { storeTyped: true } : {}),
+      ...(parsed.storeId ? { storeTyped: true, storeIds: [parsed.storeId] } : {}),
     }
     const typed: PickedItem = {
       name: cap(parsed.text || raw.trim()),
@@ -47,7 +48,7 @@ export function readList(text: string, index: Index, pairs: Iterable<string> = K
 type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAdd: (picked: PickedItem) => string | undefined
+  onAdd: (picked: PickedItem) => AddResult | undefined
 }
 
 /**
@@ -85,10 +86,17 @@ export function PasteList({ open, onOpenChange, onAdd }: Props) {
 
   const addAll = () => {
     if (!lines) return
+    // The same thing twice in one paste goes on once.
+    const seen = new Set<string>()
+    let n = 0
     lines.forEach((l, i) => {
-      onAdd(pickOf(l, i))
+      const p = pickOf(l, i)
+      const key = p.productId ?? p.name.toLowerCase()
+      if (seen.has(key)) return
+      seen.add(key)
+      if (onAdd(p)?.added) n++
     })
-    toast({ title: `Added ${lines.length} ${lines.length === 1 ? 'item' : 'items'}` })
+    if (n) toast({ title: `Added ${n} ${n === 1 ? 'item' : 'items'}` })
     close(false)
   }
 

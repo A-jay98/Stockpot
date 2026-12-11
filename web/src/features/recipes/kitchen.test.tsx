@@ -202,7 +202,7 @@ async function seedKitchen() {
 }
 
 test('kitchen tab ranks recipes with what is in stock, soon chips and the first swap', async () => {
-  renderApp('/recipes')
+  renderApp('/cook')
   expect(await screen.findByRole('link', { name: 'Chicken curry' })).toBeInTheDocument()
   expect(screen.getByText(/^2 of 6/)).toBeInTheDocument()
   expect(screen.getByText('Chicken thighs, tomorrow')).toBeInTheDocument()
@@ -219,7 +219,7 @@ test('kitchen tab ranks recipes with what is in stock, soon chips and the first 
 
 test('kitchen cards show the cover photo, or the tile without one', async () => {
   const ref = 'a'.repeat(64)
-  renderApp('/recipes')
+  renderApp('/cook')
   await screen.findByRole('link', { name: 'Chicken curry' })
   expect(document.querySelector('article img')).toBeNull()
 
@@ -231,15 +231,15 @@ test('kitchen cards show the cover photo, or the tile without one', async () => 
 
 test("the household's staples are skipped, not the defaults", async () => {
   staples = ['water', 'rice']
-  renderApp('/recipes')
+  renderApp('/cook')
   // Rice is a staple here: 2 of 5 instead of 2 of 6.
   expect(await screen.findByText(/^2 of 5/)).toBeInTheDocument()
   expect((await db.meta.get('recipes.staples'))?.value).toEqual(['water', 'rice'])
 })
 
 test('cook tonight needs 70% in stock and something urgent', async () => {
-  renderApp('/')
-  await screen.findByText('Use soon')
+  renderApp('/cook')
+  await screen.findByRole('heading', { name: 'Cook' })
   // 2 of 6 in stock: not enough for Cook tonight.
   expect(screen.queryByText('Cook tonight')).not.toBeInTheDocument()
 
@@ -284,7 +284,7 @@ test('missing to list adds missing lines with products and the recipe, once', as
   expect(await db.shopping_item.count()).toBe(3)
 
   // The shopping list says why they're there.
-  renderApp('/shopping')
+  renderApp('/')
   expect((await screen.findAllByText(/Recipe: Chicken curry/)).length).toBeGreaterThan(0)
 })
 
@@ -309,7 +309,7 @@ test('an unsaved idea can be dismissed, and "Clear ideas" removes the uncooked r
   await idea('i1', 'Chicken pilaf')
   await idea('i2', 'Chicken soup')
   await idea('i3', 'Cooked once', 1)
-  renderApp('/recipes')
+  renderApp('/cook')
   expect(await screen.findByRole('link', { name: 'Chicken pilaf' })).toBeInTheDocument()
 
   const card = screen.getByRole('link', { name: 'Chicken pilaf' }).closest('article')

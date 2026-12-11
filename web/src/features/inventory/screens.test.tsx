@@ -95,25 +95,9 @@ afterEach(async () => {
 
 const outbox = async () => (await db.outbox.toArray()).map((r) => r.type)
 
-test('home counts what is expired, soon and low, and lists what to eat first', async () => {
-  renderApp('/')
-  const eat = await screen.findByRole('region', { name: 'Eat first' })
-  const rows = within(eat).getAllByRole('listitem')
-  expect(rows.map((r) => r.textContent)).toEqual([
-    expect.stringContaining('Milk'), // expired comes before expiring soon
-    expect.stringContaining('Eggs'),
-  ])
-  expect(within(rows[0] as HTMLElement).getByText('Expired yesterday')).toBeInTheDocument()
-  const stat = (show: string) =>
-    screen.getAllByRole('link').find((l) => l.getAttribute('href') === `/inventory?show=${show}`)
-  expect(stat('expired')).toHaveTextContent('1')
-  expect(stat('soon')).toHaveTextContent('1')
-  expect(stat('low')).toHaveTextContent('1')
-})
-
 test('inventory groups by place, sorts by expiry, searches and filters', async () => {
   const user = userEvent.setup()
-  renderApp('/inventory')
+  renderApp('/kitchen')
   const fridge = await screen.findByRole('region', { name: 'Fridge' })
   expect(
     within(fridge)
@@ -133,7 +117,7 @@ test('inventory groups by place, sorts by expiry, searches and filters', async (
 
 test('item detail uses one less, marks low and discards, all through the outbox', async () => {
   const user = userEvent.setup()
-  renderApp('/inventory/s-eggs')
+  renderApp('/kitchen/s-eggs')
   expect(await screen.findByRole('heading', { name: 'Eggs', level: 2 })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Use one less' }))
   await waitFor(async () => expect((await db.stock_item.get('s-eggs'))?.quantity).toBe('11'))
@@ -147,7 +131,7 @@ test('item detail uses one less, marks low and discards, all through the outbox'
     'inventory.stock.mark_low',
     'inventory.stock.discard',
   ])
-  expect(await screen.findByRole('heading', { name: 'Inventory', level: 1 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Kitchen', level: 1 })).toBeInTheDocument()
 })
 
 type SplitPayload = { all: boolean; parts: { quantity?: string; portions?: number }[] }
@@ -159,7 +143,7 @@ const lastSplit = async () => {
 test('split sheet: equal parts send all, set amounts send explicit amounts', async () => {
   const user = userEvent.setup()
   await db.stock_item.update('s-milk', { quantity: '1.5', unit: 'kg' })
-  renderApp('/inventory/s-milk')
+  renderApp('/kitchen/s-milk')
   await screen.findByRole('heading', { name: 'Milk', level: 2 })
   await user.click(screen.getByRole('button', { name: 'Split' }))
   const sheet = await screen.findByRole('dialog')
@@ -174,7 +158,7 @@ test('split sheet: equal parts send all, set amounts send explicit amounts', asy
 test('split sheet: set amounts tracks what is left and blocks parts that overflow', async () => {
   const user = userEvent.setup()
   await db.stock_item.update('s-milk', { quantity: '1.5', unit: 'kg' })
-  renderApp('/inventory/s-milk')
+  renderApp('/kitchen/s-milk')
   await screen.findByRole('heading', { name: 'Milk', level: 2 })
   await user.click(screen.getByRole('button', { name: 'Split' }))
   const sheet = await screen.findByRole('dialog')
@@ -210,7 +194,7 @@ test('split sheet: set amounts tracks what is left and blocks parts that overflo
 test('split sheet: fewer parts drop their amounts, and reopening starts fresh', async () => {
   const user = userEvent.setup()
   await db.stock_item.update('s-milk', { quantity: '1.5', unit: 'kg' })
-  renderApp('/inventory/s-milk')
+  renderApp('/kitchen/s-milk')
   await screen.findByRole('heading', { name: 'Milk', level: 2 })
   await user.click(screen.getByRole('button', { name: 'Split' }))
   let sheet = await screen.findByRole('dialog')
@@ -238,7 +222,7 @@ test('split sheet: portions items take amounts in portions', async () => {
     quantity: null,
     unit: null,
   })
-  renderApp('/inventory/s-milk')
+  renderApp('/kitchen/s-milk')
   await screen.findByRole('heading', { name: 'Milk', level: 2 })
   await user.click(screen.getByRole('button', { name: 'Split' }))
   const sheet = await screen.findByRole('dialog')
@@ -263,7 +247,7 @@ test('split sheet: portions items take amounts in portions', async () => {
 
 test('a rough-level item shows level choices instead of a stepper', async () => {
   const user = userEvent.setup()
-  renderApp('/inventory/s-rice')
+  renderApp('/kitchen/s-rice')
   await screen.findByRole('heading', { name: 'Rice', level: 2 })
   expect(screen.queryByRole('button', { name: 'Use one less' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('radio', { name: 'Half' }))
@@ -272,7 +256,7 @@ test('a rough-level item shows level choices instead of a stepper', async () => 
 
 test('manual add: pick a product, choose where and how much, and it queues an add', async () => {
   const user = userEvent.setup()
-  renderApp('/add/manual')
+  renderApp('/capture/manual')
   await user.type(await screen.findByRole('textbox', { name: 'Item name' }), 'rice')
   await user.click(await screen.findByRole('button', { name: /Rice/ }))
   await user.click(screen.getByRole('radio', { name: 'Freezer' }))
