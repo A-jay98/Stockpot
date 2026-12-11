@@ -478,3 +478,47 @@ registerReducer(
   // Takes amounts off the parent, so it is a delta there; its parts are written by id, so a replay rewrites them.
   byId,
 )
+
+/** Where use_up parks the finished row so an offline restore can bring it back as it was. */
+const parked = (id: string) => `stock.finished.${id}`
+
+registerReducer(
+  'inventory.stock.use_up',
+  async (db, p, { clientTime }) => {
+    const it = await db.stock_item.get(p.id)
+    if (!it) return
+    await db.meta.put({ key: parked(it.id), value: it })
+    await finishItem(db, it.id)
+    await logEvent(db, clientTime, {
+      id: p.eventId,
+      stockItemId: it.id,
+      kind: 'consume',
+      delta: negate(deltaOf(it.quantity, it.portions)),
+      unit: it.unit,
+      fromLocationId: it.locationId,
+      reason: 'used_up',
+    })
+  },
+  byId,
+)
+
+registerReducer(
+  'inventory.stock.restore',
+  async (db, p, { clientTime }) => {
+    if (await db.stock_item.get(p.id)) return
+    const row = (await db.meta.get(parked(p.id)))?.value as StockItem | undefined
+    if (!row) return // the pull brings it back
+    await db.stock_item.put(row)
+    await db.meta.delete(parked(p.id))
+    await logEvent(db, clientTime, {
+      id: p.eventId,
+      stockItemId: row.id,
+      kind: 'adjust',
+      delta: deltaOf(row.quantity, row.portions),
+      unit: row.unit,
+      toLocationId: row.locationId,
+      reason: 'undo',
+    })
+  },
+  byId,
+)

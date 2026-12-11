@@ -722,3 +722,46 @@ func TestHouseholdCategoryRuleBeatsSeedIngredient(t *testing.T) {
 		t.Fatalf("category rule ignored: %s", *s.Expires)
 	}
 }
+
+func TestUseUpAndRestore(t *testing.T) {
+	e := newEnv(t)
+	item, _ := e.addMandarins(t, "fridge", nil)
+	used := uuid.New()
+	e.ok(t, "inventory.stock.use_up", map[string]any{"id": item, "eventId": used})
+	if s := e.stock(t, item); !s.Deleted || *s.Qty != "2" {
+		t.Fatalf("use_up should finish the item and keep its amount: %+v", s)
+	}
+	e.rejected(t, "inventory.stock.restore", map[string]any{"id": item, "of": uuid.New()}, "gone")
+	e.ok(t, "inventory.stock.restore", map[string]any{"id": item, "of": used})
+	if s := e.stock(t, item); s.Deleted || *s.Qty != "2" {
+		t.Fatalf("restore should bring the item back as it was: %+v", s)
+	}
+	ev := e.events(t, item)
+	if got := ev[len(ev)-2:]; got[0] != "consume:-2" || got[1] != "adjust:2" {
+		t.Fatalf("events: %v", ev)
+	}
+	// A second undo of the same event finds a live item: nothing to undo.
+	e.rejected(t, "inventory.stock.restore", map[string]any{"id": item, "of": used}, "gone")
+
+	// A level item runs out too, and anything after the use_up blocks the undo.
+	lvl := uuid.New()
+	e.ok(t, "inventory.stock.add", map[string]any{"id": lvl, "productId": e.stockProduct(t, item), "locationId": e.loc["pantry"], "amountKind": "level", "level": "half", "source": "manual"})
+	used = uuid.New()
+	e.ok(t, "inventory.stock.use_up", map[string]any{"id": lvl, "eventId": used})
+	if !e.stock(t, lvl).Deleted {
+		t.Fatal("use_up should finish a level item")
+	}
+	e.rejected(t, "inventory.stock.use_up", map[string]any{"id": lvl}, "gone")
+	e.ok(t, "inventory.stock.restore", map[string]any{"id": lvl, "of": used})
+	if s := e.stock(t, lvl); s.Deleted || *s.Level != "half" {
+		t.Fatalf("level item not restored: %+v", s)
+	}
+}
+
+func (e *env) stockProduct(t *testing.T, item uuid.UUID) (p uuid.UUID) {
+	t.Helper()
+	if err := e.pool.QueryRow(t.Context(), `SELECT product_id FROM stock_item WHERE id = $1`, item).Scan(&p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
