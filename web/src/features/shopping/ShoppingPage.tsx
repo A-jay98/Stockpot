@@ -506,7 +506,7 @@ export function ShoppingPage() {
         open={scanning}
         onOpenChange={setScanning}
         rows={rows}
-        onAdd={(p) => add(p, true)}
+        onAdd={(p) => add(p, true)?.productId}
       />
       <PasteList open={pasting} onOpenChange={setPasting} onAdd={(p) => add(p)} />
       <Sheet open={managing} onOpenChange={setManaging}>

@@ -13,7 +13,7 @@ export type NavItem = {
 export const primaryNav = {
   list: { to: '/', label: 'List', icon: List },
   kitchen: { to: '/kitchen', label: 'Kitchen', icon: Refrigerator },
-  cook: { to: '/cook', label: 'Cook', icon: CookingPot, also: ['/cook'] },
+  cook: { to: '/cook', label: 'Cook', icon: CookingPot, also: ['/recipes'] },
   more: {
     to: '/more',
     label: 'More',

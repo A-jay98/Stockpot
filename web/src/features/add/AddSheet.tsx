@@ -101,10 +101,10 @@ function ListBody({ onAdded }: { onAdded: (name: string) => void }) {
       placeholder="Type an item"
       autoFocus
       onPick={(item) => {
-        if (addToList(item)) onAdded(item.name)
+        if (addToList(item)?.added) onAdded(item.name)
       }}
       onSubmitText={(item) => {
-        if (addToList(item)) onAdded(item.name)
+        if (addToList(item)?.added) onAdded(item.name)
       }}
     />
   )

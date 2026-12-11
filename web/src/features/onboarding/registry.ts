@@ -117,7 +117,7 @@ export const whatsNew: WhatsNewEntry[] = [
   {
     id: '2026-12-11-paste-a-list',
     title: 'Paste a whole shopping list',
-    body: 'Tap the list button at the top of Shopping to paste or type many items at once; you check the matches before they’re added. Picking a suggestion now adds it by its own name, so “tooth” picked as Toothpaste stays Toothpaste.',
+    body: 'Tap the list button at the top of the List to paste or type many items at once; you check the matches before they’re added. Picking a suggestion now adds it by its own name, so “tooth” picked as Toothpaste stays Toothpaste.',
     link: { to: '/', label: 'Open List' },
   },
   {

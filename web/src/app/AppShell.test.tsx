@@ -65,6 +65,12 @@ test('tabs navigate, and sub-pages keep their tab current', async () => {
   expect(within(tabs).getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('recipe pages belong to the Cook tab', () => {
+  renderApp('/recipes/r-1')
+  const tabs = screen.getByRole('navigation', { name: 'Tabs' })
+  expect(within(tabs).getByRole('link', { name: 'Cook' })).toHaveAttribute('aria-current', 'page')
+})
+
 test('More has the account sheet with the server version', async () => {
   const user = userEvent.setup()
   renderApp('/more')
