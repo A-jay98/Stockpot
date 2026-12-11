@@ -173,7 +173,7 @@ function EditorForm({ recipe, version }: { recipe: Recipe | null; version: Recip
   const errors = validate(draft)
   const icon = useRecipeIcon(base)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }))
-  const backTo = recipe ? `/recipes/${recipe.id}` : '/cook?tab=saved'
+  const backTo = recipe ? `/recipes/${recipe.id}` : '/cook/recipes'
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -503,7 +503,7 @@ function DeleteRecipe({ recipe }: { recipe: Recipe }) {
             variant="danger"
             onClick={async () => {
               await dispatch('recipe.delete', { id: recipe.id })
-              navigate('/cook?tab=saved', { replace: true })
+              navigate('/cook/recipes', { replace: true })
             }}
           >
             Delete

@@ -41,7 +41,7 @@ export function RecipePage() {
 
   const back = (
     <Button asChild variant="secondary" size="icon" aria-label="Back to recipes">
-      <Link to="/cook?tab=saved">
+      <Link to="/cook/recipes">
         <ArrowLeft aria-hidden />
       </Link>
     </Button>

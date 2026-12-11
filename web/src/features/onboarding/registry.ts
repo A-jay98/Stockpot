@@ -100,7 +100,7 @@ export const tips: Record<TipId, TipDef> = {
   'tip.recipes.kitchen': {
     added: '2026-12-09',
     title: 'What can I cook?',
-    body: 'From your kitchen ranks recipes by what you have, using what expires first. Import takes links and reels.',
+    body: 'Tonight is the best pick for what needs using first. Missing a couple? Add N puts what’s missing on the List.',
   },
 }
 
@@ -119,6 +119,12 @@ export const whatsNew: WhatsNewEntry[] = [
     title: 'Kitchen: Use soon and swipe for Low or Out',
     body: 'Kitchen now starts with what to use soon. Swipe an item left and tap Low or Out: it goes on the List straight away, with Undo if you slipped.',
     link: { to: '/kitchen', label: 'Open the Kitchen' },
+  },
+  {
+    id: '2026-12-11-cook-more',
+    title: 'Cook shows what to make tonight',
+    body: 'Cook now leads with tonight’s pick, what you can make right now and recipes missing just one or two things (Add puts them on the List). Under More you can invite someone to your household and report a wrong unit, match or icon.',
+    link: { to: '/cook', label: 'Open Cook' },
   },
   {
     id: '2026-12-11-new-tabs',
