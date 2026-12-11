@@ -60,10 +60,10 @@ function renderTab() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/add?tab=scan']}>
+      <MemoryRouter initialEntries={['/capture?tab=scan']}>
         <Routes>
-          <Route path="/add" element={<ScanTab />} />
-          <Route path="/add/captures/:id" element={<p>Review page</p>} />
+          <Route path="/capture" element={<ScanTab />} />
+          <Route path="/captures/:id" element={<p>Review page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,

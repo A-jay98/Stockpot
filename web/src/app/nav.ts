@@ -1,20 +1,40 @@
-import { ChefHat, House, type LucideIcon, Plus, Refrigerator, ShoppingBasket } from 'lucide-react'
+import { CookingPot, Ellipsis, List, type LucideIcon, Refrigerator } from 'lucide-react'
+import type { AddTarget } from '../features/add'
 
-export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
+export type NavItem = {
+  to: string
+  label: string
+  icon: LucideIcon
+  /** Other path prefixes that belong to this tab (its sub-pages). */
+  also?: string[]
+}
 
-/** Primary destinations. Order matches the phone tab bar; Add is the centre action. */
+/** The four tab destinations (architecture-ux-aplus §1). The + action sits between Kitchen and Cook. */
 export const primaryNav = {
-  home: { to: '/', label: 'Home', icon: House, end: true },
-  inventory: { to: '/inventory', label: 'Inventory', icon: Refrigerator },
-  add: { to: '/add', label: 'Quick add', icon: Plus },
-  shopping: { to: '/shopping', label: 'Shopping', icon: ShoppingBasket },
-  recipes: { to: '/recipes', label: 'Recipes', icon: ChefHat },
+  list: { to: '/', label: 'List', icon: List },
+  kitchen: { to: '/kitchen', label: 'Kitchen', icon: Refrigerator },
+  cook: { to: '/cook', label: 'Cook', icon: CookingPot, also: ['/cook'] },
+  more: {
+    to: '/more',
+    label: 'More',
+    icon: Ellipsis,
+    also: ['/settings', '/capture', '/captures'],
+  },
 } satisfies Record<string, NavItem>
 
-export const tabOrder: NavItem[] = [
-  primaryNav.home,
-  primaryNav.inventory,
-  primaryNav.add,
-  primaryNav.shopping,
-  primaryNav.recipes,
-]
+/** Tabs left of the + action, then right of it. The sidebar uses the same order. */
+export const tabsBeforeAdd: NavItem[] = [primaryNav.list, primaryNav.kitchen]
+export const tabsAfterAdd: NavItem[] = [primaryNav.cook, primaryNav.more]
+
+const under = (pathname: string, base: string) =>
+  pathname === base || pathname.startsWith(`${base}/`)
+
+/** + follows the tab: on Kitchen it adds to Kitchen, everywhere else to the List. */
+export const addTargetFor = (pathname: string): AddTarget =>
+  under(pathname, primaryNav.kitchen.to) ? 'kitchen' : 'list'
+
+/** Whether a tab is the current one: its own page or one of its sub-pages. The List is `/` only. */
+export const isActive = (item: NavItem, pathname: string) =>
+  item.to === '/'
+    ? pathname === '/'
+    : [item.to, ...(item.also ?? [])].some((base) => under(pathname, base))

@@ -191,7 +191,7 @@ export function TypeTab() {
         tone: 'success',
         action: { label: 'Undo', onClick: () => void dispatch('capture.undo', { id }) },
       })
-      navigate(`/add/captures/${id}`)
+      navigate(`/captures/${id}`)
     } finally {
       busy.current = false
     }
@@ -203,7 +203,7 @@ export function TypeTab() {
     try {
       const id = await save()
       reset()
-      navigate(`/add/captures/${id}?line=${lineId}`)
+      navigate(`/captures/${id}?line=${lineId}`)
     } finally {
       busy.current = false
     }

@@ -29,7 +29,7 @@ export function AddPage() {
       title="Quick add"
       actions={
         <Button asChild variant="ghost" size="icon" aria-label="Recent captures">
-          <Link to="/add/captures">
+          <Link to="/captures">
             <History aria-hidden />
           </Link>
         </Button>
@@ -56,7 +56,7 @@ export function AddPage() {
         ))}
       </Tabs>
       <Button asChild variant="link" className="self-start">
-        <Link to="/add/manual">
+        <Link to="/capture/manual">
           <PencilLine aria-hidden />
           Type it in full
         </Link>

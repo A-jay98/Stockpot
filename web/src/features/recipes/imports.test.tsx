@@ -79,7 +79,7 @@ test('importLabel names a site link by host and slug', () => {
 })
 
 test('the Import tab queues pasted links and lists them; needs input asks for text', async () => {
-  renderApp('/recipes/import')
+  renderApp('/cook/import')
   const box = await screen.findByRole('textbox', { name: 'Paste links, one per line' })
   await userEvent.type(box, 'https://a.example/r/1{Enter}https://b.example/r/2')
   await userEvent.click(screen.getByRole('button', { name: 'Import 2 recipes' }))

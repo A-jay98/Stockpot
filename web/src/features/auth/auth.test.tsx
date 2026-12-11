@@ -30,10 +30,10 @@ afterEach(() => {
 })
 
 test('signed out: app screens send you to sign-in and remember where you were', async () => {
-  const { router } = renderApp('/shopping', { me: null })
+  const { router } = renderApp('/', { me: null })
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   expect(router.state.location.pathname).toBe('/login')
-  expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/shopping')
+  expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/')
 })
 
 test('signed out before setup: app screens go to first-run setup', async () => {
@@ -134,7 +134,7 @@ test('base64url helpers round-trip and decode creation options', () => {
 })
 
 test('sign-in only returns to same-origin paths', () => {
-  expect(isSafeNext('/shopping?x=1')).toBe(true)
+  expect(isSafeNext('/?x=1')).toBe(true)
   for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com', 'evil', '', null]) {
     expect(isSafeNext(bad)).toBe(false)
   }

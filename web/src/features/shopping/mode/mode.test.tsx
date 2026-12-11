@@ -275,7 +275,7 @@ describe('shopping mode', () => {
 
   test('start at a store, scan to tick with a best before, finish into put-away', async () => {
     const user = userEvent.setup()
-    renderApp('/shopping')
+    renderApp('/')
     await waitFor(async () =>
       expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
     )
@@ -336,7 +336,7 @@ describe('shopping mode', () => {
 
   test('scanning something not on the list adds it to the cart', async () => {
     const user = userEvent.setup()
-    renderApp('/shopping')
+    renderApp('/')
     await waitFor(async () =>
       expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
     )
@@ -374,7 +374,7 @@ describe('shopping mode', () => {
 
   test('an unknown code: "which one is this?" ticks the item and remembers the code', async () => {
     const user = userEvent.setup()
-    renderApp('/shopping')
+    renderApp('/')
     await waitFor(async () =>
       expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
     )
@@ -409,7 +409,7 @@ describe('shopping mode', () => {
 
   test('a code the household knows as something else moves when the user picks the item', async () => {
     const user = userEvent.setup()
-    renderApp('/shopping')
+    renderApp('/')
     await waitFor(async () =>
       expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
     )

@@ -27,7 +27,7 @@ export default defineConfig({
         background_color: backgroundColor,
         // Android "Share → Stockpot" opens the Import tab with the link (iOS has no share target).
         share_target: {
-          action: '/recipes/import',
+          action: '/cook/import',
           method: 'GET',
           params: { title: 'title', text: 'text', url: 'url' },
         },

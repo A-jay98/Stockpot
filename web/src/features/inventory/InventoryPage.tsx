@@ -60,16 +60,16 @@ export function InventoryPage() {
 
   return (
     <Page
-      title="Inventory"
+      title="Kitchen"
       actions={
         <>
           <Button asChild variant="ghost" size="icon" aria-label="Scan to add">
-            <Link to="/add?tab=scan">
+            <Link to="/capture?tab=scan">
               <ScanBarcode aria-hidden />
             </Link>
           </Button>
           <Button asChild size="sm">
-            <Link to="/add">
+            <Link to="/capture">
               <Plus aria-hidden />
               Add
             </Link>

@@ -374,7 +374,7 @@ func TestDeliverySendsOnceAndLinksBack(t *testing.T) {
 	if len(msgs) != 1 || msgs[0].ChatID != "555" {
 		t.Fatalf("messages %+v", msgs)
 	}
-	for _, want := range []string{"1 expiring soon", "• Milk (Fridge), today", "https://stockpot.example/inventory"} {
+	for _, want := range []string{"1 expiring soon", "• Milk (Fridge), today", "https://stockpot.example/kitchen"} {
 		if !strings.Contains(msgs[0].Text, want) {
 			t.Errorf("message lacks %q:\n%s", want, msgs[0].Text)
 		}

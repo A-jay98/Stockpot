@@ -109,7 +109,7 @@ export function ItemDetailPage() {
       <Page title="Item">
         <p className="t-body-sm m-0 rounded-lg bg-surface p-4 text-ink-muted shadow-card">
           This item is gone: used up, thrown out or removed on another device.{' '}
-          <Link to="/inventory" className="font-semibold text-brand">
+          <Link to="/kitchen" className="font-semibold text-brand">
             Back to inventory
           </Link>
         </p>
@@ -156,7 +156,7 @@ function Detail({ row }: { row: StockRow }) {
       title={product.name}
       actions={
         <Button asChild variant="secondary" size="icon" aria-label="Back to inventory">
-          <Link to="/inventory">
+          <Link to="/kitchen">
             <ArrowLeft aria-hidden />
           </Link>
         </Button>
@@ -343,7 +343,7 @@ function Detail({ row }: { row: StockRow }) {
         open={sheet === 'discard'}
         onClose={() => setSheet(null)}
         row={row}
-        onDone={() => navigate('/inventory')}
+        onDone={() => navigate('/kitchen')}
       />
       <ExpirySheet open={sheet === 'expiry'} onClose={() => setSheet(null)} row={row} />
       <IngredientSheet open={sheet === 'ingredient'} onClose={() => setSheet(null)} row={row} />

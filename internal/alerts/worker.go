@@ -246,7 +246,7 @@ func (s *Service) deliver(ctx context.Context, now time.Time) error {
 			continue
 		}
 		text := p.title + "\n\n" + p.body
-		if l := s.appLink("/inventory"); l != "" {
+		if l := s.appLink("/kitchen"); l != "" {
 			text += "\n\n" + l
 		}
 		text = truncate(text, maxMessageRunes)
