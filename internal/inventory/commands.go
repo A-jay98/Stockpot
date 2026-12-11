@@ -935,6 +935,18 @@ func (h *handlers) restore(ctx context.Context, tx pgx.Tx, p StockRestore) error
 	if err != nil {
 		return err
 	}
+	// Only a use_up or a user's discard can be undone: other events that
+	// finish an item (a split using it all, a capture or cook undo) can't.
+	var undoable bool
+	err = tx.QueryRow(ctx, `SELECT (kind = 'consume' AND reason = 'used_up')
+			OR (kind = 'discard' AND reason <> ALL('{capture_undo,cook_undo}'))
+		FROM stock_event WHERE id = $1 AND stock_item_id = $2`, p.Of, p.ID).Scan(&undoable)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !undoable) {
+		return commands.Gone("nothing to undo")
+	}
+	if err != nil {
+		return err
+	}
 	// The undone event must be the item's last one: anything after it (a
 	// restore already applied, an edit on another device) wins over the undo.
 	var last uuid.UUID

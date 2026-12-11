@@ -740,7 +740,11 @@ func TestUseUpAndRestore(t *testing.T) {
 	if got := ev[len(ev)-2:]; got[0] != "consume:-2" || got[1] != "adjust:2" {
 		t.Fatalf("events: %v", ev)
 	}
-	// A second undo of the same event finds a live item: nothing to undo.
+	// A split that uses the whole item can't be undone this way.
+	split := uuid.New()
+	e.ok(t, "inventory.stock.split", map[string]any{"id": item, "eventId": split, "all": true, "parts": []map[string]any{{"id": uuid.New(), "eventId": uuid.New()}}})
+	e.rejected(t, "inventory.stock.restore", map[string]any{"id": item, "of": split}, "gone")
+	// A second undo of the same event finds the item changed since: nothing to undo.
 	e.rejected(t, "inventory.stock.restore", map[string]any{"id": item, "of": used}, "gone")
 
 	// A level item runs out too, and anything after the use_up blocks the undo.

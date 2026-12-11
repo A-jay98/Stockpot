@@ -35,8 +35,11 @@ export function lowOut(row: StockRow, kind: LowOut, { items, addToList }: Deps):
     const itemId = r?.added ? r.itemId : undefined
     if (itemId) undo.push(() => dispatch('shopping.item.delete', { id: itemId }))
   }
+  let done = false
   return () => {
-    for (const u of undo.reverse()) void u()
+    if (done) return
+    done = true
+    for (const u of [...undo].reverse()) void u()
   }
 }
 
