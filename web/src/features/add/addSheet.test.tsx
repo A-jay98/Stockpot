@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../offline/db'
@@ -43,6 +43,10 @@ beforeEach(async () => {
   await db.meta.put({ key: 'sync.household', value: adminMe.activeHouseholdId })
   await db.shopping_list.put({ ...base, id: 'list-1', name: 'Groceries', sort: 0 })
   await db.product.put(toothpaste)
+  await db.location.bulkPut([
+    { ...base, id: 'l-pantry', name: 'Pantry', kind: 'pantry', sort: 0 },
+    { ...base, id: 'l-freezer', name: 'Freezer', kind: 'freezer', sort: 1 },
+  ])
 })
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -79,19 +83,133 @@ test('+ on the List: picks keep their own name, Enter adds exactly what was type
   expect(field).toHaveValue('')
 })
 
-test('the target toggle switches the sheet to Kitchen', async () => {
+const openSheet = async (user: ReturnType<typeof userEvent.setup>, path = '/') => {
+  renderApp(path)
+  const tabs = await screen.findByRole('navigation', { name: 'Tabs' })
+  await user.click(within(tabs).getByRole('button', { name: /^Add to/ }))
+  return screen.findByRole('dialog', { name: 'Add' })
+}
+
+test('no add flow learns a name: only adds go out, by the suggestion’s own name', async () => {
   const user = userEvent.setup()
-  renderApp('/')
-  await user.click(
-    within(screen.getByRole('navigation', { name: 'Tabs' })).getByRole('button', {
-      name: 'Add to List',
-    }),
-  )
-  const sheet = await screen.findByRole('dialog', { name: 'Add' })
+  const sheet = await openSheet(user)
+  await user.type(within(sheet).getByRole('textbox', { name: 'Item name' }), 'tooth')
+  await user.click(await within(sheet).findByRole('button', { name: /^Toothpaste/ }))
+  await waitFor(async () => expect(await sent()).toHaveLength(1))
+  const rows = await db.outbox.toArray()
+  // No product update, ingredient link or capture that could carry "tooth" as a learned name.
+  expect(rows.map((r) => r.type)).toEqual(['shopping.item.add'])
+  expect(rows[0]?.payload).toMatchObject({ productId: 'p-tooth', text: 'Toothpaste' })
+  expect(JSON.stringify(rows[0]?.payload)).not.toMatch(/"tooth"/i)
+  expect((await db.product.get('p-tooth'))?.name).toBe('Toothpaste')
+})
+
+test('the target toggle sends adds to the Kitchen, to the usual spot', async () => {
+  const user = userEvent.setup()
+  const sheet = await openSheet(user)
   await user.click(within(sheet).getByRole('radio', { name: 'To Kitchen' }))
-  expect(within(sheet).queryByRole('textbox', { name: 'Item name' })).not.toBeInTheDocument()
-  expect(within(sheet).getByRole('link', { name: /Scan barcodes/ })).toHaveAttribute(
-    'href',
-    '/capture?tab=scan',
+  await user.type(within(sheet).getByRole('textbox', { name: 'Item name' }), 'tooth')
+  await user.click(await within(sheet).findByRole('button', { name: /^Toothpaste/ }))
+  await waitFor(async () => expect(await sent()).toHaveLength(1))
+  const [row] = await db.outbox.toArray()
+  expect(row?.type).toBe('inventory.stock.add')
+  expect(row?.payload).toMatchObject({
+    productId: 'p-tooth',
+    locationId: 'l-pantry',
+    amountKind: 'level',
+    level: 'full',
+  })
+  expect(within(sheet).getByRole('status')).toHaveTextContent('Added to Kitchen: Toothpaste')
+})
+
+test('+ on Kitchen opens on Kitchen with "Bought lately"; the List shows "You often buy"', async () => {
+  const user = userEvent.setup()
+  await db.product_stat.put({
+    ...base,
+    id: 'st-tooth',
+    productId: 'p-tooth',
+    storeId: null,
+    timesBought: 3,
+    lastBoughtAt: '2026-12-01T00:00:00Z',
+    typicalQty: null,
+    typicalUnit: null,
+    medianIntervalDays: null,
+    lastQty: null,
+  })
+  let sheet = await openSheet(user, '/kitchen')
+  expect(within(sheet).getByRole('radio', { name: 'To Kitchen' })).toBeChecked()
+  expect(within(sheet).getByRole('heading', { name: 'Bought lately' })).toBeInTheDocument()
+  await user.click(within(sheet).getByRole('radio', { name: 'To List' }))
+  expect(within(sheet).getByRole('heading', { name: 'You often buy' })).toBeInTheDocument()
+  // Typing hides the quick adds; tapping one adds it.
+  const field = within(sheet).getByRole('textbox', { name: 'Item name' })
+  await user.type(field, 'x')
+  expect(within(sheet).queryByRole('heading', { name: 'You often buy' })).not.toBeInTheDocument()
+  await user.clear(field)
+  sheet = screen.getByRole('dialog', { name: 'Add' })
+  await user.click(within(sheet).getByRole('button', { name: 'Toothpaste' }))
+  await waitFor(async () => expect(await sent()).toEqual([['shopping.item.add', 'Toothpaste']]))
+})
+
+test('paste a list: no matching while typing; review, flip a match to new, add all with Undo', async () => {
+  const user = userEvent.setup()
+  const sheet = await openSheet(user)
+  await user.click(within(sheet).getByRole('button', { name: 'Paste a list' }))
+  const pasteSheet = await screen.findByRole('dialog', { name: 'Paste a list' })
+  const box = within(pasteSheet).getByRole('textbox', {
+    name: /Nothing is matched until you tap Review/,
+  })
+  await user.type(box, 'tooth{Enter}2 onions{Enter}toothpaste')
+  expect(within(pasteSheet).queryByRole('list', { name: 'Suggestions' })).not.toBeInTheDocument()
+  expect(within(pasteSheet).queryByText(/Toothpaste|Known item|New item/)).not.toBeInTheDocument()
+
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Review 3 items' }))
+  const rows = within(pasteSheet).getByRole('list', { name: 'Items to add' })
+  expect(within(rows).getAllByRole('listitem')).toHaveLength(3)
+  expect(within(rows).getByText('Known item')).toBeInTheDocument()
+  expect(within(rows).getByText('New item')).toBeInTheDocument()
+  // "tooth" matched Toothpaste; tap it to add "Tooth" as typed instead.
+  await user.click(within(rows).getByRole('button', { name: /Tooth: matched to Toothpaste/ }))
+  expect(within(rows).getAllByText('New item')).toHaveLength(2)
+
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Add 3 to List' }))
+  await waitFor(async () =>
+    expect(await sent()).toEqual([
+      ['shopping.item.add', 'Tooth'],
+      ['shopping.item.add', 'Onions'],
+      ['shopping.item.add', 'Toothpaste'],
+    ]),
   )
+  const adds = await db.outbox.toArray()
+  expect(adds[0]?.payload).not.toHaveProperty('ingredientId')
+  expect(adds[0]?.payload).not.toMatchObject({ productId: 'p-tooth' })
+  expect(adds[1]?.payload).toMatchObject({ qty: '2' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  // A plain click: Radix's swipe-to-dismiss toast wants pointer capture, which jsdom lacks.
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(async () =>
+    expect(
+      (await db.outbox.toArray()).filter((r) => r.type === 'shopping.item.delete'),
+    ).toHaveLength(3),
+  )
+})
+
+test('paste to Kitchen reads places and levels from the text', async () => {
+  const user = userEvent.setup()
+  const sheet = await openSheet(user, '/kitchen')
+  await user.click(within(sheet).getByRole('button', { name: 'Paste a list' }))
+  const pasteSheet = await screen.findByRole('dialog', { name: 'Paste a list' })
+  await user.type(within(pasteSheet).getByRole('textbox'), 'frozen peas, some toothpaste')
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Review 2 items' }))
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Add 2 to Kitchen' }))
+  await waitFor(async () => expect(await db.outbox.count()).toBe(2))
+  const [peas, tooth] = await db.outbox.toArray()
+  expect(peas?.payload).toMatchObject({
+    newProduct: { name: 'Peas' },
+    locationId: 'l-freezer',
+    amountKind: 'level',
+    level: 'full',
+  })
+  expect(tooth?.payload).toMatchObject({ productId: 'p-tooth', locationId: 'l-pantry' })
 })

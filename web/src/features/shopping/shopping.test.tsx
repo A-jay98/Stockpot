@@ -153,7 +153,12 @@ test('unmatched text is added as typed, with a leading quantity', async () => {
   const user = userEvent.setup()
   render(<ProductPicker context="shopping" onPick={onPick} />)
   await user.type(screen.getByLabelText('Item name'), '3 dragon fruit{Enter}')
-  expect(onPick).toHaveBeenCalledWith({ name: 'dragon fruit', storeIds: [], qty: '3' })
+  expect(onPick).toHaveBeenCalledWith({
+    name: 'dragon fruit',
+    storeIds: [],
+    qty: '3',
+    qtyTyped: true,
+  })
 })
 
 test('guess chips add an overdue item with its usual store and quantity, then disappear', async () => {

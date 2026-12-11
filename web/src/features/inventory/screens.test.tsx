@@ -254,23 +254,30 @@ test('a rough-level item shows level choices instead of a stepper', async () => 
   await waitFor(async () => expect((await db.stock_item.get('s-rice'))?.level).toBe('half'))
 })
 
-test('manual add: pick a product, choose where and how much, and it queues an add', async () => {
+test('the old manual add link opens the + sheet on Kitchen: usual spot, "Some" unless typed', async () => {
   const user = userEvent.setup()
   renderApp('/capture/manual')
-  await user.type(await screen.findByRole('textbox', { name: 'Item name' }), 'rice')
-  await user.click(await screen.findByRole('button', { name: /Rice/ }))
-  await user.click(screen.getByRole('radio', { name: 'Freezer' }))
-  const qty = screen.getByRole('textbox', { name: 'Quantity' })
-  await user.clear(qty)
-  await user.type(qty, '3')
-  await user.click(screen.getByRole('button', { name: 'Add to inventory' }))
-  await waitFor(async () => expect(await outbox()).toEqual(['inventory.stock.add']))
-  const [row] = await db.outbox.toArray()
-  expect(row?.payload).toMatchObject({
+  const sheet = await screen.findByRole('dialog', { name: 'Add' })
+  expect(within(sheet).getByRole('radio', { name: 'To Kitchen' })).toBeChecked()
+  const field = within(sheet).getByRole('textbox', { name: 'Item name' })
+  await user.type(field, 'rice')
+  await user.click(await within(sheet).findByRole('button', { name: /^Rice/ }))
+  await user.type(field, '2 kg flour{Enter}')
+  await waitFor(async () => expect(await outbox()).toHaveLength(2))
+  const [rice, flour] = await db.outbox.toArray()
+  expect(rice?.payload).toMatchObject({
     productId: 'p-rice',
-    locationId: 'l-freezer',
-    amountKind: 'exact',
-    quantity: '3',
+    locationId: 'l-fridge',
+    amountKind: 'level',
+    level: 'full',
     source: 'manual',
   })
+  expect(rice?.payload).not.toHaveProperty('expiresOn') // estimated
+  expect(flour?.payload).toMatchObject({
+    newProduct: { name: 'flour' },
+    amountKind: 'exact',
+    quantity: '2',
+    unit: 'kg',
+  })
+  expect(within(sheet).getByRole('status')).toHaveTextContent('Added to Kitchen: Rice, flour')
 })

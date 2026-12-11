@@ -64,7 +64,7 @@ export const tourCards: TourCard[] = [
 /** Tip ids start with `tip.`; Settings → Show tips again clears them. */
 export type TipId =
   | 'tip.inventory.item'
-  | 'tip.add.quick'
+  | 'tip.add.sheet'
   | 'tip.shopping.start'
   | 'tip.recipes.kitchen'
 
@@ -81,10 +81,10 @@ export const tips: Record<TipId, TipDef> = {
     title: 'Tap an item for more',
     body: 'Use some, move it to another spot or fix its expiry. Sort by Expiry to see what to eat first.',
   },
-  'tip.add.quick': {
-    added: '2026-12-09',
-    title: 'Add a whole list at once',
-    body: 'Type or say something like “2 milk, a dozen eggs, spinach”. Scan and Receipt work the same way.',
+  'tip.add.sheet': {
+    added: '2026-12-11',
+    title: 'One at a time, or a whole list',
+    body: 'Pick a suggestion or press Enter to add exactly what you typed; the sheet stays open for the next one. Got a long list? Paste a list, then check the matches.',
   },
   'tip.shopping.start': {
     added: '2026-12-09',
@@ -108,6 +108,11 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-11-plus-sheet',
+    title: 'One + for everything',
+    body: 'The + adds one item at a time with suggestions, to the List or straight to the Kitchen (it goes to its usual spot with an estimated expiry). Paste a list to add many at once, scan a barcode or snap a receipt from the same sheet.',
+  },
   {
     id: '2026-12-11-new-tabs',
     title: 'New tabs: List, Kitchen, Cook, More',

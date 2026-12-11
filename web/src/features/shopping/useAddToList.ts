@@ -17,8 +17,11 @@ export type AddToListOptions = {
   storeId?: string | null
 }
 
-/** The item's product, and whether it went on (false: it was already on the list). */
-export type AddResult = { productId: string; added: boolean }
+/**
+ * The item's product, and whether it went on (false: it was already on the list). `itemId` is the
+ * new list item, or the one already there.
+ */
+export type AddResult = { productId: string; added: boolean; itemId: string }
 
 /** Adds one picked or typed item to a list. Nothing happens (undefined) without a list. */
 export type AddToList = (picked: PickedItem, opts?: { scanned?: boolean }) => AddResult | undefined
@@ -82,11 +85,14 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
     )
     if (dupe) {
       toast({ title: `${p.name} is already on the list`, tone: 'info' })
-      return dupe.productId ? { productId: dupe.productId, added: false } : undefined
+      return dupe.productId
+        ? { productId: dupe.productId, added: false, itemId: dupe.id }
+        : undefined
     }
     const productId = product?.id ?? uuidv7()
+    const itemId = uuidv7()
     void dispatch('shopping.item.add', {
-      id: uuidv7(),
+      id: itemId,
       listId: list.id,
       text: p.name,
       productId,
@@ -98,6 +104,6 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
       // A typed unit ("2 kg chicken") is a hand-picked one: it becomes the item's default.
       ...(p.unitTyped && p.unit ? { rememberAmount: true } : {}),
     })
-    return { productId, added: true }
+    return { productId, added: true, itemId }
   }
 }

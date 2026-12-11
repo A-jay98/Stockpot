@@ -5,6 +5,7 @@ export {
   type AddSheetApi,
   type AddSheetRequest,
   type AddTarget,
+  targetName,
   useAddSheet,
 } from './context'
 export { ItemAutocomplete, type ItemAutocompleteProps } from './ItemAutocomplete'
