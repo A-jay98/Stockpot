@@ -94,6 +94,17 @@ describe('steps', () => {
       ['spices', 'r'],
     ])
     expect(fillSteps([])).toEqual([])
+    // Whole words only, and never a fridge: a "Condiment fridge" or a "Foil drawer" isn't a spice rack.
+    expect(
+      fillSteps([
+        loc('c', 'Condiment fridge', 'fridge', 1),
+        loc('d', 'Foil drawer', 'pantry', 2),
+      ]).map((s) => [s.id, s.location.id]),
+    ).toEqual([
+      ['fridge', 'c'],
+      ['pantry', 'd'],
+      ['spices', 'd'],
+    ])
   })
 
   test('tiles: what the household buys for that shelf first, then seeds it does not cover', () => {
@@ -254,8 +265,9 @@ describe('page', () => {
     expect(added.newProduct.name).toBe('Pickled beets')
     expect(link?.payload).toMatchObject({ productId: added.newProduct.id, code: '04006381333931' })
 
-    await user.click(within(scanner).getByRole('button', { name: 'Done · 1' }))
+    await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: 'Scanning into Fridge' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Scan barcodes/ })).toHaveFocus()
     expect(screen.getByRole('list', { name: 'Scanned' })).toHaveTextContent('Pickled beets')
   })
 })

@@ -1,19 +1,16 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, ScanBarcode, X } from 'lucide-react'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { db } from '../../../offline/db'
 import { Button, cn, toast } from '../../../ui'
 import { FoodIcon } from '../../../ui/food-icons'
 import { ItemAutocomplete } from '../../add/ItemAutocomplete'
 import { undoKitchenAdd, useAddToKitchen } from '../../add/useAddToKitchen'
-import {
-  useCategories,
-  useIngredients,
-  useLocations,
-  useProductStats,
-  useProducts,
-} from '../../catalog/hooks'
+import { useProductStats, useProducts } from '../../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import type { PickedItem } from '../../catalog/picked'
+import { usePlaceContext } from '../place'
 import { FillScanner } from './FillScanner'
 import {
   type Added,
@@ -38,15 +35,21 @@ const chip =
  */
 export function FillKitchenPage() {
   const navigate = useNavigate()
-  const locations = useLocations()
+  // Both read together, undefined while loading: tiles need the catalog, adds need the places.
+  const places = usePlaceContext()
+  const catalog = useLiveQuery(
+    async () => ({
+      ingredients: await db.ingredient.toArray(),
+      categories: await db.category.toArray(),
+    }),
+    [],
+  )
+  const addToKitchen = useAddToKitchen(places)
   const products = useProducts()
   const stats = useProductStats()
-  const ingredients = useIngredients()
-  const categories = useCategories()
   const icons = useIconLookup()
-  const addToKitchen = useAddToKitchen()
 
-  const steps = useMemo(() => fillSteps(locations), [locations])
+  const steps = useMemo(() => fillSteps(places?.locations ?? []), [places])
   const [index, setIndex] = useState(0)
   const [added, setAdded] = useState<Added[]>([])
   const [query, setQuery] = useState('')
@@ -59,11 +62,11 @@ export function FillKitchenPage() {
     () => ({
       products,
       stats,
-      ingredients: new Map(ingredients.map((i) => [i.id, i])),
-      ingredientsBySlug: new Map(ingredients.map((i) => [i.slug, i])),
-      categories: new Map(categories.map((c) => [c.id, c])),
+      ingredients: new Map((catalog?.ingredients ?? []).map((i) => [i.id, i])),
+      ingredientsBySlug: new Map((catalog?.ingredients ?? []).map((i) => [i.slug, i])),
+      categories: new Map((catalog?.categories ?? []).map((c) => [c.id, c])),
     }),
-    [products, stats, ingredients, categories],
+    [products, stats, catalog],
   )
   const tiles = useMemo(() => (step ? shelfTiles(step, ctx) : []), [step, ctx])
   const shown = matchTiles(tiles, query)
@@ -109,6 +112,14 @@ export function FillKitchenPage() {
     else if (n > 0) toast({ title: `Kept ${n} in the Kitchen`, tone: 'success' })
   }
 
+  if (!places || !catalog)
+    return (
+      <Shell onClose={() => leave('/kitchen', false)} stepNo={0} total={0}>
+        <p className="t-body-sm m-0 text-ink-muted" role="status">
+          Opening your kitchen…
+        </p>
+      </Shell>
+    )
   if (!step)
     return (
       <Shell onClose={() => leave('/kitchen', false)} stepNo={0} total={0}>
@@ -136,7 +147,28 @@ export function FillKitchenPage() {
   }
 
   return (
-    <Shell onClose={() => leave('/kitchen', false)} stepNo={at + 1} total={steps.length}>
+    <Shell
+      onClose={() => leave('/kitchen', false)}
+      stepNo={at + 1}
+      total={steps.length}
+      inert={scanning}
+      overlay={
+        scanning && (
+          <FillScanner
+            stepTitle={step.title}
+            scans={stepScans}
+            onAdd={(picked, size) => put(picked, 'scan', undefined, size)}
+            onUndo={takeBack}
+            onClose={() => setScanning(false)}
+            onTypeInstead={() => {
+              setScanning(false)
+              setQuery('')
+              setField((f) => ({ key: f.key + 1, focus: true }))
+            }}
+          />
+        )
+      }
+    >
       <div className="flex gap-1.5" aria-hidden>
         {steps.map((s, i) => (
           <span
@@ -275,20 +307,6 @@ export function FillKitchenPage() {
             : `Next: ${steps[at + 1]?.title}`}
         </Button>
       </div>
-
-      {scanning && (
-        <FillScanner
-          stepTitle={step.title}
-          scans={stepScans}
-          onAdd={(picked, size) => put(picked, 'scan', undefined, size)}
-          onUndo={takeBack}
-          onClose={() => setScanning(false)}
-          onTypeInstead={() => {
-            setScanning(false)
-            setField((f) => ({ key: f.key + 1, focus: true }))
-          }}
-        />
-      )}
     </Shell>
   )
 }
@@ -297,11 +315,16 @@ function Shell({
   onClose,
   stepNo,
   total,
+  inert = false,
+  overlay,
   children,
 }: {
   onClose: () => void
   stepNo: number
   total: number
+  /** The scanner is open over it: nothing here takes focus or clicks. */
+  inert?: boolean
+  overlay?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -310,7 +333,10 @@ function Shell({
       id="fill-kitchen"
       className="fixed inset-0 z-40 overflow-y-auto bg-bg md:static md:z-auto md:overflow-visible"
     >
-      <div className="mx-auto flex w-full max-w-[560px] flex-col gap-4 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-[120px]">
+      <div
+        inert={inert}
+        className="mx-auto flex w-full max-w-[560px] flex-col gap-4 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-[120px]"
+      >
         <header className="flex items-center justify-between">
           <button
             type="button"
@@ -327,6 +353,7 @@ function Shell({
         </header>
         {children}
       </div>
+      {overlay}
     </div>
   )
 }

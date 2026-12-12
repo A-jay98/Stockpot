@@ -111,7 +111,10 @@ const STEP_DEFS: StepDef[] = [
 
 /** Categories that belong on the Spices & oils shelf rather than the pantry's. */
 const SPICE_CATEGORIES = new Set(['spices-condiments', 'oils-sauces'])
-const SPICE_PLACE = /spice|oil|condiment/i
+const SPICE_PLACE = /\b(spices?|oils?|condiments?)\b/i
+/** A cupboard-like place named for spices or oils (never a fridge or freezer). */
+const spicePlace = (l: Location) =>
+  l.kind !== 'fridge' && l.kind !== 'freezer' && SPICE_PLACE.test(l.name)
 
 export type FillStep = {
   id: StepId
@@ -126,8 +129,8 @@ const bySort = (locs: Location[]) =>
 
 /**
  * The shelves this household can fill, in order. A shelf whose kind of place the household
- * doesn't have is left out (no freezer, no Freezer step); Spices & oils prefers a place named
- * for them, else the pantry, else the first place.
+ * doesn't have is left out (no freezer, no Freezer step); Spices & oils prefers a cupboard
+ * named for them, else the pantry.
  */
 export function fillSteps(locations: Location[]): FillStep[] {
   const locs = bySort(locations)
@@ -135,10 +138,9 @@ export function fillSteps(locations: Location[]): FillStep[] {
   for (const d of STEP_DEFS) {
     const location =
       d.id === 'spices'
-        ? (locs.find((l) => SPICE_PLACE.test(l.name)) ??
-          locs.find((l) => l.kind === 'pantry') ??
-          locs[0])
-        : locs.find((l) => l.kind === d.kind && !(d.kind === 'pantry' && SPICE_PLACE.test(l.name)))
+        ? (locs.find(spicePlace) ?? locs.find((l) => l.kind === 'pantry'))
+        : (locs.find((l) => l.kind === d.kind && !spicePlace(l)) ??
+          locs.find((l) => l.kind === d.kind))
     if (location) out.push({ id: d.id, title: d.title, location, seeds: d.seeds })
   }
   return out

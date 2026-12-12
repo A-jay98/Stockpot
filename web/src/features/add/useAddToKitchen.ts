@@ -5,7 +5,12 @@ import type { LocationKind, Product, StockLevel } from '../../offline/replica'
 import { useProducts } from '../catalog/hooks'
 import type { PickedItem } from '../catalog/picked'
 import { today } from '../inventory/dates'
-import { homeLocation, locationOfKind, usePlaceContext } from '../inventory/place'
+import {
+  homeLocation,
+  locationOfKind,
+  type PlaceContext,
+  usePlaceContext,
+} from '../inventory/place'
 import { productNamed } from '../shopping/items'
 import '../inventory/commands' // reducers
 
@@ -31,9 +36,11 @@ export type AddToKitchen = (picked: PickedItem, extras?: KitchenExtras) => Kitch
  * "Some" (a full level; never the usual pack size), and the expiry is estimated unless a date was typed. Writes no aliases.
  * Nothing happens (undefined) until the household has a place to put things.
  */
-export function useAddToKitchen(): AddToKitchen {
+export function useAddToKitchen(placeContext?: PlaceContext): AddToKitchen {
   const products = useProducts()
-  const places = usePlaceContext()
+  const own = usePlaceContext()
+  // A caller that already waits for the places passes them, so the first add can't miss them.
+  const places = placeContext ?? own
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
 
   return (picked, extras = {}) => {

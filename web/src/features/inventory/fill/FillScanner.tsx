@@ -74,6 +74,25 @@ export function FillScanner({ stepTitle, scans, onAdd, onUndo, onClose, onTypeIn
     setNamed(undefined)
   }, [scan, state, hit, onAdd])
 
+  // Focus moves in on open (the close button) and back to what opened it on close.
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const closeNow = useRef(onClose)
+  closeNow.current = onClose
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeNow.current()
+    }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [])
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeRef.current?.focus()
+    return () => {
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [])
+
   const last = scans[scans.length - 1]
   const naming = !!scan && !hit && state.status === 'unknown'
 
@@ -86,6 +105,7 @@ export function FillScanner({ stepTitle, scans, onAdd, onUndo, onClose, onTypeIn
     >
       <div className="flex items-center justify-between px-4 pt-[max(20px,env(safe-area-inset-top))] pb-2">
         <button
+          ref={closeRef}
           type="button"
           onClick={onClose}
           aria-label="Close scanner"
@@ -115,7 +135,6 @@ export function FillScanner({ stepTitle, scans, onAdd, onUndo, onClose, onTypeIn
       />
       <section
         aria-label="Last scan"
-        aria-live="polite"
         className="flex flex-col gap-3 rounded-t-[24px] bg-[#151C25] px-4 pt-4 pb-[max(28px,env(safe-area-inset-bottom))]"
       >
         {naming && state.status === 'unknown' ? (
@@ -147,7 +166,7 @@ export function FillScanner({ stepTitle, scans, onAdd, onUndo, onClose, onTypeIn
             Looking it up…
           </p>
         ) : last ? (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3" role="status">
             <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-[#12301F] text-[#62CC8F]">
               <Check aria-hidden className="size-5" />
             </span>
@@ -166,7 +185,9 @@ export function FillScanner({ stepTitle, scans, onAdd, onUndo, onClose, onTypeIn
             </button>
           </div>
         ) : (
-          <p className="m-0 text-[14px] text-[#93A1B2]">Nothing scanned on this shelf yet.</p>
+          <p className="m-0 text-[14px] text-[#93A1B2]" role="status">
+            Nothing scanned on this shelf yet.
+          </p>
         )}
         {problem && (
           <p className="m-0 text-[14px] text-[#FFB4A8]" role="alert">
