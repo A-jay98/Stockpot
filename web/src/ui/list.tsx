@@ -47,7 +47,7 @@ export function ListItem({
   const content = (
     <>
       {leading && (
-        <span className="grid size-[38px] shrink-0 place-items-center rounded-[10px] bg-surface-2 text-ink-muted [&_svg]:size-[19px]">
+        <span className="flex size-[38px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-surface-2 text-ink-muted [&_svg]:size-[19px]">
           {leading}
         </span>
       )}
