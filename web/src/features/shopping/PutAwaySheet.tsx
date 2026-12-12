@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { v7 as uuidv7 } from 'uuid'
-import { dispatch } from '../../offline/outbox'
 import type { Location, Product } from '../../offline/replica'
 import { Button, Input, Sheet, SheetContent, Switch } from '../../ui'
 import { useNoExpiry } from '../inventory/foodRules'
 import { homeLocation, usePlaceContext } from '../inventory/place'
-import { productPick, type Row } from './items'
+import type { Row } from './items'
+import { putAwayRows } from './putAway'
 
 type Props = {
   open: boolean
@@ -37,33 +36,22 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
     keeps[r.id] ?? (!r.expiresOn && !!r.product && !!keepers?.has(r.product.id))
 
   const confirm = async () => {
-    for (const r of rows) {
-      const none = keepsOf(r)
-      // The date as shown: picked here, else the best before saved while scanning ('' = cleared).
-      const date = none ? '' : (expiry[r.id] ?? r.expiresOn ?? '')
-      // Cleared here: forget the saved one too, or the server falls back to it.
-      if (!date && r.expiresOn)
-        await dispatch('shopping.item.update', { id: r.id, expiresOn: null })
-      // The spot as shown; the server remembers it as this user's pick for next time.
-      const locationId = spotOf(r)
-      await dispatch('shopping.item.check', {
-        id: r.id,
-        ...(storeId ? { storeId } : {}),
-        ...productPick(r, products, uuidv7),
-        inventory: {
-          stockItemId: uuidv7(),
-          ...(locationId ? { locationId } : {}),
-          ...(date ? { expiresOn: date } : {}),
-          ...(none
-            ? { expiryKind: 'none' as const }
-            : !date && r.product && keepers?.has(r.product.id)
-              ? { expiryKind: 'estimated' as const } // switched off against the rules
-              : {}),
-        },
-      })
-    }
-    // Only the items just moved leave the list; one the server rejects stays visible.
-    for (const r of rows) await dispatch('shopping.item.delete', { id: r.id })
+    await putAwayRows(
+      rows,
+      (r) => {
+        const none = keepsOf(r)
+        return {
+          // The spot as shown; the server remembers it as this user's pick for next time.
+          locationId: spotOf(r),
+          // The date as shown: picked here, else the best before saved while scanning.
+          expiresOn: none ? '' : (expiry[r.id] ?? r.expiresOn ?? ''),
+          noExpiry: none,
+          expiresAfterAll: !none && !!r.product && !!keepers?.has(r.product.id),
+        }
+      },
+      products,
+      storeId,
+    )
     onOpenChange(false)
   }
 

@@ -562,7 +562,7 @@ func (s *Server) ListHouseholdMembers(ctx context.Context, _ ListHouseholdMember
 	}
 	out := make(ListHouseholdMembers200JSONResponse, len(ms))
 	for i, m := range ms {
-		out[i] = HouseholdMember{Id: m.ID, DisplayName: m.DisplayName, Role: HouseholdRole(m.Role)}
+		out[i] = HouseholdMember{Id: m.ID, DisplayName: m.DisplayName, Role: HouseholdRole(m.Role), SharesShopping: m.SharesShopping}
 	}
 	return out, nil
 }

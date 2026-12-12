@@ -184,6 +184,7 @@ type Capture struct {
 	CommittedAt *time.Time
 	CommittedBy *uuid.UUID
 	UndoneAt    *time.Time
+	TripID      *uuid.UUID
 }
 
 type CaptureLine struct {
@@ -411,11 +412,12 @@ type LocationPref struct {
 }
 
 type Membership struct {
-	UserID      uuid.UUID
-	HouseholdID uuid.UUID
-	Role        string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	UserID                uuid.UUID
+	HouseholdID           uuid.UUID
+	Role                  string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	ShareShoppingPresence bool
 }
 
 type Notification struct {
@@ -771,6 +773,7 @@ type ShoppingTrip struct {
 	UserID      uuid.UUID
 	StartedAt   time.Time
 	FinishedAt  *time.Time
+	Shared      bool
 }
 
 type StockEvent struct {

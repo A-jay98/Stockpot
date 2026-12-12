@@ -3824,7 +3824,7 @@ components:
         recipeId is set. The member who added it is taken from the session.
     HouseholdMember:
       type: object
-      required: [id, displayName, role]
+      required: [id, displayName, role, sharesShopping]
       properties:
         id:
           type: string
@@ -3833,6 +3833,9 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/HouseholdRole"
+        sharesShopping:
+          type: boolean
+          description: They opted in to "Show when I'm shopping" (others see their open trips).
     HouseholdMembership:
       type: object
       required: [householdId, name, role]
@@ -4308,6 +4311,7 @@ components:
         - $ref: "#/components/schemas/CmdShoppingTripStart"
         - $ref: "#/components/schemas/CmdShoppingTripFinish"
         - $ref: "#/components/schemas/CmdShoppingTripSetStore"
+        - $ref: "#/components/schemas/CmdShoppingPresenceSet"
         - $ref: "#/components/schemas/CmdRecipeCreate"
         - $ref: "#/components/schemas/CmdRecipeVersionCreate"
         - $ref: "#/components/schemas/CmdRecipeVersionRestore"
@@ -4375,6 +4379,7 @@ components:
           shopping.trip.start: "#/components/schemas/CmdShoppingTripStart"
           shopping.trip.finish: "#/components/schemas/CmdShoppingTripFinish"
           shopping.trip.set_store: "#/components/schemas/CmdShoppingTripSetStore"
+          shopping.presence.set: "#/components/schemas/CmdShoppingPresenceSet"
           recipe.create: "#/components/schemas/CmdRecipeCreate"
           recipe.version.create: "#/components/schemas/CmdRecipeVersionCreate"
           recipe.version.restore: "#/components/schemas/CmdRecipeVersionRestore"
@@ -4620,6 +4625,14 @@ components:
               type: string
               format: uuid
               nullable: true
+            tripId:
+              type: string
+              format: uuid
+              nullable: true
+              description: |
+                Receipts only: the shopping trip it was snapped for. Its lines
+                are paired with what was ticked in the trip, and a paired line
+                updates that item instead of adding new stock.
             lines:
               type: array
               maxItems: 200
@@ -5814,6 +5827,31 @@ components:
               type: string
               format: uuid
               nullable: true
+    CmdShoppingPresenceSet:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [shopping.presence.set]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [share]
+          description: |
+            "Show when I'm shopping" for the active household (off by
+            default). Applies to the user's open trip right away and to
+            every trip they start; other members see only shared trips.
+          properties:
+            share:
+              type: boolean
     CmdRecipeCreate:
       type: object
       required: [id, type, payload, clientTime]

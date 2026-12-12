@@ -228,3 +228,18 @@ func ForgetCapturePurchases(ctx context.Context, tx pgx.Tx, hh uuid.UUID, lines 
 	}
 	return nil
 }
+
+// CorrectPurchase gives the purchase a ticked item logged the amount (and,
+// when known, the store) its receipt says, and refreshes the product's stats.
+func CorrectPurchase(ctx context.Context, tx pgx.Tx, hh, item uuid.UUID, store *uuid.UUID, qty, unit string) error {
+	var product uuid.UUID
+	err := tx.QueryRow(ctx, `UPDATE purchase SET qty = $3::text::numeric, unit = $4, store_id = coalesce($5, store_id)
+		WHERE household_id = $1 AND shopping_item_id = $2 RETURNING product_id`, hh, item, qty, unit, store).Scan(&product)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return recompute(ctx, tx, hh, product)
+}

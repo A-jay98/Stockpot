@@ -74,7 +74,10 @@ type Create struct {
 	BlobRefs  []string   `json:"blobRefs"`
 	InputText *string    `json:"inputText"`
 	StoreID   *uuid.UUID `json:"storeId"`
-	Lines     []Line     `json:"lines"`
+	// TripID: a receipt snapped for a shopping trip, reviewed against what
+	// was ticked in it (receipts only).
+	TripID *uuid.UUID `json:"tripId"`
+	Lines  []Line     `json:"lines"`
 }
 
 // LineUpdate is capture.line.update: last-writer-wins fix of one line.
@@ -372,6 +375,23 @@ func (s *Service) create(ctx context.Context, tx pgx.Tx, p Create) error {
 	if err := checkOwned(ctx, tx, hh, "store", p.StoreID, "store"); err != nil {
 		return err
 	}
+	if p.TripID != nil {
+		if p.Kind != KindReceipt {
+			return commands.Invalid("only receipts belong to a trip")
+		}
+		var tripStore *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT store_id FROM shopping_trip WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`,
+			*p.TripID, hh).Scan(&tripStore)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return commands.Invalid("unknown trip")
+		}
+		if err != nil {
+			return err
+		}
+		if p.StoreID == nil {
+			p.StoreID = tripStore
+		}
+	}
 	refs := p.BlobRefs
 	if refs == nil {
 		refs = []string{}
@@ -421,9 +441,9 @@ func (s *Service) create(ctx context.Context, tx pgx.Tx, p Create) error {
 	if pr := identity.PrincipalFrom(ctx); pr != nil {
 		by = &pr.UserID
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO capture (id, household_id, kind, status, blob_refs, input_text, store_id, purchased_at, error, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		p.ID, hh, p.Kind, status, refs, input, p.StoreID, commands.ClientTime(ctx), errJSON, by); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO capture (id, household_id, kind, status, blob_refs, input_text, store_id, purchased_at, error, created_by, trip_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		p.ID, hh, p.Kind, status, refs, input, p.StoreID, commands.ClientTime(ctx), errJSON, by, p.TripID); err != nil {
 		return err
 	}
 	for i, l := range p.Lines {
@@ -601,6 +621,13 @@ func (s *Service) lineUpdate(ctx context.Context, tx pgx.Tx, p LineUpdate) error
 	}
 	if _, err := tx.Exec(ctx, "UPDATE capture_line SET "+strings.Join(cols, ", ")+" WHERE id = $1", append([]any{p.ID}, args...)...); err != nil {
 		return err
+	}
+	if picked || p.IngredientID.Set {
+		// A trip receipt's line that now names another product may pair
+		// with another ticked item.
+		if err := Reconcile(ctx, tx, hh, capture); err != nil {
+			return err
+		}
 	}
 	return refreshSummary(ctx, tx, capture)
 }

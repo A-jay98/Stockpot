@@ -94,8 +94,10 @@ func (h *handlers) tripStart(ctx context.Context, tx pgx.Tx, p TripStart) error 
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO shopping_trip (id, household_id, store_id, list_id, user_id, started_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`, p.ID, hh, p.StoreID, p.ListID, pr.UserID, at)
+	// The trip is shared (others see "<name> is shopping at <store>") only if the user opted in.
+	_, err = tx.Exec(ctx, `INSERT INTO shopping_trip (id, household_id, store_id, list_id, user_id, started_at, shared)
+		VALUES ($1, $2, $3, $4, $5, $6, coalesce((SELECT share_shopping_presence FROM membership
+			WHERE user_id = $5 AND household_id = $2), false))`, p.ID, hh, p.StoreID, p.ListID, pr.UserID, at)
 	return err
 }
 

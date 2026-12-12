@@ -2716,6 +2716,8 @@ export interface components {
             id: string;
             displayName: string;
             role: components["schemas"]["HouseholdRole"];
+            /** @description They opted in to "Show when I'm shopping" (others see their open trips). */
+            sharesShopping: boolean;
         };
         HouseholdMembership: {
             /** Format: uuid */
@@ -2974,7 +2976,7 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"];
         /**
          * @description Split a line into portions (tag capture): `parts` items in
          *     `locationId` (else the line's location), sharing the amount equally,
@@ -3076,6 +3078,13 @@ export interface components {
                 inputText?: string | null;
                 /** Format: uuid */
                 storeId?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Receipts only: the shopping trip it was snapped for. Its lines
+                 *     are paired with what was ticked in the trip, and a paired line
+                 *     updates that item instead of adding new stock.
+                 */
+                tripId?: string | null;
                 lines?: components["schemas"]["CaptureLineInput"][];
             };
         };
@@ -3773,6 +3782,25 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 storeId?: string | null;
+            };
+        };
+        CmdShoppingPresenceSet: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "shopping.presence.set";
+            /** Format: date-time */
+            clientTime: string;
+            /**
+             * @description "Show when I'm shopping" for the active household (off by
+             *     default). Applies to the user's open trip right away and to
+             *     every trip they start; other members see only shared trips.
+             */
+            payload: {
+                share: boolean;
             };
         };
         CmdRecipeCreate: {

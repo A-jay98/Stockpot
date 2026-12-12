@@ -5,6 +5,7 @@ import type { components } from '../../api/schema'
 export type Member = components['schemas']['HouseholdMember']
 
 import { lastMe } from '../auth/session'
+import { sharePresence } from './presence'
 
 /** Per household, so a switch or another account never shows someone else's names. */
 const cacheKey = () => `stockpot.members.${lastMe.get()?.activeHouseholdId ?? 'none'}`
@@ -22,6 +23,8 @@ function cached(): Member[] | undefined {
 
 async function fetchMembers(): Promise<Member[]> {
   const ms = await unwrap(api.GET('/v1/household/members'))
+  const mine = Array.isArray(ms) ? ms.find((m) => m.id === lastMe.get()?.user.id) : undefined
+  if (mine) sharePresence.adopt(!!mine.sharesShopping)
   try {
     localStorage.setItem(cacheKey(), JSON.stringify(ms))
   } catch {

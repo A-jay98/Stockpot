@@ -128,3 +128,58 @@ func UndoCaptureItem(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID 
 		ID: eventID, Item: item, Kind: "discard", Delta: delta(true, qty, portions), From: loc, Reason: ptr("capture_undo"), Capture: &capture,
 	})
 }
+
+// CorrectAmount gives an item the amount a receipt says it was bought in (a
+// shopping trip's item put away before its receipt was read: "was × 2" →
+// "3 lb"). Only an exact-amount item nobody has used, moved or changed since
+// it was added is corrected; it reports whether it changed.
+func CorrectAmount(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID, qty, unit string, capture uuid.UUID) (bool, error) {
+	var (
+		kind    string
+		cur     *string
+		curUnit *string
+	)
+	err := tx.QueryRow(ctx, `SELECT amount_kind, quantity::text, unit FROM stock_item
+		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, item, hh).Scan(&kind, &cur, &curUnit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // used up meanwhile
+	}
+	if err != nil {
+		return false, err
+	}
+	if kind != "exact" {
+		return false, nil
+	}
+	var touched bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_event WHERE stock_item_id = $1 AND kind <> 'add')`, item).Scan(&touched); err != nil {
+		return false, err
+	}
+	if touched {
+		return false, nil
+	}
+	next := Amount{Kind: "exact", Quantity: &qty, Unit: &unit}
+	if err := next.validate(false); err != nil {
+		return false, nil // an amount the receipt got wrong: keep what was put away
+	}
+	var same bool
+	if err := tx.QueryRow(ctx, `SELECT $1::text IS NOT DISTINCT FROM $3::text AND $2::text::numeric IS NOT DISTINCT FROM $4::text::numeric`,
+		unit, qty, curUnit, cur).Scan(&same); err != nil {
+		return false, err
+	}
+	if same {
+		return false, nil
+	}
+	// The change in the item's unit; unknown when the unit changed too.
+	var d *string
+	if cur != nil && curUnit != nil && *curUnit == unit {
+		if err := tx.QueryRow(ctx, `SELECT ($1::text::numeric - $2::text::numeric)::text`, qty, *cur).Scan(&d); err != nil {
+			return false, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE stock_item SET quantity = $2::text::numeric, unit = $3 WHERE id = $1`, item, qty, unit); err != nil {
+		return false, err
+	}
+	return true, writeEvent(ctx, tx, hh, event{
+		ID: eventID, Item: item, Kind: "adjust", Delta: d, Unit: &unit, Reason: ptr("receipt"), Capture: &capture,
+	})
+}

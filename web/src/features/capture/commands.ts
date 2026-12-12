@@ -138,6 +138,7 @@ registerReducer(
       committedAt: null,
       committedBy: null,
       undoneAt: null,
+      tripId: p.tripId ?? null,
     })
     let n = 0
     for (const l of (p.lines ?? []) as LineInput[]) await putLine(db, p.id, ++n, l, clientTime)
@@ -234,6 +235,21 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
   const on = today(new Date(at))
   const ticked = new Set<string>()
   for (const e of plan.entries) {
+    // A trip receipt's line paired with a ticked item (reconcile.go): it puts that item away, or
+    // stands for the stock it was already put away as. Never a second item.
+    if (c.tripId && e.line.shoppingItemId) {
+      const s = await db.shopping_item.get(e.line.shoppingItemId)
+      if (!s || s.stockItemId) {
+        await db.capture_line.put({
+          ...e.line,
+          state: 'added',
+          productId: e.productId,
+          stockItemIds: s?.stockItemId ? [s.stockItemId] : [],
+          updatedAt: clientTime,
+        })
+        continue
+      }
+    }
     if (e.newProduct && !(await db.product.get(e.newProduct.id)))
       await applyReducer(
         db,
@@ -288,7 +304,13 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
     }
     await stampEvents(db, events, p.id)
     let shoppingItemId: string | null = null
-    if (p.tickList) {
+    if (c.tripId && e.line.shoppingItemId) {
+      const s = await db.shopping_item.get(e.line.shoppingItemId)
+      if (s) {
+        shoppingItemId = s.id
+        await db.shopping_item.put({ ...s, stockItemId: items[0] ?? null, updatedAt: clientTime })
+      }
+    } else if (p.tickList) {
       const product = await db.product.get(e.productId)
       const open = (await db.shopping_item.toArray())
         .filter((s) => !s.checkedAt && !s.stockItemId && !ticked.has(s.id) && s.productId)
@@ -361,13 +383,11 @@ registerReducer('capture.undo', async (db, p, { clientTime }) => {
     if (l.shoppingItemId && removed.length) {
       const s = await db.shopping_item.get(l.shoppingItemId)
       if (s?.stockItemId && removed.includes(s.stockItemId))
-        await db.shopping_item.put({
-          ...s,
-          checkedAt: null,
-          checkedBy: null,
-          stockItemId: null,
-          updatedAt: clientTime,
-        })
+        await db.shopping_item.put(
+          c.tripId
+            ? { ...s, stockItemId: null, updatedAt: clientTime } // back to the trip's cart
+            : { ...s, checkedAt: null, checkedBy: null, stockItemId: null, updatedAt: clientTime },
+        )
     }
   }
   await db.capture.put({
