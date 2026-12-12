@@ -334,7 +334,9 @@ func (h *handlers) use(ctx context.Context, tx pgx.Tx, hh, session, recipe uuid.
 	if err != nil || !ok {
 		return rec, err // no list left: the stock update still stands
 	}
-	add := shopping.ItemAdd{ID: ts.ID, ListID: list, RecipeID: &recipe}
+	// Used up while cooking: it ran out (the recipe stays linked).
+	out := "out"
+	add := shopping.ItemAdd{ID: ts.ID, ListID: list, RecipeID: &recipe, Origin: &out, OriginStockID: &u.StockItemID}
 	add.ProductID = commands.Opt[uuid.UUID]{Set: true, Value: &used.Product}
 	if ts.Qty != nil {
 		add.Qty = commands.Opt[string]{Set: true, Value: ts.Qty}

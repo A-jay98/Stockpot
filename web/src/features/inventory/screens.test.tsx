@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../offline/db'
@@ -95,24 +95,44 @@ afterEach(async () => {
 
 const outbox = async () => (await db.outbox.toArray()).map((r) => r.type)
 
-test('inventory groups by place, sorts by expiry, searches and filters', async () => {
+test('kitchen groups by place, sorts by expiry, searches and filters', async () => {
   const user = userEvent.setup()
   renderApp('/kitchen')
   const fridge = await screen.findByRole('region', { name: 'Fridge' })
   expect(
     within(fridge)
-      .getAllByRole('listitem')
+      .getAllByRole('link')
       .map((r) => r.textContent?.slice(0, 4)),
   ).toEqual(['Milk', 'Eggs', 'Rice'])
+  expect(within(fridge).getByText('3 items')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Search kitchen' }))
   await user.type(screen.getByRole('textbox', { name: 'Search' }), 'egg')
   expect(within(fridge).getAllByRole('listitem')).toHaveLength(1)
-  await user.clear(screen.getByRole('textbox', { name: 'Search' }))
-  await user.click(screen.getByRole('radio', { name: 'Name' }))
+  await user.click(screen.getByRole('button', { name: 'Close search' }))
+  expect(within(fridge).getAllByRole('listitem')).toHaveLength(3)
+})
+
+test('use soon shows expired and soon items first, with recipes for them', async () => {
+  renderApp('/kitchen')
+  const strip = await screen.findByRole('region', { name: 'Use soon' })
   expect(
-    within(fridge)
-      .getAllByRole('listitem')
-      .map((r) => r.textContent?.slice(0, 4)),
-  ).toEqual(['Eggs', 'Milk', 'Rice'])
+    within(strip)
+      .getAllByRole('link')
+      .map((a) => a.textContent?.slice(0, 4)),
+  ).toEqual(['Reci', 'Milk', 'Eggs'])
+  expect(within(strip).getByRole('link', { name: 'Recipes for these' })).toHaveAttribute(
+    'href',
+    '/cook',
+  )
+})
+
+test('an empty kitchen offers to fill it', async () => {
+  await db.stock_item.clear()
+  renderApp('/kitchen')
+  expect(await screen.findByRole('link', { name: 'Fill your kitchen' })).toHaveAttribute(
+    'href',
+    '/kitchen/fill',
+  )
 })
 
 test('item detail uses one less, marks low and discards, all through the outbox', async () => {
@@ -132,6 +152,111 @@ test('item detail uses one less, marks low and discards, all through the outbox'
     'inventory.stock.discard',
   ])
   expect(await screen.findByRole('heading', { name: 'Kitchen', level: 1 })).toBeInTheDocument()
+})
+
+const swipeLeft = (el: HTMLElement) => {
+  const target = el.closest('[data-swipe-offset]') as HTMLElement
+  fireEvent.pointerDown(target, { pointerId: 1, clientX: 300, clientY: 10, button: 0 })
+  for (let i = 1; i <= 4; i++)
+    fireEvent.pointerMove(target, { pointerId: 1, clientX: 300 - 25 * i, clientY: 10 })
+  fireEvent.pointerUp(target, { pointerId: 1, clientX: 200, clientY: 10 })
+}
+
+const withList = async (onList: string[] = []) => {
+  await db.shopping_list.put({ ...base, id: 'list-1', name: 'Shopping', sort: 1 })
+  await db.shopping_item.bulkPut(
+    onList.map((productId, i) => ({
+      ...base,
+      id: `si-${i}`,
+      listId: 'list-1',
+      productId,
+      text: productId,
+      qty: null,
+      unit: null,
+      categoryId: null,
+      storeIds: [],
+      note: null,
+      sort: i,
+      checkedAt: null,
+      checkedBy: null,
+      stockItemId: null,
+    })),
+  )
+}
+const row = async (name: string) =>
+  within(await screen.findByRole('region', { name: 'Fridge' })).findByRole('link', {
+    name: new RegExp(`^${name}`),
+  })
+/** The toast text (Radix also copies it into a live region). */
+const toasted = async (text: string) =>
+  expect((await screen.findAllByText(text)).length).toBeGreaterThan(0)
+const listed = async () => (await db.shopping_item.toArray()).map((i) => i.productId)
+
+test('swipe left, Low: marks it low and puts it on the List; Undo takes both back', async () => {
+  await withList()
+  const user = userEvent.setup()
+  renderApp('/kitchen')
+  swipeLeft(await row('Eggs'))
+  await user.click(await screen.findByRole('button', { name: 'Low' }))
+  await toasted('Eggs is low · added to List')
+  await waitFor(async () => expect((await db.stock_item.get('s-eggs'))?.low).toBe(true))
+  expect(await listed()).toEqual(['p-eggs'])
+
+  await user.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1) as HTMLElement)
+  await waitFor(async () => expect((await db.stock_item.get('s-eggs'))?.low).toBe(false))
+  expect(await listed()).toEqual([])
+  expect(await outbox()).toEqual([
+    'inventory.stock.mark_low',
+    'shopping.item.add',
+    'shopping.item.delete',
+    'inventory.stock.unmark_low',
+  ])
+})
+
+test('swipe left, Out: finishes the item and lists it; Undo restores it as it was', async () => {
+  await withList()
+  const user = userEvent.setup()
+  renderApp('/kitchen')
+  swipeLeft(await row('Eggs'))
+  await user.click(await screen.findByRole('button', { name: 'Out' }))
+  await toasted('Eggs is out · added to List')
+  await waitFor(async () => expect(await db.stock_item.get('s-eggs')).toBeUndefined())
+  expect(await listed()).toEqual(['p-eggs'])
+
+  await user.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1) as HTMLElement)
+  await waitFor(async () =>
+    expect(await db.stock_item.get('s-eggs')).toMatchObject({ quantity: '12', unit: 'ea' }),
+  )
+  expect(await listed()).toEqual([])
+  const rows = await db.outbox.toArray()
+  const used = rows.find((r) => r.type === 'inventory.stock.use_up')?.payload as { eventId: string }
+  expect(rows.find((r) => r.type === 'inventory.stock.restore')?.payload).toMatchObject({
+    id: 's-eggs',
+    of: used.eventId,
+  })
+  expect(await row('Eggs')).toBeInTheDocument()
+})
+
+test('Low on something already on the List does not add it twice', async () => {
+  await withList(['p-rice'])
+  const user = userEvent.setup()
+  renderApp('/kitchen')
+  swipeLeft(await row('Rice'))
+  await user.click(await screen.findByRole('button', { name: 'Out' }))
+  await toasted('Rice is out · already on the List')
+  await waitFor(async () => expect(await db.stock_item.get('s-rice')).toBeUndefined())
+  expect(await listed()).toEqual(['p-rice'])
+  expect(await outbox()).toEqual(['inventory.stock.use_up'])
+})
+
+test('the item page offers Ran out, the same as the swipe', async () => {
+  await withList()
+  const user = userEvent.setup()
+  renderApp('/kitchen/s-milk')
+  await user.click(await screen.findByRole('button', { name: 'Ran out' }))
+  await toasted('Milk is out · added to List')
+  expect(await screen.findByRole('heading', { name: 'Kitchen', level: 1 })).toBeInTheDocument()
+  expect(await listed()).toEqual(['p-milk'])
 })
 
 type SplitPayload = { all: boolean; parts: { quantity?: string; portions?: number }[] }

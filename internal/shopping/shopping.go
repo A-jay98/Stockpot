@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,11 +65,19 @@ type ItemAdd struct {
 	IngredientID *uuid.UUID `json:"ingredientId"`
 	// RecipeID is the recipe the item is for ("Missing to list").
 	RecipeID *uuid.UUID `json:"recipeId"`
+	// Origin says why it is on the list (see Origins); absent = "manual", or
+	// "recipe" when RecipeID is set. OriginStockID is the stock item that ran
+	// low or out. The adder (added_by) always comes from the session.
+	Origin        *string    `json:"origin"`
+	OriginStockID *uuid.UUID `json:"originStockId"`
 	// RememberAmount: the unit (and quantity) were chosen by hand, so they
 	// become the product's defaults for the next add.
 	RememberAmount bool `json:"rememberAmount"`
 	ItemFields
 }
+
+// Origins are the reasons an item can be on the list.
+var Origins = []string{"manual", "recipe", "low", "out", "staple", "capture"}
 
 // ItemUpdate is shopping.item.update.
 type ItemUpdate struct {
@@ -345,20 +354,33 @@ func (h *handlers) itemAdd(ctx context.Context, tx pgx.Tx, p ItemAdd) error {
 			p.RecipeID = nil
 		}
 	}
+	origin, err := itemOrigin(ctx, tx, hh, &p)
+	if err != nil {
+		return err
+	}
 	cols, args := itemCols(&p.ItemFields, []any{p.ID, hh, p.ListID})
 	names := []string{"id", "household_id", "list_id"}
 	vals := []string{"$1", "$2", "$3"}
+	extra := func(name string, v any) {
+		args = append(args, v)
+		names, vals = append(names, name), append(vals, fmt.Sprintf("$%d", len(args)))
+	}
+	extra("origin", origin)
+	if pr := identity.PrincipalFrom(ctx); pr != nil {
+		extra("added_by", pr.UserID)
+	}
+	if p.OriginStockID != nil {
+		extra("origin_stock_id", *p.OriginStockID)
+	}
 	for _, c := range cols {
 		name, rest, _ := strings.Cut(c, " = ")
 		names, vals = append(names, name), append(vals, rest)
 	}
 	if p.RecipeID != nil {
-		args = append(args, *p.RecipeID)
-		names, vals = append(names, "recipe_id"), append(vals, fmt.Sprintf("$%d", len(args)))
+		extra("recipe_id", *p.RecipeID)
 	}
 	if p.Sort != nil {
-		args = append(args, *p.Sort)
-		names, vals = append(names, "sort"), append(vals, fmt.Sprintf("$%d", len(args)))
+		extra("sort", *p.Sort)
 	} else {
 		names, vals = append(names, "sort"), append(vals, "(SELECT coalesce(max(sort), 0) + 10 FROM shopping_item WHERE list_id = $3)")
 	}
@@ -375,6 +397,42 @@ func (h *handlers) itemAdd(ctx context.Context, tx pgx.Tx, p ItemAdd) error {
 		return catalog.FillBuyUnits(ctx, tx, *p.ProductID.Value)
 	}
 	return nil
+}
+
+// itemOrigin validates p's origin and its stock link, returning the origin to
+// store. A stock item that is gone (hard-deleted) only drops the link, so a
+// queued "ran out" add isn't lost; another household's is refused.
+func itemOrigin(ctx context.Context, tx pgx.Tx, hh uuid.UUID, p *ItemAdd) (string, error) {
+	origin := "manual"
+	if p.RecipeID != nil {
+		origin = "recipe"
+	}
+	if p.Origin != nil {
+		if !slices.Contains(Origins, *p.Origin) {
+			return "", commands.Invalid("unknown origin")
+		}
+		origin = *p.Origin
+	}
+	if origin == "recipe" && p.RecipeID == nil {
+		origin = "manual" // the recipe was deleted meanwhile (see itemAdd)
+	}
+	if p.OriginStockID == nil {
+		return origin, nil
+	}
+	if origin != "low" && origin != "out" {
+		return "", commands.Invalid("originStockId needs origin low or out")
+	}
+	var owner uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT household_id FROM stock_item WHERE id = $1`, *p.OriginStockID).Scan(&owner)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		p.OriginStockID = nil
+	case err != nil:
+		return "", err
+	case owner != hh:
+		return "", commands.Invalid("unknown stock item")
+	}
+	return origin, nil
 }
 
 func (h *handlers) itemUpdate(ctx context.Context, tx pgx.Tx, p ItemUpdate) error {

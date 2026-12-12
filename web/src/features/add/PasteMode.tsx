@@ -41,6 +41,7 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
   const addToList = useAddToList()
   const addToKitchen = useAddToKitchen()
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const ingredientById = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients])
 
   // Ingredient names with "and" in them are one item ("salt and pepper").
   const pairs = useMemo(
@@ -56,7 +57,7 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
   const count = useMemo(() => splitItems(text, pairs).filter((s) => s.trim()).length, [text, pairs])
 
   const review = () => {
-    setRows(reviewPaste(text, index, productById, today(), pairs))
+    setRows(reviewPaste(text, index, productById, ingredientById, today(), pairs))
     setAsNew(new Set())
   }
 

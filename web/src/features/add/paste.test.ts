@@ -68,13 +68,14 @@ const products = [prod('p-tooth', 'Toothpaste'), prod('p-oat', 'Oat milk')]
 const ingredients = [ing('i-cilantro', 'Cilantro')]
 const index = buildIndex({ products, ingredients, stats: [], stores: [] })
 const byId = new Map(products.map((p) => [p.id, p]))
+const ingById = new Map(ingredients.map((i) => [i.id, i]))
 /** The row at `i`, failing the test when it isn't there. */
 const at = (rows: (PasteRow | undefined)[], i: number): PasteRow => {
   const r = rows[i]
   if (!r) throw new Error(`no row ${i}`)
   return r
 }
-const review = (text: string) => reviewPaste(text, index, byId, TODAY, undefined, NOW)
+const review = (text: string) => reviewPaste(text, index, byId, ingById, TODAY, undefined, NOW)
 
 test('review: known, matched and new lines; nothing matched has no ids', () => {
   const rows = review('tooth\n2 onions\noat milk, cilantor')

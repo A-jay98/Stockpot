@@ -161,7 +161,7 @@ test('unmatched text is added as typed, with a leading quantity', async () => {
   })
 })
 
-test('guess chips add an overdue item with its usual store and quantity, then disappear', async () => {
+test('an empty list offers the usual ones: an overdue item goes on with its usual store and quantity with its usual store and quantity, then disappear', async () => {
   const user = userEvent.setup()
   renderApp('/')
   await waitFor(async () =>
@@ -170,7 +170,7 @@ test('guess chips add an overdue item with its usual store and quantity, then di
   await seed()
   const chip = await screen.findByRole('button', { name: 'Mandarins' })
   expect(
-    within(screen.getByRole('region', { name: 'Suggested' })).getByRole('button', {
+    within(screen.getByRole('region', { name: 'Nothing on the list' })).getByRole('button', {
       name: 'Mandarins',
     }),
   ).toBe(chip)
@@ -185,10 +185,11 @@ test('guess chips add an overdue item with its usual store and quantity, then di
     qty: '2',
     unit: 'lb',
     storeIds: ['store-costco'],
+    origin: 'staple',
   })
   expect(await screen.findByText('Mandarins · Kirkland')).toBeInTheDocument()
   await waitFor(() =>
-    expect(screen.queryByRole('region', { name: 'Suggested' })).not.toBeInTheDocument(),
+    expect(screen.queryByRole('region', { name: 'Nothing on the list' })).not.toBeInTheDocument(),
   )
 })
 
@@ -201,7 +202,7 @@ test('ticking items offers to move them to inventory', async () => {
   await seed()
   await user.type(await screen.findByLabelText('Item name'), 'milk{Enter}')
   await user.click(await screen.findByRole('checkbox', { name: 'Check Milk' }))
-  await user.click(await screen.findByRole('button', { name: 'Move 1 to inventory' }))
+  await user.click(await screen.findByRole('button', { name: 'Put away 1' }))
   await user.click(await screen.findByRole('button', { name: 'Add to inventory' }))
   await waitFor(async () =>
     expect((await db.outbox.toArray()).map((r) => r.type)).toEqual([
@@ -233,7 +234,7 @@ test('a typed-in item gets a product when added, offline too', async () => {
   await seed()
   await user.type(await screen.findByLabelText('Item name'), 'Quince{Enter}')
   await user.click(await screen.findByRole('checkbox', { name: 'Check Quince' }))
-  await user.click(await screen.findByRole('button', { name: 'Move 1 to inventory' }))
+  await user.click(await screen.findByRole('button', { name: 'Put away 1' }))
   await user.click(await screen.findByRole('button', { name: 'Add to inventory' }))
   await waitFor(async () => expect(await db.stock_item.count()).toBe(1))
   const add = (await db.outbox.toArray())[0]?.payload as { productId: string }
@@ -317,39 +318,38 @@ test('a partial word picks the suggestion by its name', async () => {
   })
 })
 
-test('a pasted list shows no suggestions, then matches each line by its own name', async () => {
+test('the List’s paste button opens the + sheet’s paste mode; matches keep their own names', async () => {
   const user = userEvent.setup()
   await openList()
   await db.ingredient.put(ingredient('toothpaste', 'Toothpaste', { aliases: ['tooth paste'] }))
-  await user.click(await screen.findByRole('button', { name: 'Add a list' }))
-  const box = await screen.findByLabelText('List')
-  await user.type(box, 'tooth{Enter}2 mand, dragon fruit, toothpast')
+  await user.click(await screen.findByRole('button', { name: 'Paste a list' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Paste a list' })
+  await user.type(within(sheet).getByRole('textbox'), 'tooth{Enter}2 mand, dragon fruit, toothpast')
   expect(screen.queryByRole('list', { name: 'Suggestions' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Match items' }))
-  const items = await screen.findByRole('list', { name: 'Items to add' })
+  await user.click(within(sheet).getByRole('button', { name: 'Review 4 items' }))
+  const items = within(sheet).getByRole('list', { name: 'Items to add' })
   expect(
     within(items)
       .getAllByRole('listitem')
       .map((li) => li.textContent),
   ).toEqual([
-    expect.stringMatching(/^Toothpaste.*You wrote “Tooth”/),
-    expect.stringMatching(/^Mandarins/),
+    expect.stringMatching(/^Tooth.*Toothpaste/),
+    expect.stringMatching(/^Mand.*Mandarins/),
     expect.stringMatching(/^Dragon fruitNew item/),
-    expect.stringMatching(/^Toothpaste.*You wrote “Toothpast”/),
+    expect.stringMatching(/^Toothpast.*Toothpaste/),
   ])
-  // Keep one as typed, drop another.
-  const first = within(items).getAllByRole('listitem')[0] as HTMLElement
-  await user.click(within(first).getByRole('button', { name: 'Keep as typed' }))
-  expect(first).toHaveTextContent('Instead of Toothpaste')
-  await user.click(within(items).getByRole('button', { name: 'Remove Dragon fruit' }))
-  await user.click(screen.getByRole('button', { name: 'Add 3 items' }))
-  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(3))
+  // Add the first one as typed.
+  await user.click(within(items).getByRole('button', { name: /^Tooth: matched to Toothpaste/ }))
+  await user.click(within(sheet).getByRole('button', { name: 'Add 4 to List' }))
+  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(4))
   const adds = (await sent('shopping.item.add')) as { text: string; qty?: string }[]
   expect(adds).toMatchObject([
     { text: 'Tooth' },
     { text: 'Mandarins', qty: '2' },
+    { text: 'Dragon fruit' },
     { text: 'Toothpaste', ingredientId: 'toothpaste' },
   ])
+  expect(adds[0]).not.toHaveProperty('ingredientId')
 })
 
 test('an unsure LLM match asks, and Yes makes it the user match', async () => {
@@ -576,7 +576,7 @@ test('put-away starts where things usually go, and detergent has no expiry', asy
     await user.type(await screen.findByLabelText('Item name'), `${name}{Enter}`)
     await user.click(await screen.findByRole('checkbox', { name: `Check ${name}` }))
   }
-  await user.click(await screen.findByRole('button', { name: 'Move 2 to inventory' }))
+  await user.click(await screen.findByRole('button', { name: 'Put away 2' }))
   // No "other" spot in this household: household goods fall back to the pantry.
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: 'Location for برنج' })).toHaveValue('loc-pantry'),

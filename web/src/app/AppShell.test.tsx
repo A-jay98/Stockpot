@@ -95,7 +95,7 @@ test.each([
   ['/shopping', '/', ''],
   ['/inventory?show=soon', '/kitchen', '?show=soon'],
   ['/inventory/s-1', '/kitchen/s-1', ''],
-  ['/recipes?tab=saved', '/cook', '?tab=saved'],
+  ['/recipes?tab=saved', '/cook/recipes', ''],
   ['/recipes/import?url=x', '/cook/import', '?url=x'],
   ['/add?tab=scan', '/capture', '?tab=scan'],
   ['/add/captures/c-1', '/captures/c-1', ''],

@@ -165,7 +165,15 @@ export type ShoppingItem = Base & {
   tripId?: string | null
   /** Best before picked while scanning in the store; put-away uses it. */
   expiresOn?: string | null
+  /** The member who added it (server: from the session). Null for old items. */
+  addedBy?: string | null
+  /** Why it's on the list; absent on rows synced before the column existed. */
+  origin?: ShoppingOrigin
+  /** The stock item that ran low or out (origin low/out). */
+  originStockId?: string | null
 }
+
+export type ShoppingOrigin = 'manual' | 'recipe' | 'low' | 'out' | 'staple' | 'capture'
 
 export type RecipeSourceKind = 'manual' | 'url' | 'instagram' | 'photo' | 'text' | 'idea'
 

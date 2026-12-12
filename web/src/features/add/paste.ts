@@ -1,4 +1,4 @@
-import type { Product } from '../../offline/replica'
+import type { Ingredient, Product } from '../../offline/replica'
 import { type Draft, matchItems } from '../capture/text/match'
 import { KNOWN_PAIRS, type ParsedItem, parseText } from '../capture/text/parse'
 import type { PickedItem } from '../catalog/picked'
@@ -32,6 +32,7 @@ export function reviewPaste(
   text: string,
   index: Index,
   products: Map<string, Product>,
+  ingredients: Map<string, Ingredient>,
   today: string,
   pairs: Iterable<string> = KNOWN_PAIRS,
   now = Date.now(),
@@ -43,7 +44,8 @@ export function reviewPaste(
     const matchName = draft.productId
       ? products.get(draft.productId)?.name
       : draft.ingredientId
-        ? (draft.name ?? undefined)
+        ? // Its proper name, even when the words were nearly it ("toothpast" is Toothpaste).
+          (ingredients.get(draft.ingredientId)?.name ?? draft.name ?? undefined)
         : undefined
     if (!matchName) return { item: draft.item, typed, status: 'new', draft }
     return {

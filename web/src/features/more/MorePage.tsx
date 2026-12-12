@@ -17,32 +17,50 @@ import {
   UserPlus,
   UserRound,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { AccountSheet } from '../../app/AccountSheet'
 import { Page } from '../../app/Page'
 import { Badge, List, ListItem, Switch } from '../../ui'
 import { useMe } from '../auth/session'
 import { useCaptures } from '../capture/hooks'
+import { InviteSheet } from './InviteSheet'
+import { ReportProblemSheet } from './ReportProblemSheet'
 
 type Row = {
   icon: LucideIcon
   title: ReactNode
   subtitle?: ReactNode
   to?: string
+  onClick?: () => void
   trailing?: ReactNode
 }
 
 const chevron = <ChevronRight className="size-4 text-ink-muted" aria-hidden />
 
-/** One card of rows; a row with `to` is a link, one without is shown but not wired yet. */
+/** One card of rows; a row with `to` is a link, with `onClick` a button, else shown but not wired yet. */
 function Section({ label, rows }: { label: string; rows: Row[] }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
       <h2 className="t-label m-0 px-1 text-ink-muted">{label}</h2>
       <List>
-        {rows.map(({ icon: Icon, title, subtitle, to, trailing }) =>
-          to ? (
+        {rows.map(({ icon: Icon, title, subtitle, to, onClick, trailing }) =>
+          onClick ? (
+            <ListItem
+              key={String(title)}
+              asChild
+              leading={<Icon />}
+              title={title}
+              subtitle={subtitle}
+              trailing={trailing ?? chevron}
+            >
+              <button
+                type="button"
+                onClick={onClick}
+                className="w-full border-0 bg-transparent text-left text-ink"
+              />
+            </ListItem>
+          ) : to ? (
             <ListItem
               key={to}
               asChild
@@ -75,6 +93,8 @@ export function MorePage() {
   const isAdmin = me?.user.systemRole === 'admin'
   const household = me?.households.find((h) => h.householdId === me.activeHouseholdId)
   const toReview = useCaptures().filter((c) => c.status === 'review').length
+  const canInvite = isAdmin || household?.role === 'owner'
+  const [sheet, setSheet] = useState<'invite' | 'report' | null>(null)
 
   return (
     <Page title="More">
@@ -92,7 +112,14 @@ export function MorePage() {
       <Section
         label={household ? `Household · ${household.name}` : 'Household'}
         rows={[
-          { icon: UserPlus, title: 'Invite someone', subtitle: 'Coming soon' },
+          canInvite && household
+            ? {
+                icon: UserPlus,
+                title: 'Invite someone',
+                subtitle: 'A one-time link to join this household',
+                onClick: () => setSheet('invite'),
+              }
+            : { icon: UserPlus, title: 'Invite someone', subtitle: 'Ask the household’s owner' },
           {
             icon: Radio,
             title: 'Show when I’m shopping',
@@ -118,7 +145,7 @@ export function MorePage() {
             }),
           },
           { icon: ScanBarcode, title: 'Scan a barcode', to: '/capture?tab=scan' },
-          { icon: History, title: 'Quick add', to: '/capture' },
+          { icon: History, title: 'Quick add history', to: '/captures' },
         ]}
       />
       <Section
@@ -135,10 +162,24 @@ export function MorePage() {
           { icon: Bell, title: 'Alerts & Telegram', to: '/settings/notifications' },
           { icon: SlidersHorizontal, title: 'Settings', to: '/settings' },
           { icon: Sparkles, title: 'What’s new', to: '/settings/whats-new' },
-          { icon: Flag, title: 'Report a problem', subtitle: 'From any item’s menu for now' },
+          {
+            icon: Flag,
+            title: 'Report a problem',
+            subtitle: 'A wrong unit, match or icon',
+            onClick: () => setSheet('report'),
+          },
           ...(isAdmin ? [{ icon: Shield, title: 'Admin', to: '/admin' }] : []),
         ]}
       />
+      {household && (
+        <InviteSheet
+          open={sheet === 'invite'}
+          onClose={() => setSheet(null)}
+          householdId={household.householdId}
+          householdName={household.name}
+        />
+      )}
+      <ReportProblemSheet open={sheet === 'report'} onClose={() => setSheet(null)} />
       <AccountSheet
         trigger={
           <button

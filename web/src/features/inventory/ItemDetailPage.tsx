@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowLeft,
   Check,
+  CircleSlash,
   Minus,
   PackageOpen,
   Plus,
@@ -33,6 +34,7 @@ import { useIngredients, useLocations } from '../catalog/hooks'
 import { keyLabel, LinkBarcodeSheet, useProductBarcodes } from '../scan/LinkBarcodeSheet'
 import { today as todayOf } from './dates'
 import { type StockRow, useStockEvents, useStockRow } from './hooks'
+import { useLowOut } from './lowOut'
 import { leftAfter, type PartAmount, parsePart, planSplit } from './split'
 import { amountLabel, expiryChip, foodState, kindLabel, levelLabel, unitLabel } from './status'
 
@@ -46,12 +48,13 @@ const eventText = (e: StockEvent, loc: (id: string | null) => string): string =>
     case 'add':
       return `Added ${d.replace('+', '')} to ${loc(e.toLocationId)}`.replace('  ', ' ')
     case 'consume':
-      return `Used ${d.replace('-', '')}`
+      return e.reason === 'used_up' ? 'Ran out' : `Used ${d.replace('-', '')}`
     case 'discard':
       return `Thrown out${e.reason ? ` (${e.reason})` : ''}`
     case 'move':
       return `Moved to ${loc(e.toLocationId)}`
     case 'adjust':
+      if (e.reason === 'undo') return 'Back after undo'
       return e.reason === 'edit' ? 'Edited' : e.reason ? `Set to ${e.reason}` : `Changed ${d}`
     case 'open':
       return 'Opened'
@@ -124,6 +127,7 @@ function Detail({ row }: { row: StockRow }) {
   const locations = useLocations()
   const events = useStockEvents(item.id)
   const navigate = useNavigate()
+  const lowOut = useLowOut()
   const [sheet, setSheet] = useState<
     'move' | 'split' | 'discard' | 'ingredient' | 'expiry' | 'barcode' | null
   >(null)
@@ -155,7 +159,7 @@ function Detail({ row }: { row: StockRow }) {
     <Page
       title={product.name}
       actions={
-        <Button asChild variant="secondary" size="icon" aria-label="Back to inventory">
+        <Button asChild variant="secondary" size="icon" aria-label="Back to Kitchen">
           <Link to="/kitchen">
             <ArrowLeft aria-hidden />
           </Link>
@@ -229,7 +233,8 @@ function Detail({ row }: { row: StockRow }) {
             aria-label="Running low"
             checked={item.low}
             onCheckedChange={(on) =>
-              send(on ? 'inventory.stock.mark_low' : 'inventory.stock.unmark_low', {} as never)
+              // Low puts it on the List too (with Undo), the same as the Kitchen swipe.
+              on ? lowOut(row, 'low') : send('inventory.stock.unmark_low', {} as never)
             }
           />
         </div>
@@ -264,6 +269,14 @@ function Detail({ row }: { row: StockRow }) {
             onClick={() => setSheet('split')}
           />
         )}
+        <ActionButton
+          icon={<CircleSlash aria-hidden />}
+          label="Ran out"
+          onClick={() => {
+            lowOut(row, 'out')
+            navigate('/kitchen')
+          }}
+        />
         <ActionButton
           icon={<Trash2 aria-hidden />}
           label="Discard"
