@@ -115,6 +115,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-12-fill-kitchen',
+    title: 'Fill your kitchen, shelf by shelf',
+    body: 'Stock up the Kitchen in a few minutes: fridge, freezer, pantry, then spices and oils. On each shelf, scan barcodes one after another, search, or tap the usual things. Everything goes in as you go, so you can stop any time.',
+    link: { to: '/kitchen/fill', label: 'Fill your kitchen' },
+  },
+  {
     id: '2026-12-11-plus-sheet',
     title: 'One + for everything',
     body: 'The + adds one item at a time with suggestions, to the List or straight to the Kitchen (it goes to its usual spot with an estimated expiry). Paste a list to add many at once, scan a barcode or snap a receipt from the same sheet.',

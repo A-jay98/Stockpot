@@ -13,6 +13,8 @@ export type ScannerProps = {
   /** Hint under the frame. */
   hint?: string
   className?: string
+  /** `dark`: on a full-screen camera overlay (Fill your kitchen): a taller frame, dark fallbacks. */
+  tone?: 'default' | 'dark'
 }
 
 /** Frame loop budget: ≤ 15 decodes a second. */
@@ -70,7 +72,9 @@ export function Scanner({
   paused = false,
   hint,
   className,
+  tone = 'default',
 }: ScannerProps) {
+  const dark = tone === 'dark'
   const video = useRef<HTMLVideoElement>(null)
   const track = useRef<MediaStreamTrack | null>(null)
   const [camera, setCamera] = useState<CameraState>('starting')
@@ -194,7 +198,12 @@ export function Scanner({
   return (
     <div className={cn('flex flex-col gap-3', className)}>
       {!noCamera && (
-        <div className="relative grid h-[250px] place-items-center overflow-hidden rounded-lg bg-[#11161d]">
+        <div
+          className={cn(
+            'relative grid place-items-center overflow-hidden rounded-lg bg-[#11161d]',
+            dark ? 'min-h-[250px] flex-1' : 'h-[250px]',
+          )}
+        >
           <video
             ref={video}
             className="absolute inset-0 h-full w-full object-cover"
@@ -231,7 +240,12 @@ export function Scanner({
         </div>
       )}
       {noCamera && (
-        <div className="flex items-center gap-3 rounded-lg bg-surface-2 p-4 text-sm text-ink-muted">
+        <div
+          className={cn(
+            'flex items-center gap-3 rounded-lg p-4 text-sm',
+            dark ? 'bg-[#1D2631] text-[#C7D1DC]' : 'bg-surface-2 text-ink-muted',
+          )}
+        >
           <ScanBarcode aria-hidden className="shrink-0" />
           <span>
             {camera === 'denied'
@@ -249,7 +263,7 @@ export function Scanner({
             placeholder="Digits under the bars"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            className="flex-1"
+            className={cn('flex-1', dark && 'border-[#2A3542] bg-[#1D2631] text-white')}
             autoFocus={manual}
           />
           <Button type="submit" disabled={!cleanManual(typed)}>
@@ -260,7 +274,10 @@ export function Scanner({
         <button
           type="button"
           onClick={() => setManual(true)}
-          className="inline-flex items-center gap-2 self-start border-0 bg-transparent p-0 font-semibold text-brand text-sm"
+          className={cn(
+            'inline-flex items-center gap-2 self-start border-0 bg-transparent p-0 font-semibold text-sm',
+            dark ? 'text-[#AFC2F9]' : 'text-brand',
+          )}
         >
           <Keyboard aria-hidden className="h-4 w-4" />
           Type the code instead

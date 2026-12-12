@@ -5,7 +5,12 @@ import type { LocationKind, Product, StockLevel } from '../../offline/replica'
 import { useProducts } from '../catalog/hooks'
 import type { PickedItem } from '../catalog/picked'
 import { today } from '../inventory/dates'
-import { homeLocation, locationOfKind, usePlaceContext } from '../inventory/place'
+import {
+  homeLocation,
+  locationOfKind,
+  type PlaceContext,
+  usePlaceContext,
+} from '../inventory/place'
 import { productNamed } from '../shopping/items'
 import '../inventory/commands' // reducers
 
@@ -15,6 +20,8 @@ export type KitchenExtras = {
   expiresOn?: string
   expiryKind?: 'use_by' | 'best_before'
   location?: Exclude<LocationKind, 'other'>
+  /** A specific place (Fill your kitchen's shelf); beats `location`. */
+  locationId?: string
 }
 
 export type KitchenAdded = { stockId: string; productId: string; name: string }
@@ -29,9 +36,11 @@ export type AddToKitchen = (picked: PickedItem, extras?: KitchenExtras) => Kitch
  * "Some" (a full level; never the usual pack size), and the expiry is estimated unless a date was typed. Writes no aliases.
  * Nothing happens (undefined) until the household has a place to put things.
  */
-export function useAddToKitchen(): AddToKitchen {
+export function useAddToKitchen(placeContext?: PlaceContext): AddToKitchen {
   const products = useProducts()
-  const places = usePlaceContext()
+  const own = usePlaceContext()
+  // A caller that already waits for the places passes them, so the first add can't miss them.
+  const places = placeContext ?? own
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
 
   return (picked, extras = {}) => {
@@ -50,9 +59,11 @@ export function useAddToKitchen(): AddToKitchen {
       categoryId: picked.categoryId ?? null,
       defaultLocationKind: null,
     }
-    const loc = extras.location
-      ? locationOfKind(places.locations, extras.location)
-      : homeLocation(placeable, places)
+    const loc = extras.locationId
+      ? places.locations.find((l) => l.id === extras.locationId)
+      : extras.location
+        ? locationOfKind(places.locations, extras.location)
+        : homeLocation(placeable, places)
     if (!loc) return
     const stockId = uuidv7()
     const amount = extras.level

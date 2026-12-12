@@ -153,7 +153,7 @@ export function MorePage() {
         rows={[
           { icon: Store, title: 'Stores & walking order', to: '/settings/stores' },
           { icon: Tag, title: 'Learned names', to: '/settings/names' },
-          { icon: Refrigerator, title: 'Fill your kitchen again', subtitle: 'Coming soon' },
+          { icon: Refrigerator, title: 'Fill your kitchen again', to: '/kitchen/fill' },
         ]}
       />
       <Section
