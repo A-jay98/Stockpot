@@ -1,8 +1,8 @@
 import type { ComponentProps } from 'react'
 import { cn } from '../../ui'
-import { logoBox, storeLook } from './brands'
+import { logoBox, type StoreLookInput, storeLook } from './brands'
 
-type StoreLike = { name: string; color: string | null }
+type StoreLike = StoreLookInput
 
 /** A store's badge: its full logo on a white plate, else a round glyph or monogram on the brand colour. */
 export function StoreBadge({

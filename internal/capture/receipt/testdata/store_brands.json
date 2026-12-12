@@ -2,17 +2,513 @@
   "_comment": "Store brands and their name aliases, shared by web/src/features/stores/brands.ts and internal/capture/receipt/stores.go: both tests check their table equals brands and that every case maps to its brand (null: no brand).",
   "brands": [
     {
+      "brand": "Real Canadian Superstore",
+      "names": [
+        "real canadian superstore",
+        "rcss"
+      ],
+      "whole": [
+        "superstore"
+      ],
+      "logo": true
+    },
+    {
       "brand": "Costco",
       "names": [
         "costco",
         "costco wholesale"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Walmart",
       "names": [
         "walmart",
         "wal mart"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "No Frills",
+      "names": [
+        "no frills",
+        "nofrills"
+      ]
+    },
+    {
+      "brand": "Loblaws",
+      "names": [
+        "loblaws",
+        "loblaw"
+      ]
+    },
+    {
+      "brand": "Sobeys",
+      "names": [
+        "sobeys"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Metro",
+      "names": [],
+      "whole": [
+        "metro"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Save-On-Foods",
+      "names": [
+        "save on foods"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "FreshCo",
+      "names": [
+        "freshco"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Food Basics",
+      "names": [
+        "food basics"
+      ]
+    },
+    {
+      "brand": "Safeway",
+      "names": [
+        "safeway"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "T&T",
+      "names": [
+        "t t",
+        "t and t",
+        "t t supermarket"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Your Independent Grocer",
+      "names": [
+        "your independent grocer",
+        "independent grocer",
+        "yig"
+      ]
+    },
+    {
+      "brand": "Zehrs",
+      "names": [
+        "zehrs",
+        "zehrs markets"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Fortinos",
+      "names": [
+        "fortinos"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Valu-mart",
+      "names": [
+        "valu mart",
+        "valumart"
+      ]
+    },
+    {
+      "brand": "Atlantic Superstore",
+      "names": [
+        "atlantic superstore"
+      ]
+    },
+    {
+      "brand": "Wholesale Club",
+      "names": [
+        "wholesale club"
+      ]
+    },
+    {
+      "brand": "Provigo",
+      "names": [
+        "provigo"
+      ]
+    },
+    {
+      "brand": "Maxi",
+      "names": [],
+      "whole": [
+        "maxi",
+        "maxi cie"
+      ]
+    },
+    {
+      "brand": "Super C",
+      "names": [
+        "super c"
+      ]
+    },
+    {
+      "brand": "IGA",
+      "names": [
+        "iga extra"
+      ],
+      "whole": [
+        "iga"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Foodland",
+      "names": [
+        "foodland"
+      ]
+    },
+    {
+      "brand": "Farm Boy",
+      "names": [
+        "farm boy",
+        "farmboy"
+      ]
+    },
+    {
+      "brand": "Longo's",
+      "names": [
+        "longos",
+        "longo s"
+      ]
+    },
+    {
+      "brand": "Adonis",
+      "names": [
+        "adonis"
+      ]
+    },
+    {
+      "brand": "Thrifty Foods",
+      "names": [
+        "thrifty foods",
+        "thriftys",
+        "thrifty s"
+      ]
+    },
+    {
+      "brand": "PriceSmart Foods",
+      "names": [
+        "pricesmart foods",
+        "price smart foods"
+      ]
+    },
+    {
+      "brand": "Urban Fare",
+      "names": [
+        "urban fare"
+      ]
+    },
+    {
+      "brand": "Calgary Co-op",
+      "names": [
+        "calgary co op",
+        "calgary coop"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Co-op",
+      "names": [
+        "co op food",
+        "coop food"
+      ],
+      "whole": [
+        "co op",
+        "coop"
+      ]
+    },
+    {
+      "brand": "Giant Tiger",
+      "names": [
+        "giant tiger"
+      ]
+    },
+    {
+      "brand": "Whole Foods",
+      "names": [
+        "whole foods",
+        "wholefoods"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "H Mart",
+      "names": [
+        "h mart",
+        "hmart"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Galleria",
+      "names": [
+        "galleria supermarket"
+      ],
+      "whole": [
+        "galleria"
+      ]
+    },
+    {
+      "brand": "Nations Fresh Foods",
+      "names": [
+        "nations fresh foods",
+        "nations fresh"
+      ]
+    },
+    {
+      "brand": "Bulk Barn",
+      "names": [
+        "bulk barn",
+        "bulkbarn"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Amazon",
+      "names": [
+        "amazon",
+        "amazon fresh"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Instacart",
+      "names": [
+        "instacart"
+      ]
+    },
+    {
+      "brand": "Shoppers Drug Mart",
+      "names": [
+        "shoppers drug mart",
+        "shoppers"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Pharmaprix",
+      "names": [
+        "pharmaprix"
+      ]
+    },
+    {
+      "brand": "Rexall",
+      "names": [
+        "rexall"
+      ]
+    },
+    {
+      "brand": "London Drugs",
+      "names": [
+        "london drugs"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Jean Coutu",
+      "names": [
+        "jean coutu"
+      ]
+    },
+    {
+      "brand": "Uniprix",
+      "names": [
+        "uniprix"
+      ]
+    },
+    {
+      "brand": "Familiprix",
+      "names": [
+        "familiprix"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Canadian Tire",
+      "names": [
+        "canadian tire"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "The Home Depot",
+      "names": [
+        "home depot",
+        "the home depot"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "RONA",
+      "names": [
+        "rona",
+        "rona plus"
+      ]
+    },
+    {
+      "brand": "Home Hardware",
+      "names": [
+        "home hardware"
+      ]
+    },
+    {
+      "brand": "Lowe's",
+      "names": [
+        "lowes",
+        "lowe s"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Princess Auto",
+      "names": [
+        "princess auto"
+      ]
+    },
+    {
+      "brand": "IKEA",
+      "names": [
+        "ikea"
+      ]
+    },
+    {
+      "brand": "Dollarama",
+      "names": [
+        "dollarama"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Dollar Tree",
+      "names": [
+        "dollar tree"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Winners",
+      "names": [],
+      "whole": [
+        "winners"
+      ]
+    },
+    {
+      "brand": "HomeSense",
+      "names": [
+        "homesense",
+        "home sense"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Marshalls",
+      "names": [
+        "marshalls"
+      ]
+    },
+    {
+      "brand": "Best Buy",
+      "names": [
+        "best buy",
+        "bestbuy"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Staples",
+      "names": [
+        "staples"
+      ]
+    },
+    {
+      "brand": "Sport Chek",
+      "names": [
+        "sport chek",
+        "sportchek"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "Mark's",
+      "names": [
+        "marks work wearhouse"
+      ],
+      "whole": [
+        "marks",
+        "mark s"
+      ]
+    },
+    {
+      "brand": "Indigo",
+      "names": [
+        "indigo books",
+        "chapters"
+      ],
+      "whole": [
+        "indigo"
+      ]
+    },
+    {
+      "brand": "Michaels",
+      "names": [],
+      "whole": [
+        "michaels"
+      ]
+    },
+    {
+      "brand": "Pet Valu",
+      "names": [
+        "pet valu"
+      ]
+    },
+    {
+      "brand": "PetSmart",
+      "names": [
+        "petsmart",
+        "pet smart"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "LCBO",
+      "names": [
+        "lcbo"
+      ],
+      "logo": true
+    },
+    {
+      "brand": "The Beer Store",
+      "names": [
+        "beer store",
+        "the beer store"
+      ]
+    },
+    {
+      "brand": "SAQ",
+      "names": [
+        "saq"
+      ]
+    },
+    {
+      "brand": "BC Liquor",
+      "names": [
+        "bc liquor",
+        "bc liquor store",
+        "bc liquor stores"
       ]
     },
     {
@@ -29,154 +525,34 @@
       ]
     },
     {
-      "brand": "Whole Foods",
-      "names": [
-        "whole foods",
-        "wholefoods"
-      ]
-    },
-    {
       "brand": "Trader Joe's",
       "names": [
         "trader joe",
         "trader joes",
         "trader joe s"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Kroger",
       "names": [
         "kroger"
-      ]
-    },
-    {
-      "brand": "Safeway",
-      "names": [
-        "safeway"
-      ]
-    },
-    {
-      "brand": "Loblaws",
-      "names": [
-        "loblaws",
-        "loblaw"
-      ]
-    },
-    {
-      "brand": "No Frills",
-      "names": [
-        "no frills",
-        "nofrills"
-      ]
-    },
-    {
-      "brand": "Real Canadian Superstore",
-      "names": [
-        "real canadian superstore",
-        "rcss"
       ],
-      "whole": [
-        "superstore"
-      ]
-    },
-    {
-      "brand": "Sobeys",
-      "names": [
-        "sobeys"
-      ]
-    },
-    {
-      "brand": "Save-On-Foods",
-      "names": [
-        "save on foods"
-      ]
-    },
-    {
-      "brand": "FreshCo",
-      "names": [
-        "freshco"
-      ]
-    },
-    {
-      "brand": "Metro",
-      "names": [],
-      "whole": [
-        "metro"
-      ]
-    },
-    {
-      "brand": "Food Basics",
-      "names": [
-        "food basics"
-      ]
-    },
-    {
-      "brand": "Farm Boy",
-      "names": [
-        "farm boy",
-        "farmboy"
-      ]
-    },
-    {
-      "brand": "Maxi",
-      "names": [],
-      "whole": [
-        "maxi"
-      ]
-    },
-    {
-      "brand": "IGA",
-      "names": [
-        "iga extra"
-      ],
-      "whole": [
-        "iga"
-      ]
-    },
-    {
-      "brand": "T&T",
-      "names": [
-        "t t",
-        "t and t",
-        "t t supermarket"
-      ]
-    },
-    {
-      "brand": "H Mart",
-      "names": [
-        "h mart",
-        "hmart"
-      ]
-    },
-    {
-      "brand": "Shoppers Drug Mart",
-      "names": [
-        "shoppers drug mart"
-      ]
+      "logo": true
     },
     {
       "brand": "Publix",
       "names": [
         "publix"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Wegmans",
       "names": [
         "wegmans"
-      ]
-    },
-    {
-      "brand": "Instacart",
-      "names": [
-        "instacart"
-      ]
-    },
-    {
-      "brand": "IKEA",
-      "names": [
-        "ikea"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Aldi",
@@ -210,13 +586,15 @@
         "sainsburys",
         "sainsbury",
         "sainsbury s"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Waitrose",
       "names": [
         "waitrose"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Iceland",
@@ -366,7 +744,111 @@
     },
     {
       "name": "Super C",
+      "brand": "Super C"
+    },
+    {
+      "name": "Atlantic Superstore Halifax",
+      "brand": "Atlantic Superstore"
+    },
+    {
+      "name": "No Frills Kitchener",
+      "brand": "No Frills"
+    },
+    {
+      "name": "Home Depot #7001",
+      "brand": "The Home Depot"
+    },
+    {
+      "name": "THE HOME DEPOT",
+      "brand": "The Home Depot"
+    },
+    {
+      "name": "Canadian Tire Gas+",
+      "brand": "Canadian Tire"
+    },
+    {
+      "name": "Shoppers Drug Mart #812",
+      "brand": "Shoppers Drug Mart"
+    },
+    {
+      "name": "Calgary Co-op Crowfoot",
+      "brand": "Calgary Co-op"
+    },
+    {
+      "name": "Co-op",
+      "brand": "Co-op"
+    },
+    {
+      "name": "Co-operators Insurance",
       "brand": null
+    },
+    {
+      "name": "RONA+ Laval",
+      "brand": "RONA"
+    },
+    {
+      "name": "Corona Bakery",
+      "brand": null
+    },
+    {
+      "name": "Mark's",
+      "brand": "Mark's"
+    },
+    {
+      "name": "Marks Bakery",
+      "brand": null
+    },
+    {
+      "name": "St. Michaels Bakery",
+      "brand": null
+    },
+    {
+      "name": "Michaels",
+      "brand": "Michaels"
+    },
+    {
+      "name": "Winners",
+      "brand": "Winners"
+    },
+    {
+      "name": "Winners Circle Diner",
+      "brand": null
+    },
+    {
+      "name": "SAQ Express",
+      "brand": "SAQ"
+    },
+    {
+      "name": "LCBO #217",
+      "brand": "LCBO"
+    },
+    {
+      "name": "The Beer Store",
+      "brand": "The Beer Store"
+    },
+    {
+      "name": "Dollarama",
+      "brand": "Dollarama"
+    },
+    {
+      "name": "Longo's Maple Leaf Square",
+      "brand": "Longo's"
+    },
+    {
+      "name": "Zehrs Markets",
+      "brand": "Zehrs"
+    },
+    {
+      "name": "Valu-mart",
+      "brand": "Valu-mart"
+    },
+    {
+      "name": "Thrifty Foods",
+      "brand": "Thrifty Foods"
+    },
+    {
+      "name": "Your Independent Grocer",
+      "brand": "Your Independent Grocer"
     }
   ]
 }

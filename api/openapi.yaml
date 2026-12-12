@@ -4277,6 +4277,7 @@ components:
         - $ref: "#/components/schemas/CmdCatalogProductSetIngredient"
         - $ref: "#/components/schemas/CmdCatalogStoreCreate"
         - $ref: "#/components/schemas/CmdCatalogStoreUpdate"
+        - $ref: "#/components/schemas/CmdCatalogStoreLogo"
         - $ref: "#/components/schemas/CmdCatalogStoreDelete"
         - $ref: "#/components/schemas/CmdCatalogLocationCreate"
         - $ref: "#/components/schemas/CmdCatalogLocationUpdate"
@@ -4346,6 +4347,7 @@ components:
           catalog.product.set_ingredient: "#/components/schemas/CmdCatalogProductSetIngredient"
           catalog.store.create: "#/components/schemas/CmdCatalogStoreCreate"
           catalog.store.update: "#/components/schemas/CmdCatalogStoreUpdate"
+          catalog.store.logo: "#/components/schemas/CmdCatalogStoreLogo"
           catalog.store.delete: "#/components/schemas/CmdCatalogStoreDelete"
           catalog.location.create: "#/components/schemas/CmdCatalogLocationCreate"
           catalog.location.update: "#/components/schemas/CmdCatalogLocationUpdate"
@@ -5198,6 +5200,39 @@ components:
                 type: string
                 nullable: true
                 maxLength: 32
+            region:
+                type: string
+                nullable: true
+                maxLength: 64
+                description: The phone's time zone ("America/Toronto"), a hint for the logo search.
+    CmdCatalogStoreLogo:
+      description: |
+        Answer a found store logo (store.logoState 'pending'): accept shows it,
+        reject drops it for good, retry drops any logo and looks again.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [catalog.store.logo]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, action]
+          properties:
+            id:
+              type: string
+              format: uuid
+            action:
+              type: string
+              enum: [accept, reject, retry]
     CmdCatalogStoreUpdate:
       type: object
       required: [id, type, payload, clientTime]

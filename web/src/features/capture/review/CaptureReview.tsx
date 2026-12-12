@@ -1,6 +1,5 @@
 import { Check, CircleHelp, Plus, Scissors, Undo2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { v7 as uuidv7 } from 'uuid'
 import { dispatch } from '../../../offline/outbox'
 import type { Capture, CaptureLine, Product } from '../../../offline/replica'
 import { Badge, Button, cn, StateBadge, toast } from '../../../ui'
@@ -10,6 +9,7 @@ import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { today } from '../../inventory/dates'
 import { usePlaceContext } from '../../inventory/place'
 import { amountLabel, expiryLabel, foodState } from '../../inventory/status'
+import { addStore } from '../../stores/addStore'
 import { StoreBadge } from '../../stores/StoreChip'
 import { UndoWindowMs } from '../commands'
 import { commitPlan, included, type PlanEntry } from '../plan'
@@ -93,9 +93,7 @@ function StorePick({ capture }: { capture: Capture }) {
   const add = () => {
     const name = storeName(capture.storeText?.trim() ?? '')
     if (!name) return
-    const id = uuidv7()
-    void dispatch('catalog.store.create', { id, name, sort: (stores.at(-1)?.sort ?? 0) + 10 })
-    set(id)
+    set(addStore(name, stores))
   }
   return (
     <fieldset

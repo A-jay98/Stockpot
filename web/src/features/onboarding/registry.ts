@@ -115,6 +115,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-12-store-logos',
+    title: 'Stores with logos, and suggestions as you type',
+    body: 'Adding a store now suggests chains near you (Superstore, No Frills, Canadian Tire, Home Depot, Shoppers and many more) with their logos. For a store the app doesn’t know, it looks for a logo in the background and asks you in Stores before using it.',
+    link: { to: '/settings/stores', label: 'Open Stores' },
+  },
+  {
     id: '2026-12-12-finish-trip',
     title: 'Finish a trip in one tap',
     body: 'Shopping mode has big tick targets and an “add or scan” field. Finish trip shows where everything goes and puts it all away in one tap. Snap the receipt to add prices and fix amounts: it matches what you ticked and never adds anything twice.',

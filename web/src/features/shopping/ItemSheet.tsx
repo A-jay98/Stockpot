@@ -1,6 +1,5 @@
 import { Check, Flag, Link2, Minus, Plus, Trash2 } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
-import { v7 as uuidv7 } from 'uuid'
 import { dispatch } from '../../offline/outbox'
 import type { Ingredient, Store } from '../../offline/replica'
 import { Button, cn, Field, Input, Sheet, SheetContent } from '../../ui'
@@ -11,7 +10,9 @@ import { matchState } from '../catalog/match'
 import { isCountUnit } from '../catalog/suggest'
 import { normalize, SCORE_TYPO, tokenScore, words } from '../catalog/suggest/text'
 import { ReportSheet } from '../reports/ReportSheet'
+import { addStore } from '../stores/addStore'
 import { StoreChip } from '../stores/StoreChip'
+import { StoreNameInput } from '../stores/StoreNameInput'
 import { buyUnit, type Row } from './items'
 
 const unitOptions = [
@@ -149,20 +150,17 @@ function Body({ row, stores, onClose }: { row: Row; stores: Store[]; onClose: ()
   }
   const toggle = (id: string) =>
     setStoreIds((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
-  const addStore = (e: FormEvent) => {
-    e.preventDefault()
-    const name = newStore?.trim()
+  const addNamedStore = (typed: string) => {
+    const name = typed.trim()
     if (!name) return
     const existing = stores.find((s) => s.name.toLowerCase() === name.toLowerCase())
-    const id = existing?.id ?? uuidv7()
-    if (!existing)
-      void dispatch('catalog.store.create', {
-        id,
-        name,
-        sort: (stores.at(-1)?.sort ?? 0) + 10,
-      })
+    const id = existing?.id ?? addStore(name, stores)
     setStoreIds((s) => (s.includes(id) ? s : [...s, id]))
     setNewStore(null)
+  }
+  const submitStore = (e: FormEvent) => {
+    e.preventDefault()
+    addNamedStore(newStore ?? '')
   }
 
   return (
@@ -260,14 +258,14 @@ function Body({ row, stores, onClose }: { row: Row; stores: Store[]; onClose: ()
           )}
         </div>
         {newStore !== null && (
-          <form onSubmit={addStore} className="flex gap-2">
-            <Input
-              aria-label="Store name"
-              placeholder="Store name"
-              autoFocus
-              maxLength={100}
+          <form onSubmit={submitStore} className="flex items-start gap-2">
+            <StoreNameInput
               value={newStore}
-              onChange={(e) => setNewStore(e.target.value)}
+              onChange={setNewStore}
+              onPick={addNamedStore}
+              have={stores.map((s) => s.name)}
+              autoFocus
+              limit={5}
             />
             <Button type="submit" disabled={!newStore.trim()}>
               Add

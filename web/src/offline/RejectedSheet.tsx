@@ -10,6 +10,7 @@ const titles: Record<string, string> = {
   'catalog.product.set_ingredient': 'Change what a product matches',
   'catalog.store.create': 'Add store',
   'catalog.store.update': 'Edit store',
+  'catalog.store.logo': 'Store logo',
   'catalog.store.delete': 'Delete store',
   'catalog.location.create': 'Add location',
   'catalog.location.update': 'Edit location',

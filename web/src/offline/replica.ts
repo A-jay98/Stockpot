@@ -53,7 +53,24 @@ export type Ingredient = Base & {
 /** Unit code → amount in a mass or volume unit, e.g. `{ea: '150 g', cup: '185 g'}`. */
 export type Conversions = Record<string, string>
 
-export type Store = Base & { name: string; sort: number; color: string | null }
+/** A store's logo from the background search: offered (`pending`), then accepted or rejected. */
+export type StoreLogoState = 'pending' | 'accepted' | 'rejected' | 'none'
+
+export type Store = Base & {
+  name: string
+  sort: number
+  color: string | null
+  /** The phone's time zone when it was added. Absent on rows pulled before logos. */
+  region?: string | null
+  /** null: not looked for yet. */
+  logoState?: StoreLogoState | null
+  /** Blob ref of the found logo (PNG on white). */
+  logoBlob?: string | null
+  /** Width ÷ height of logoBlob. */
+  logoAspect?: number | null
+  /** Where the logo came from ("Wikipedia: Farm Boy", a website). */
+  logoSource?: string | null
+}
 export type Location = Base & { name: string; kind: LocationKind; sort: number }
 
 export type Product = Base & {
