@@ -1,13 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, ScanBarcode, X } from 'lucide-react'
-import { type ReactNode, useCallback, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { db } from '../../../offline/db'
 import { Button, cn, toast } from '../../../ui'
 import { FoodIcon } from '../../../ui/food-icons'
 import { ItemAutocomplete } from '../../add/ItemAutocomplete'
 import { undoKitchenAdd, useAddToKitchen } from '../../add/useAddToKitchen'
-import { useProductStats, useProducts } from '../../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import type { PickedItem } from '../../catalog/picked'
 import { usePlaceContext } from '../place'
@@ -18,6 +17,7 @@ import {
   fillSteps,
   matchTiles,
   onStep,
+  shelfProducts,
   shelfTiles,
   type Tile,
   tileOn,
@@ -37,16 +37,16 @@ export function FillKitchenPage() {
   const navigate = useNavigate()
   // Both read together, undefined while loading: tiles need the catalog, adds need the places.
   const places = usePlaceContext()
-  const catalog = useLiveQuery(
-    async () => ({
-      ingredients: await db.ingredient.toArray(),
-      categories: await db.category.toArray(),
-    }),
-    [],
-  )
+  const catalog = useLiveQuery(async () => {
+    const [ingredients, categories, products, stats] = await Promise.all([
+      db.ingredient.toArray(),
+      db.category.toArray(),
+      db.product.toArray(),
+      db.product_stat.toArray(),
+    ])
+    return { ingredients, categories, products, stats }
+  }, [])
   const addToKitchen = useAddToKitchen(places)
-  const products = useProducts()
-  const stats = useProductStats()
   const icons = useIconLookup()
 
   const steps = useMemo(() => fillSteps(places?.locations ?? []), [places])
@@ -60,15 +60,26 @@ export function FillKitchenPage() {
   const step: FillStep | undefined = steps[Math.min(index, steps.length - 1)]
   const ctx = useMemo(
     () => ({
-      products,
-      stats,
+      products: catalog?.products ?? [],
+      stats: catalog?.stats ?? [],
       ingredients: new Map((catalog?.ingredients ?? []).map((i) => [i.id, i])),
       ingredientsBySlug: new Map((catalog?.ingredients ?? []).map((i) => [i.slug, i])),
       categories: new Map((catalog?.categories ?? []).map((c) => [c.id, c])),
     }),
-    [products, stats, catalog],
+    [catalog],
   )
-  const tiles = useMemo(() => (step ? shelfTiles(step, ctx) : []), [step, ctx])
+  // The household's own tiles per shelf, fixed the first time the shelf shows with data loaded.
+  const ownTiles = useRef(new Map<string, string[]>())
+  const ready = !!places && !!catalog
+  const tiles = useMemo(() => {
+    if (!step || !ready) return []
+    let own = ownTiles.current.get(step.id)
+    if (!own) {
+      own = shelfProducts(step, ctx).map((p) => p.id)
+      ownTiles.current.set(step.id, own)
+    }
+    return shelfTiles(step, ctx, own)
+  }, [step, ctx, ready])
   const shown = matchTiles(tiles, query)
 
   const put = useCallback(

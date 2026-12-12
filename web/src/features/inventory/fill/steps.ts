@@ -193,7 +193,19 @@ export function onShelf(step: Pick<FillStep, 'id'>, p: Product, ctx: TileContext
  * A shelf's quick adds: what the household buys that goes there, by frecency, then the seed list
  * (minus what those already cover), up to {@link TILE_MAX}.
  */
-export function shelfTiles(step: FillStep, ctx: TileContext): Tile[] {
+export function shelfTiles(step: FillStep, ctx: TileContext, ownIds?: string[]): Tile[] {
+  const own = ownIds
+    ? ownIds.flatMap((id) => ctx.products.find((p) => p.id === id) ?? [])
+    : shelfProducts(step, ctx)
+  return withSeeds(step, ctx, own)
+}
+
+/**
+ * What the household buys that goes on this shelf, by frecency (at most {@link OWN_MAX}). The page
+ * takes these once per shelf: things added during the fill must not turn into new tiles under
+ * the user's thumb.
+ */
+export function shelfProducts(step: FillStep, ctx: TileContext): Product[] {
   const now = ctx.now ?? Date.now()
   const byProduct = new Map<string, { times: number; last: number | null }>()
   for (const s of ctx.stats) {
@@ -204,7 +216,7 @@ export function shelfTiles(step: FillStep, ctx: TileContext): Tile[] {
     if (at !== null && (b.last === null || at > b.last)) b.last = at
     byProduct.set(s.productId, b)
   }
-  const own = ctx.products
+  return ctx.products
     .flatMap((p) => {
       const b = byProduct.get(p.id)
       return b && onShelf(step, p, ctx) ? [{ p, score: frecency(b.times, b.last, now) }] : []
@@ -212,7 +224,9 @@ export function shelfTiles(step: FillStep, ctx: TileContext): Tile[] {
     .sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name))
     .slice(0, OWN_MAX)
     .map(({ p }) => p)
+}
 
+function withSeeds(step: FillStep, ctx: TileContext, own: Product[]): Tile[] {
   const tiles: Tile[] = own.map((p) => ({
     key: `p:${p.id}`,
     label: p.name,

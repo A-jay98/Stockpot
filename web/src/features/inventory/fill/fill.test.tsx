@@ -147,6 +147,12 @@ describe('steps', () => {
     expect(tiles[2]?.picked).toMatchObject({ ingredientId: 'i-egg', name: 'Egg' })
     expect(shelfTiles(spicesStep, ctx)[0]?.label).toBe('Cumin')
     expect(matchTiles(tiles, 'eg').map((t) => t.label)).toEqual(['Eggs'])
+    // With the shelf's own products fixed (none here), new purchases don't reshuffle the tiles.
+    expect(
+      shelfTiles(fridge, ctx, [])
+        .slice(0, 2)
+        .map((t) => t.label),
+    ).toEqual(['Milk', 'Eggs'])
   })
 
   test('a tap adds, a second tap takes back what that tile added', () => {
@@ -205,6 +211,20 @@ describe('page', () => {
       level: 'full',
       newProduct: { name: 'Egg', ingredientId: 'i-egg' },
     })
+
+    // The add syncs and the new product gets bought stats: the tile stays put and stays on.
+    const egg = (await adds())[0] as { newProduct: { id: string } }
+    await db.product_stat.put({
+      ...base,
+      id: 'st-egg',
+      productId: egg.newProduct.id,
+      storeId: null,
+      timesBought: 1,
+      lastBoughtAt: new Date().toISOString(),
+    } as ProductStat)
+    await db.product.put(prod(egg.newProduct.id, 'Egg', { ingredientId: 'i-egg' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.getByRole('button', { name: 'Eggs', pressed: true })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Milk' }))
     await user.click(screen.getByRole('button', { name: 'Milk', pressed: true }))
