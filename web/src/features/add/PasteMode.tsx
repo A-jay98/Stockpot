@@ -3,13 +3,15 @@ import { useMemo, useState } from 'react'
 import { dispatch } from '../../offline/outbox'
 import { Badge, Button, cn, Textarea, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
-import { KNOWN_PAIRS, splitItems } from '../capture/text/parse'
+import { KNOWN_PAIRS, parseText } from '../capture/text/parse'
 import { useIngredients, useProducts } from '../catalog/hooks'
 import { foodIconFor, useIconLookup } from '../catalog/icons'
 import { formatQty } from '../catalog/suggest'
 import { useSuggestIndex } from '../catalog/useSuggest'
 import { today } from '../inventory/dates'
 import { levelLabel } from '../inventory/status'
+import { useShoppingLists } from '../shopping/hooks'
+import { sameName } from '../shopping/items'
 import { useAddToList } from '../shopping/useAddToList'
 import { type AddTarget, targetName } from './context'
 import { type PasteRow, reviewPaste, rowPick } from './paste'
@@ -39,6 +41,7 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
   const ingredients = useIngredients()
   const icons = useIconLookup()
   const addToList = useAddToList()
+  const lists = useShoppingLists()
   const addToKitchen = useAddToKitchen()
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const ingredientById = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients])
@@ -53,8 +56,11 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
     ],
     [ingredients],
   )
-  // Counting lines is not matching: nothing is looked up until Review.
-  const count = useMemo(() => splitItems(text, pairs).filter((s) => s.trim()).length, [text, pairs])
+  // Counting items reads the text but looks nothing up: matching waits for Review.
+  const count = useMemo(
+    () => parseText(text, today(), pairs).filter((i) => i.name).length,
+    [text, pairs],
+  )
 
   const review = () => {
     setRows(reviewPaste(text, index, productById, ingredientById, today(), pairs))
@@ -75,6 +81,10 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
         const r = addToList(p)
         if (r?.added) ids.push(r.itemId)
       }
+      if (!lists.length) {
+        toast({ title: 'There’s no shopping list to add to yet.', tone: 'error' })
+        return
+      }
       if (ids.length)
         toast({
           title: `Added ${ids.length} to List`,
@@ -88,16 +98,25 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
         })
     } else {
       const ids: string[] = []
+      // Products this batch makes, so a second line for the same new thing reuses it (the
+      // replica hasn't caught up yet, and the server allows one product per name).
+      const made = new Map<string, string>()
       for (const [i, row] of rows.entries()) {
         const { item } = row
-        const r = addToKitchen(rowPick(row, asNew.has(i)), {
+        let p = rowPick(row, asNew.has(i))
+        const key = p.ingredientId ? `i:${p.ingredientId}` : `n:${sameName(p.name)}`
+        const known = p.productId ?? made.get(key)
+        if (known) p = { ...p, productId: known }
+        const r = addToKitchen(p, {
           ...(item.level ? { level: item.level } : {}),
           ...(item.expiresOn
             ? { expiresOn: item.expiresOn, expiryKind: item.expiryKind ?? 'best_before' }
             : {}),
           ...(item.location ? { location: item.location } : {}),
         })
-        if (r) ids.push(r.stockId)
+        if (!r) continue
+        ids.push(r.stockId)
+        if (!p.productId) made.set(key, r.productId)
       }
       if (ids.length)
         toast({
@@ -105,7 +124,11 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
           tone: 'success',
           action: { label: 'Undo', onClick: () => ids.forEach(undoKitchenAdd) },
         })
-      else toast({ title: 'Add a place to your kitchen first (Settings → Places).', tone: 'error' })
+      else {
+        // Nothing could go in: keep the list so it isn't lost.
+        toast({ title: 'Add a place to your kitchen first (Settings → Places).', tone: 'error' })
+        return
+      }
     }
     onDone()
   }
@@ -164,19 +187,22 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
               <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface-2">
                 <FoodIcon k={icon} size={20} />
               </span>
-              <span className="min-w-0 flex-1 truncate font-semibold">
-                {row.typed}
-                {amount ? <span className="font-normal text-ink-muted"> · {amount}</span> : null}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-semibold">
+                  {row.typed}
+                  {amount ? <span className="font-normal text-ink-muted"> · {amount}</span> : null}
+                </span>
+                {target === 'kitchen' && row.item.unsureDate && (
+                  <span className="t-body-sm truncate text-soon">
+                    “{row.item.unsureDate}” isn’t a clear date: expiry estimated, fix it later
+                  </span>
+                )}
               </span>
               {row.status === 'match' ? (
                 <button
                   type="button"
                   aria-pressed={flipped}
-                  aria-label={
-                    flipped
-                      ? `${row.typed}: new item. Tap to use ${row.matchName}`
-                      : `${row.typed}: matched to ${row.matchName}. Tap to add as a new item`
-                  }
+                  aria-label={`Add ${row.typed} as a new item, not ${row.matchName}`}
                   className="shrink-0 cursor-pointer border-0 bg-transparent p-0"
                   onClick={() =>
                     setAsNew((prev) => {

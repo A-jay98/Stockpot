@@ -339,7 +339,7 @@ test('the List’s paste button opens the + sheet’s paste mode; matches keep t
     expect.stringMatching(/^Toothpast.*Toothpaste/),
   ])
   // Add the first one as typed.
-  await user.click(within(items).getByRole('button', { name: /^Tooth: matched to Toothpaste/ }))
+  await user.click(within(items).getByRole('button', { name: /^Add Tooth as a new item/ }))
   await user.click(within(sheet).getByRole('button', { name: 'Add 4 to List' }))
   await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(4))
   const adds = (await sent('shopping.item.add')) as { text: string; qty?: string }[]

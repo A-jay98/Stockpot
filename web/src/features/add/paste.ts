@@ -51,7 +51,7 @@ export function reviewPaste(
     return {
       item: draft.item,
       typed,
-      status: same(matchName, draft.item.name) ? 'known' : 'match',
+      status: same(matchName, typed) ? 'known' : 'match',
       matchName,
       draft,
     }

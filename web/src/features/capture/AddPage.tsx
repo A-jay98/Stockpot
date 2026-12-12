@@ -58,7 +58,10 @@ export function AddPage() {
   )
 }
 
-/** Old typed-add links (`/capture`, `/capture/manual`, `/add`): the + sheet on Kitchen. */
+/**
+ * Old typed-add links: `/capture` (and `/add`, which redirects there) open the sheet's paste mode,
+ * `/capture/manual` (and `/add/manual`) one item; both on Kitchen.
+ */
 export function OpenAddSheet({ mode = 'one' }: { mode?: AddMode }) {
   const { open } = useAddSheet()
   const navigate = useNavigate()

@@ -53,6 +53,17 @@ afterEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()))
 })
 
+/** Every command an add flow sends must be an add (or its Undo): nothing that learns a name. */
+const onlyAdds = async () => {
+  const types = new Set((await db.outbox.toArray()).map((r) => r.type))
+  for (const t of types)
+    expect([
+      'shopping.item.add',
+      'shopping.item.delete',
+      'inventory.stock.add',
+      'inventory.stock.discard',
+    ]).toContain(t)
+}
 const sent = async () =>
   (await db.outbox.toArray()).map((r) => [r.type, (r.payload as { text?: string }).text])
 
@@ -120,6 +131,8 @@ test('the target toggle sends adds to the Kitchen, to the usual spot', async () 
     level: 'full',
   })
   expect(within(sheet).getByRole('status')).toHaveTextContent('Added to Kitchen: Toothpaste')
+  expect(JSON.stringify(row?.payload)).not.toMatch(/"tooth"/i)
+  await onlyAdds()
 })
 
 test('+ on Kitchen opens on Kitchen with "Bought lately"; the List shows "You often buy"', async () => {
@@ -169,7 +182,7 @@ test('paste a list: no matching while typing; review, flip a match to new, add a
   expect(within(rows).getByText('Known item')).toBeInTheDocument()
   expect(within(rows).getByText('New item')).toBeInTheDocument()
   // "tooth" matched Toothpaste; tap it to add "Tooth" as typed instead.
-  await user.click(within(rows).getByRole('button', { name: /Tooth: matched to Toothpaste/ }))
+  await user.click(within(rows).getByRole('button', { name: /^Add Tooth as a new item/ }))
   expect(within(rows).getAllByText('New item')).toHaveLength(2)
 
   await user.click(within(pasteSheet).getByRole('button', { name: 'Add 3 to List' }))
@@ -193,6 +206,7 @@ test('paste a list: no matching while typing; review, flip a match to new, add a
       (await db.outbox.toArray()).filter((r) => r.type === 'shopping.item.delete'),
     ).toHaveLength(3),
   )
+  await onlyAdds()
 })
 
 test('paste to Kitchen reads places and levels from the text', async () => {
@@ -212,4 +226,22 @@ test('paste to Kitchen reads places and levels from the text', async () => {
     level: 'full',
   })
   expect(tooth?.payload).toMatchObject({ productId: 'p-tooth', locationId: 'l-pantry' })
+  await onlyAdds()
+})
+
+test('paste to Kitchen: the same new thing twice makes one product', async () => {
+  const user = userEvent.setup()
+  const sheet = await openSheet(user, '/kitchen')
+  await user.click(within(sheet).getByRole('button', { name: 'Paste a list' }))
+  const pasteSheet = await screen.findByRole('dialog', { name: 'Paste a list' })
+  await user.type(within(pasteSheet).getByRole('textbox'), 'flour, 2 kg flour')
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Review 2 items' }))
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Add 2 to Kitchen' }))
+  await waitFor(async () => expect(await db.outbox.count()).toBe(2))
+  const [a, b] = (await db.outbox.toArray()).map(
+    (r) => r.payload as { newProduct?: { id: string }; productId?: string },
+  )
+  expect(a?.newProduct).toBeDefined()
+  expect(b?.newProduct).toBeUndefined()
+  expect(b?.productId).toBe(a?.newProduct?.id)
 })
