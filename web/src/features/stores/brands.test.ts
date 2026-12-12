@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import fixture from '../../../../internal/capture/receipt/testdata/store_brands.json'
 import { listQty } from '../catalog/suggest'
-import { brandAliases, brandOf, nameWithoutBrand, storeLook } from './brands'
+import { brandAliases, brandOf, logoAspects, logoBox, nameWithoutBrand, storeLook } from './brands'
 
 test('brand aliases match the table the receipt reader uses', () => {
   expect(brandAliases()).toEqual(fixture.brands)
@@ -46,4 +46,29 @@ test('list amounts: packages as multiples, measures as amounts', () => {
   expect(listQty(null, null)).toEqual({ times: null, unit: null })
   expect(listQty('500', 'g')).toEqual({ times: null, unit: '500 g' })
   expect(listQty(null, 'l')).toEqual({ times: null, unit: null })
+})
+
+test('logo aspects match the cropped SVG viewBoxes', () => {
+  const files = import.meta.glob<string>('./logos/*.svg', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  })
+  const slug = (f: string) => f.slice('./logos/'.length, -'.svg'.length)
+  expect(Object.keys(logoAspects).sort()).toEqual(Object.keys(files).map(slug).sort())
+  for (const [f, svg] of Object.entries(files)) {
+    const [, , w, h] = (svg.match(/viewBox="([^"]+)"/)?.[1] ?? '')
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number)
+    expect(logoAspects[slug(f)], f).toBeCloseTo((w ?? 0) / (h ?? 1), 2)
+  }
+})
+
+test('logoBox keeps wordmarks of different shapes about equally big', () => {
+  const wide = logoBox(5.26, 16)
+  const narrow = logoBox(3.6, 16)
+  expect(wide.height).toBeLessThan(narrow.height)
+  expect(logoBox(1.2, 16, 22).height).toBe(22)
+  expect(logoBox(4, 16)).toEqual({ height: 16, width: 64 })
 })
