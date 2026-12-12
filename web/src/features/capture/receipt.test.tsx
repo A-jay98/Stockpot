@@ -130,7 +130,12 @@ describe('Receipt tab', () => {
     await userEvent.click(screen.getByLabelText('Remove photo 3'))
     await userEvent.click(screen.getByText('Read receipt (2 photos)'))
 
-    const [c] = await db.capture.toArray()
+    // The click handler dispatches asynchronously; wait for the optimistic row.
+    const c = await waitFor(async () => {
+      const [row] = await db.capture.toArray()
+      if (!row) throw new Error('not created yet')
+      return row
+    })
     expect(c).toMatchObject({
       kind: 'receipt',
       status: 'queued',
