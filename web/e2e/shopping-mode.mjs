@@ -172,7 +172,7 @@ try {
     await sheet.waitFor({ state: 'hidden' })
     // Off to the Kitchen with everything put away.
     await page.waitForURL(/\/kitchen/)
-    await page.getByText('1 put away in Kitchen').waitFor()
+    await page.getByText('1 put away in Kitchen', { exact: true }).waitFor()
     check('outbox synced', await synced(page))
     const expiry = sql(`SELECT expires_on::text FROM shopping_item WHERE id = ${lit(ids.item)}`)
     check('the scanned best before was saved on the item', expiry !== '', expiry)
