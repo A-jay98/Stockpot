@@ -11,6 +11,7 @@ import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
 import type { Capture, CaptureLine } from '../../offline/replica'
 import { jsonResponse } from '../../test-utils'
+import { CapturesPage } from './CapturesPage'
 import { CaptureReview } from './review/CaptureReview'
 import { ReceiptTab } from './slots/ReceiptTab'
 
@@ -129,7 +130,12 @@ describe('Receipt tab', () => {
     await userEvent.click(screen.getByLabelText('Remove photo 3'))
     await userEvent.click(screen.getByText('Read receipt (2 photos)'))
 
-    const [c] = await db.capture.toArray()
+    // The click handler dispatches asynchronously; wait for the optimistic row.
+    const c = await waitFor(async () => {
+      const [row] = await db.capture.toArray()
+      if (!row) throw new Error('not created yet')
+      return row
+    })
     expect(c).toMatchObject({
       kind: 'receipt',
       status: 'queued',
@@ -253,4 +259,31 @@ test('Admin → Capture shows how receipts are read and what failed', async () =
   expect(votes).toHaveTextContent('Gain detergent (2)')
   expect(votes).toHaveTextContent('disputed')
   expect(votes).toHaveTextContent('Detergent (Open Products Facts)')
+})
+
+describe('Recent captures', () => {
+  test('open ones can be deleted; done ones sit greyed under a collapsed header', async () => {
+    const id = (n: number) => `0190a1b2-0000-7000-8000-0000000001${String(n).padStart(2, '0')}`
+    await db.capture.bulkPut([
+      { ...capture, id: id(1), storeText: 'PENDING' },
+      { ...capture, id: id(2), storeText: 'ADDED', status: 'committed', committedAt: T },
+      { ...capture, id: id(3), storeText: 'DROPPED', status: 'cancelled' },
+    ])
+    render(<CapturesPage />, { wrapper: wrap })
+    await screen.findByText('Receipt · PENDING')
+    expect(screen.queryByText('Receipt · ADDED')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Done · 2' }))
+    const done = screen.getByRole('list', { name: 'Done' })
+    expect(done.textContent).toContain('ADDED')
+    // Added ones keep their record; the cancelled one can go.
+    expect(screen.getAllByRole('button', { name: 'Delete receipt' })).toHaveLength(2)
+
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Delete receipt' })[0] as HTMLElement,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(async () => expect(await db.capture.get(id(1))).toBeUndefined())
+    await screen.findByText('Nothing waiting for you.')
+  })
 })

@@ -491,3 +491,27 @@ func TestLevelLines(t *testing.T) {
 		t.Fatalf("levels %s %s", level(half), level(some))
 	}
 }
+
+// Delete removes captures that added nothing; a committed one stays until it is undone.
+func TestDelete(t *testing.T) {
+	e := newEnv(t)
+	milk := e.product(t, "Milk")
+	l := line("raw", "milk", "productId", milk)
+	pending := e.capture(t, nil, line("raw", "bread"))
+	e.ok(t, "capture.delete", map[string]any{"id": pending})
+	e.ok(t, "capture.delete", map[string]any{"id": pending}) // replay is a no-op
+	var gone, linesLeft int
+	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM capture WHERE id = $1 AND deleted_at IS NOT NULL`, pending).Scan(&gone)
+	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM capture_line WHERE capture_id = $1 AND deleted_at IS NULL`, pending).Scan(&linesLeft)
+	if gone != 1 || linesLeft != 0 {
+		t.Fatalf("pending delete: gone=%d lines=%d", gone, linesLeft)
+	}
+
+	done := e.capture(t, nil, l)
+	e.ok(t, "capture.commit", map[string]any{"id": done, "lines": []any{l["id"]}})
+	if r := e.apply(t, cmd("capture.delete", map[string]any{"id": done})); r.Status != commands.StatusRejected || r.Problem.Code != commands.CodeInvalid {
+		t.Fatalf("delete committed: %+v", r)
+	}
+	e.ok(t, "capture.undo", map[string]any{"id": done})
+	e.ok(t, "capture.delete", map[string]any{"id": done})
+}

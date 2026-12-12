@@ -4331,6 +4331,7 @@ components:
         - $ref: "#/components/schemas/CmdCaptureLineUpdate"
         - $ref: "#/components/schemas/CmdCaptureLineAdd"
         - $ref: "#/components/schemas/CmdCaptureCancel"
+        - $ref: "#/components/schemas/CmdCaptureDelete"
         - $ref: "#/components/schemas/CmdCaptureStoreSet"
         - $ref: "#/components/schemas/CmdCaptureCommit"
         - $ref: "#/components/schemas/CmdCaptureUndo"
@@ -4399,6 +4400,7 @@ components:
           capture.line.update: "#/components/schemas/CmdCaptureLineUpdate"
           capture.line.add: "#/components/schemas/CmdCaptureLineAdd"
           capture.cancel: "#/components/schemas/CmdCaptureCancel"
+          capture.delete: "#/components/schemas/CmdCaptureDelete"
           capture.store.set: "#/components/schemas/CmdCaptureStoreSet"
           capture.commit: "#/components/schemas/CmdCaptureCommit"
           capture.undo: "#/components/schemas/CmdCaptureUndo"
@@ -4831,6 +4833,31 @@ components:
         type:
           type: string
           enum: [capture.cancel]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+    CmdCaptureDelete:
+      description: |
+        Remove a capture from Recent captures. Only one that added nothing:
+        not committed, or committed and then undone. Idempotent.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.delete]
         clientTime:
           type: string
           format: date-time
