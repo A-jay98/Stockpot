@@ -441,6 +441,14 @@ func (s *Service) write(ctx context.Context, r row, rc Receipt, viaLLM bool) err
 			WHERE id = $1`, r.ID, store, nilIfEmpty(rc.Store), purchased, total); err != nil {
 			return err
 		}
+		// Snapped after a trip without saying so: reconcile with that trip, so
+		// what was ticked (and maybe put away) is never added twice.
+		if _, err := capture.LinkTrip(ctx, tx, r.Household, r.ID); err != nil {
+			return err
+		}
+		if err := capture.Reconcile(ctx, tx, r.Household, r.ID); err != nil {
+			return err
+		}
 		return capture.RefreshSummary(ctx, tx, r.ID)
 	})
 }

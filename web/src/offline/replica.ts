@@ -339,6 +339,8 @@ export type Capture = Base & {
   committedAt: string | null
   committedBy: string | null
   undoneAt: string | null
+  /** A receipt snapped for a shopping trip: reviewed against what was ticked in it. */
+  tripId?: string | null
 }
 
 /**
@@ -387,6 +389,8 @@ export type ShoppingTrip = Base & {
   userId: string
   startedAt: string
   finishedAt: string | null
+  /** The shopper opted in to "Show when I'm shopping": other members see this trip. */
+  shared?: boolean
 }
 
 /** Learned walking order of a store: lower positions come first. */

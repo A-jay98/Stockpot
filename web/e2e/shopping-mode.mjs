@@ -1,7 +1,8 @@
-// End-to-end check of shopping mode (architecture-m3 §8): start shopping at a store, scan a code
-// (typed into the scanner's manual field) to tick its list item with a best before, finish, and
-// put the cart away. The server must end with a finished trip at that store, the tick in the trip,
-// the purchase at the store and the stock item carrying the picked date.
+// End-to-end check of shopping mode (architecture-m3 §8, architecture-ux-aplus §8): turn on "Show
+// when I'm shopping", start shopping at a store, scan a code (typed into the scanner's manual
+// field) to tick its list item with a best before, then Finish trip and put the cart away in one
+// tap. The server must end with a finished, shared trip at that store, the tick in the trip, the
+// purchase at the store and the stock item carrying the picked date in its usual spot.
 //
 // Needs the real stack (see `make e2e`); seeds its own household through psql.
 import { execFileSync } from 'node:child_process'
@@ -25,6 +26,7 @@ const MILK_CODE = '068700115202' // printed on the pack; stored as GTIN-14
 function seed() {
   const ids = {
     user: randomUUID(),
+    sam: randomUUID(),
     household: randomUUID(),
     store: randomUUID(),
     milk: randomUUID(),
@@ -36,6 +38,8 @@ function seed() {
     INSERT INTO app_user (id, display_name, status, system_role) VALUES (${lit(ids.user)}, 'E2E', 'active', 'user');
     INSERT INTO household (id, name, created_by) VALUES (${lit(ids.household)}, 'E2E home', ${lit(ids.user)});
     INSERT INTO membership (user_id, household_id, role) VALUES (${lit(ids.user)}, ${lit(ids.household)}, 'owner');
+    INSERT INTO app_user (id, display_name, status, system_role) VALUES (${lit(ids.sam)}, 'Sam Lee', 'active', 'user');
+    INSERT INTO membership (user_id, household_id, role) VALUES (${lit(ids.sam)}, ${lit(ids.household)}, 'member');
     -- Onboarded: no welcome tour, tips or news in the way.
     INSERT INTO user_onboarding (user_id, seen, whats_new_seen, known_until)
       VALUES (${lit(ids.user)}, '{"welcome": 100}', '9999', '9999-12-31');
@@ -113,17 +117,35 @@ try {
   ])
   const page = await ctx.newPage()
   page.on('pageerror', (e) => check(`no uncaught page error (${e.message})`, false))
-  await page.goto(`${BASE}/shopping`)
+  await page.goto(`${BASE}/more`)
   try {
+    // Opt in to presence: off by default.
+    const share = page.getByRole('switch', { name: 'Show when I’m shopping' })
+    check('presence is off by default', !(await share.isChecked()))
+    await share.click()
+    await page.getByRole('switch', { name: 'Show when I’m shopping', checked: true }).waitFor()
+    check('outbox synced (presence)', await synced(page))
+    const shares = sql(
+      `SELECT share_shopping_presence FROM membership WHERE user_id = ${lit(ids.user)} AND household_id = ${lit(ids.household)}`,
+    )
+    check('presence saved on the server', shares === 't', shares)
+
+    await page.goto(`${BASE}/`)
     await page.getByRole('checkbox', { name: 'Check Milk 2%' }).waitFor()
 
     await page.getByRole('button', { name: /^Start shopping ·/ }).click()
     const picker = page.getByRole('dialog', { name: 'Where are you shopping?' })
     await picker.getByRole('button', { name: 'Corner Grocer' }).click()
     await picker.getByRole('button', { name: 'Start shopping' }).click()
-    await page.getByRole('region', { name: 'Shopping now' }).getByText('Corner Grocer').waitFor()
+    const header = page.getByRole('region', { name: 'Shopping now' })
+    await header.getByText('Corner Grocer').waitFor()
+    await header.getByText("Sam can see you're shopping").waitFor()
+    check(
+      'tab bar hidden in shopping mode',
+      !(await page.getByRole('navigation', { name: 'Tabs' }).isVisible()),
+    )
 
-    await page.getByRole('button', { name: 'Scan to tick off' }).click()
+    await page.getByRole('button', { name: 'Scan to tick' }).click()
     const field = page.getByLabel('Barcode number')
     // Headless Chromium has no camera, so the typed-code form shows once the camera fails to
     // start; while it is still starting, open the form by hand (the link can vanish under us).
@@ -140,22 +162,27 @@ try {
     await page.keyboard.press('Escape')
 
     await page.getByRole('region', { name: 'In cart' }).getByText('Milk 2%').waitFor()
-    await page.getByRole('button', { name: 'Finish' }).click()
-    const sheet = page.getByRole('dialog', { name: 'Move 1 to inventory' })
-    const expiry = await sheet.getByLabel('Expiry for Milk 2%').inputValue()
-    check('put-away starts from the scanned best before', expiry !== '', expiry)
-    await sheet.getByRole('button', { name: 'Add to inventory' }).click()
+    await page.getByRole('button', { name: 'Finish trip' }).click()
+    const sheet = page.getByRole('dialog', { name: '1 in your cart' })
+    await sheet
+      .getByRole('button', { name: /Fridge/ })
+      .getByText('Milk 2%')
+      .waitFor()
+    await sheet.getByRole('button', { name: 'Put away 1' }).click()
     await sheet.waitFor({ state: 'hidden' })
-    // Everything was put away: the List is empty again.
-    await page.getByRole('region', { name: 'Nothing on the list' }).waitFor()
+    // Off to the Kitchen with everything put away.
+    await page.waitForURL(/\/kitchen/)
+    await page.getByText('1 put away in Kitchen', { exact: true }).waitFor()
     check('outbox synced', await synced(page))
+    const expiry = sql(`SELECT expires_on::text FROM shopping_item WHERE id = ${lit(ids.item)}`)
+    check('the scanned best before was saved on the item', expiry !== '', expiry)
 
     const trips = rows(
-      `SELECT id, store_id, finished_at IS NOT NULL AS done FROM shopping_trip WHERE household_id = ${lit(ids.household)}`,
+      `SELECT id, store_id, finished_at IS NOT NULL AS done, shared FROM shopping_trip WHERE household_id = ${lit(ids.household)}`,
     )
     check(
-      'one finished trip at the store',
-      trips.length === 1 && trips[0].done && trips[0].store_id === ids.store,
+      'one finished, shared trip at the store',
+      trips.length === 1 && trips[0].done && trips[0].shared && trips[0].store_id === ids.store,
       trips,
     )
     const item = rows(

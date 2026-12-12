@@ -10,6 +10,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
@@ -31,6 +32,7 @@ import { type MatchState, matchState, matchWorthShowing } from '../catalog/match
 import type { PickedItem } from '../catalog/picked'
 import { guessList, isCountUnit, listQty } from '../catalog/suggest'
 import { useMembers } from '../household/members'
+import { shoppersNow, shopperText, watchText } from '../household/presence'
 import { today as todayOf } from '../inventory/dates'
 import { freshness } from '../inventory/status'
 import { Tip } from '../onboarding'
@@ -43,12 +45,13 @@ import { StoreBadge, StoreChip } from '../stores/StoreChip'
 import { useAllShoppingItems, useShoppingItems, useShoppingLists, useStockItems } from './hooks'
 import { ItemSheet } from './ItemSheet'
 import { groupRows, productNamed, productPick, type Row, toRows } from './items'
-import { EmptyList, NewDot, OriginLine, type Staple, SummaryRow } from './list/ListParts'
+import { Avatar, EmptyList, NewDot, OriginLine, type Staple, SummaryRow } from './list/ListParts'
 import { originMeta } from './list/origin'
 import { isNewSince } from './list/seen'
 import { STAPLES } from './list/staples'
 import { addedSince } from './list/summary'
 import { useListSeen } from './list/useListSeen'
+import { FinishTrip } from './mode/FinishTrip'
 import { useOpenTrip, useTrips } from './mode/hooks'
 import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
@@ -83,8 +86,11 @@ export function ShoppingPage() {
   const me = useMe().data
   const trip = useOpenTrip(me?.user.id)
   const trips = useTrips()
-  const [picking, setPicking] = useState(false)
-  const [putAwayStore, setPutAwayStore] = useState<string | null>(null)
+  const [picking, setPicking] = useState<'start' | 'change' | null>(null)
+  const [finishing, setFinishing] = useState(false)
+  // Back to the List from shopping mode: the trip stays open ("Back to shopping").
+  const [browsing, setBrowsing] = useState(false)
+  const navigate = useNavigate()
   const pickerStores = useMemo(() => storeOrder(stores, trips, stats), [stores, trips, stats])
   const shopStore = trip ? trip.storeId : storeFilter
 
@@ -166,17 +172,36 @@ export function ShoppingPage() {
         }))
 
   const start = (storeId: string | null) => {
+    setPicking(null)
+    setBrowsing(false)
+    if (picking === 'change' && trip) {
+      if (storeId !== trip.storeId)
+        void dispatch('shopping.trip.set_store', { id: trip.id, storeId })
+      return
+    }
     if (!list) return
     void dispatch('shopping.trip.start', { id: uuidv7(), listId: list.id, storeId })
-    setPicking(false)
   }
-  // Finish: the trip ends (teaching the store's walking order) and the cart goes to put-away.
-  const finish = () => {
-    if (!trip) return
-    void dispatch('shopping.trip.finish', { id: trip.id })
-    setPutAwayStore(trip.storeId)
-    if (cart.length) setPutAway(true)
+  // Not on the list but in the hand: it goes on the list and straight into the cart.
+  const addWhileShopping = (picked: PickedItem) => {
+    const r = add(picked)
+    if (!r || !trip) return
+    void dispatch('shopping.item.check', {
+      id: r.itemId,
+      tripId: trip.id,
+      ...(trip.storeId ? { storeId: trip.storeId } : {}),
+      productId: r.productId,
+    })
   }
+  // Put away from Finish trip: the trip ended (teaching the store's walking order).
+  const finished = (n: number, receipt: boolean) => {
+    setBrowsing(false)
+    if (n > 0) {
+      toast({ title: receipt ? `${n} put away · receipt saved` : `${n} put away in Kitchen` })
+      void navigate('/kitchen')
+    }
+  }
+  const shoppers = shoppersNow(trips, me?.user.id, memberById, storeById, allItems)
 
   // Swipe left: one more of it (packages and pieces only), or remove it with an undo.
   const countable = (r: Row) => isCountUnit(r.unit ?? 'ea')
@@ -281,7 +306,7 @@ export function ShoppingPage() {
     )
   }
 
-  const row = (r: Row, done = false) => {
+  const row = (r: Row, done = false, big = false) => {
     const origin = done ? null : originMeta(r, originCtx)
     const fresh = !done && isNew(r)
     return (
@@ -321,7 +346,7 @@ export function ShoppingPage() {
                 ]
           }
         >
-          <div className={cn('flex flex-col px-3 py-2.5', done && 'opacity-70')}>
+          <div className={cn('flex flex-col px-3 py-2.5', big && 'py-3', done && 'opacity-70')}>
             <div className="flex items-center gap-3">
               {/* biome-ignore lint/a11y/useSemanticElements: a styled button; a native checkbox can't take the design */}
               <button
@@ -332,10 +357,13 @@ export function ShoppingPage() {
                 onClick={() => toggle(r)}
                 className={cn(
                   'grid size-[26px] shrink-0 place-items-center rounded-[8px] border-2 border-border bg-surface p-0 text-on-brand',
+                  big && 'size-[34px] rounded-[10px]',
                   done && 'border-brand bg-brand',
                 )}
               >
-                {done && <Check aria-hidden className="size-4" strokeWidth={3} />}
+                {done && (
+                  <Check aria-hidden className={big ? 'size-5' : 'size-4'} strokeWidth={3} />
+                )}
               </button>
               <button
                 type="button"
@@ -390,6 +418,66 @@ export function ShoppingPage() {
   const ctaStore = pickerStores.find((s) => s.id === lastTrip?.storeId)
   const openCount = rows.filter((r) => !r.checkedAt).length
 
+  // My trip's cart: what I ticked in it, plus what was ticked before it started. Another member's
+  // trip cart is theirs to put away (internal/capture/reconcile.go pairs the same set).
+  const mine = (r: Row) => !r.checkedAt || !r.tripId || r.tripId === trip?.id
+  const tripCart = cart.filter(mine)
+  const finishSheet = trip && (
+    <FinishTrip
+      open={finishing}
+      onOpenChange={setFinishing}
+      trip={trip}
+      cart={tripCart}
+      left={rows.filter((r) => !r.checkedAt).length}
+      products={products}
+      locations={locations}
+      onDone={finished}
+    />
+  )
+  const itemSheet = (
+    <ItemSheet
+      row={editing && (rows.find((x) => x.id === editing.id) ?? editing)}
+      stores={stores}
+      onClose={() => setEditing(null)}
+    />
+  )
+  const storePicker = (
+    <StorePicker
+      open={picking !== null}
+      onOpenChange={(o) => !o && setPicking(null)}
+      stores={pickerStores}
+      initial={
+        picking === 'change' && trip ? trip.storeId : lastStore(pickerStores, trips, me?.user.id)
+      }
+      onStart={start}
+      action={picking === 'change' ? 'Shop here' : 'Start shopping'}
+    />
+  )
+  if (trip && list && !browsing)
+    return (
+      <>
+        <ShoppingMode
+          trip={trip}
+          rows={rows.filter(mine)}
+          stores={stores}
+          categories={categories}
+          stats={stats}
+          listId={list.id}
+          renderRow={(r, done) => row(r, done, true)}
+          onFinish={() => setFinishing(true)}
+          onLeave={() => setBrowsing(true)}
+          onChangeStore={() => setPicking('change')}
+          onAdd={addWhileShopping}
+          watch={trip.shared ? watchText(members, me?.user.id) : null}
+        />
+        {itemSheet}
+        {finishSheet}
+        {storePicker}
+      </>
+    )
+  const shopper = shoppers[0]
+  const tripStore = trip ? stores.find((s) => s.id === trip.storeId) : undefined
+
   return (
     <Page
       title="List"
@@ -417,7 +505,7 @@ export function ShoppingPage() {
         onPick={(p) => add(p)}
         onSubmitText={(p) => add(p)}
         actions={
-          !trip && (
+          !browsing && (
             <>
               <Button
                 variant="ghost"
@@ -441,7 +529,7 @@ export function ShoppingPage() {
           )
         }
       />
-      {!trip && (
+      {
         <SummaryRow
           added={
             added
@@ -457,10 +545,22 @@ export function ShoppingPage() {
           }
           useSoon={useSoon}
           tonight={tonight && { title: tonight.recipe.title }}
+          presence={
+            shopper && (
+              <span className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="presence">
+                <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-fresh" />
+                <Avatar text={shopper.name.slice(0, 1).toUpperCase()} />
+                <b className="truncate text-fresh">{shopperText(shopper)}</b>
+                {shopper.ticked > 0 && (
+                  <span className="shrink-0 text-ink-muted">· ticked {shopper.ticked}</span>
+                )}
+              </span>
+            )
+          }
         />
-      )}
+      }
       {!trip && <Tip id="tip.shopping.start" />}
-      {!trip && stores.length > 0 && (
+      {stores.length > 0 && (
         <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0">
           <fieldset className="m-0 flex shrink-0 gap-1.5 border-0 p-0" aria-label="Store filter">
             <button
@@ -496,18 +596,7 @@ export function ShoppingPage() {
           </button>
         </div>
       )}
-      {trip && list ? (
-        <ShoppingMode
-          trip={trip}
-          rows={rows}
-          stores={stores}
-          categories={categories}
-          stats={stats}
-          listId={list.id}
-          renderRow={(r, done) => row(r, done)}
-          onFinish={finish}
-        />
-      ) : listEmpty ? (
+      {listEmpty ? (
         <EmptyList
           kitchenEmpty={stock.length === 0}
           staples={staples}
@@ -561,51 +650,44 @@ export function ShoppingPage() {
               <ul className={ul}>{cart.map((r) => row(r, true))}</ul>
             </section>
           )}
-          {openCount > 0 && (
+          {(openCount > 0 || trip) && (
             <div className="sticky bottom-3 z-10 mt-2">
               <Button
                 block
                 size="lg"
                 className="h-[54px] rounded-[14px] text-[16px] shadow-[0_6px_20px_rgba(35,68,166,.35)]"
-                onClick={() => (ctaStore ? start(ctaStore.id) : setPicking(true))}
+                onClick={() =>
+                  trip ? setBrowsing(false) : ctaStore ? start(ctaStore.id) : setPicking('start')
+                }
                 disabled={!list}
               >
                 <ShoppingCart aria-hidden />
-                Start shopping{' '}
+                {trip ? 'Back to shopping' : 'Start shopping'}{' '}
                 <span className="font-medium opacity-85">
-                  {ctaStore ? `· ${ctaStore.name} ` : ''}· {openCount}{' '}
-                  {openCount === 1 ? 'item' : 'items'}
+                  {trip
+                    ? tripStore
+                      ? `· ${tripStore.name}`
+                      : ''
+                    : `${ctaStore ? `· ${ctaStore.name} ` : ''}· ${openCount} ${openCount === 1 ? 'item' : 'items'}`}
                 </span>
               </Button>
             </div>
           )}
         </>
       )}
-      <ItemSheet
-        row={editing && (rows.find((x) => x.id === editing.id) ?? editing)}
-        stores={stores}
-        onClose={() => setEditing(null)}
-      />
+      {itemSheet}
       {list && (
         <PutAwaySheet
           open={putAway}
-          onOpenChange={(o) => {
-            setPutAway(o)
-            if (!o) setPutAwayStore(null)
-          }}
+          onOpenChange={setPutAway}
           rows={cart}
           products={products}
           locations={locations}
-          storeId={putAwayStore ?? storeFilter}
+          storeId={storeFilter}
         />
       )}
-      <StorePicker
-        open={picking}
-        onOpenChange={setPicking}
-        stores={pickerStores}
-        initial={lastStore(pickerStores, trips, me?.user.id)}
-        onStart={start}
-      />
+      {finishSheet}
+      {storePicker}
       <ScanToAdd
         open={scanning}
         onOpenChange={setScanning}

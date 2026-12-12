@@ -11,8 +11,8 @@ import { isNewSince, listSeen } from './seen'
 import { addedSince } from './summary'
 
 const me = adminMe.user.id
-const sam: Member = { id: 'u-sam', displayName: 'Sam Lee', role: 'member' }
-const kim: Member = { id: 'u-kim', displayName: 'Kim', role: 'member' }
+const sam: Member = { id: 'u-sam', displayName: 'Sam Lee', role: 'member', sharesShopping: false }
+const kim: Member = { id: 'u-kim', displayName: 'Kim', role: 'member', sharesShopping: false }
 const members = new Map([sam, kim].map((m) => [m.id, m]))
 const now = new Date('2026-12-11T18:00:00')
 

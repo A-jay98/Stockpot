@@ -115,6 +115,18 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-12-finish-trip',
+    title: 'Finish a trip in one tap',
+    body: 'Shopping mode has big tick targets and an “add or scan” field. Finish trip shows where everything goes and puts it all away in one tap. Snap the receipt to add prices and fix amounts: it matches what you ticked and never adds anything twice.',
+    link: { to: '/', label: 'Open the List' },
+  },
+  {
+    id: '2026-12-12-shopping-presence',
+    title: 'Show when you’re shopping',
+    body: 'Turn on More → Show when I’m shopping and the others in your household see “you’re shopping at Lidl now” on the List, so they can add things in time. Off unless you turn it on.',
+    link: { to: '/more', label: 'Open More' },
+  },
+  {
     id: '2026-12-12-fill-kitchen',
     title: 'Fill your kitchen, shelf by shelf',
     body: 'Stock up the Kitchen in a few minutes: fridge, freezer, pantry, then spices and oils. On each shelf, scan barcodes one after another, search, or tap the usual things. Everything goes in as you go, so you can stop any time.',

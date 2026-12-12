@@ -78,6 +78,7 @@ func scanLines(rows pgx.Rows) ([]line, error) {
 
 type header struct {
 	Kind        string
+	Trip        *uuid.UUID
 	Status      string
 	Store       *uuid.UUID
 	PurchasedAt *time.Time
@@ -87,10 +88,10 @@ type header struct {
 
 func loadHeader(ctx context.Context, tx pgx.Tx, hh, id uuid.UUID) (header, error) {
 	var h header
-	err := tx.QueryRow(ctx, `SELECT c.kind, c.status, s.id, c.purchased_at, c.committed_at, c.undone_at
+	err := tx.QueryRow(ctx, `SELECT c.kind, c.trip_id, c.status, s.id, c.purchased_at, c.committed_at, c.undone_at
 		FROM capture c LEFT JOIN store s ON s.id = c.store_id AND s.deleted_at IS NULL
 		WHERE c.id = $1 AND c.household_id = $2 AND c.deleted_at IS NULL FOR UPDATE OF c`, id, hh).
-		Scan(&h.Kind, &h.Status, &h.Store, &h.PurchasedAt, &h.CommittedAt, &h.UndoneAt)
+		Scan(&h.Kind, &h.Trip, &h.Status, &h.Store, &h.PurchasedAt, &h.CommittedAt, &h.UndoneAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, commands.Gone("capture no longer exists")
 	}
@@ -126,6 +127,13 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 		at = *h.PurchasedAt
 	}
 	on := localDay(at)
+	if h.Trip != nil {
+		// Pair again now: the cart may have changed since review opened, and
+		// a paired line must never add a second item.
+		if err := Reconcile(ctx, tx, hh, p.ID); err != nil {
+			return err
+		}
+	}
 
 	rows, err := tx.Query(ctx, `SELECT `+lineCols+` FROM capture_line
 		WHERE capture_id = $1 AND id = ANY ($2) AND deleted_at IS NULL ORDER BY n`, p.ID, p.Lines)
@@ -157,12 +165,20 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 			gone = append(gone, l.ID) // deleted meanwhile: skipped and reported, like cook
 			continue
 		}
-		items, err := addLine(ctx, tx, hh, p.ID, l, product, on, at, h.Store)
-		if err != nil {
+		var (
+			items []uuid.UUID
+			shop  *uuid.UUID
+		)
+		if h.Trip != nil && l.ShopItem != nil {
+			// Paired with an item ticked in the trip: update it, never add twice.
+			if items, err = s.reconcileLine(ctx, tx, hh, p.ID, l, product, on, h.Store); err != nil {
+				return err
+			}
+			shop = l.ShopItem
+		} else if items, err = addLine(ctx, tx, hh, p.ID, l, product, on, at, h.Store); err != nil {
 			return err
 		}
-		var shop *uuid.UUID
-		if p.TickList {
+		if p.TickList && shop == nil && len(items) > 0 {
 			if shop, err = tick(ctx, tx, hh, product, items[0], at, user, ticked); err != nil {
 				return err
 			}
@@ -334,6 +350,20 @@ func addLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, prod
 	if err != nil {
 		return nil, err
 	}
+	items, err := addStock(ctx, tx, hh, capture, l, product, amount, on)
+	if err != nil {
+		return nil, err
+	}
+	var qty, unit *string
+	if amount.Kind == "exact" {
+		qty, unit = amount.Quantity, amount.Unit
+	}
+	return items, shopping.RecordCapturePurchase(ctx, tx, hh, product, store, l.ID, at, qty, unit)
+}
+
+// addStock creates the line's stock item with the given amount, split into
+// portions when asked, and returns the live items it made.
+func addStock(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, product uuid.UUID, amount inventory.Amount, on time.Time) ([]uuid.UUID, error) {
 	loc, err := lineLocation(ctx, tx, hh, l.Location, product)
 	if err != nil {
 		return nil, err
@@ -386,11 +416,7 @@ func addLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, prod
 			items = append(items, part.ID)
 		}
 	}
-	var qty, unit *string
-	if amount.Kind == "exact" {
-		qty, unit = amount.Quantity, amount.Unit
-	}
-	return items, shopping.RecordCapturePurchase(ctx, tx, hh, product, store, l.ID, at, qty, unit)
+	return items, nil
 }
 
 // tick checks off the oldest open list item of the product (else of its
@@ -459,8 +485,16 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 			ids = append(ids, l.ID)
 		}
 		if l.ShopItem != nil && len(removed) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, stock_item_id = NULL
-				WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`, *l.ShopItem, hh, removed); err != nil {
+			// A trip receipt only put the ticked item away: it goes back to the
+			// cart. Anything else ticked the item: it goes back on the list.
+			q := `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, stock_item_id = NULL
+				WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
+			if h.Trip != nil {
+				// Put away from the review it also left the list: bring it back.
+				q = `UPDATE shopping_item SET stock_item_id = NULL, deleted_at = NULL
+					WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
+			}
+			if _, err := tx.Exec(ctx, q, *l.ShopItem, hh, removed); err != nil {
 				return err
 			}
 		}

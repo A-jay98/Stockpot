@@ -1,4 +1,5 @@
 import { Plus, Shield, UserRound } from 'lucide-react'
+import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { AddSheetProvider, useAddSheet } from '../features/add'
 import { useMe } from '../features/auth/session'
@@ -11,7 +12,7 @@ import { Button, cn } from '../ui'
 import { AccountSheet } from './AccountSheet'
 import { Lockup } from './Logo'
 import { addTargetFor, isActive, type NavItem, tabsAfterAdd, tabsBeforeAdd } from './nav'
-import { ShellActionsContext } from './shell-context'
+import { HideTabsContext, ShellActionsContext } from './shell-context'
 
 const sideLink =
   'flex items-center gap-2.5 rounded-md px-2.5 py-[9px] font-semibold text-ink-muted no-underline hover:bg-surface-2 aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand [&_svg]:size-5'
@@ -37,6 +38,7 @@ function Shell() {
   const addLabel = target === 'kitchen' ? 'Add to Kitchen' : 'Add to List'
   const openAdd = () => addSheet.open({ target })
   const current = (item: NavItem) => (isActive(item, pathname) ? ('page' as const) : undefined)
+  const [tabsHidden, setTabsHidden] = useState(false)
 
   return (
     <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[232px_minmax(0,1fr)]">
@@ -77,16 +79,27 @@ function Shell() {
           <OfflineIndicator />
           <RejectedSheet />
         </div>
-        <main className="flex flex-1 flex-col pb-[calc(92px+env(safe-area-inset-bottom))] md:pb-0">
-          <ShellActionsContext value={<NotificationBell />}>
-            <Outlet />
-          </ShellActionsContext>
+        <main
+          className={cn(
+            'flex flex-1 flex-col md:pb-0',
+            !tabsHidden && 'pb-[calc(92px+env(safe-area-inset-bottom))]',
+          )}
+        >
+          <HideTabsContext value={setTabsHidden}>
+            <ShellActionsContext value={<NotificationBell />}>
+              <Outlet />
+            </ShellActionsContext>
+          </HideTabsContext>
         </main>
       </div>
 
       <nav
         aria-label="Tabs"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-end border-t border-border bg-surface px-2 pt-2 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden"
+        hidden={tabsHidden}
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-30 grid-cols-5 items-end border-t border-border bg-surface px-2 pt-2 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden',
+          tabsHidden ? 'hidden' : 'grid',
+        )}
       >
         {tabsBeforeAdd.map((item) => (
           <Link key={item.to} to={item.to} aria-current={current(item)} className={tabLink}>

@@ -12,10 +12,19 @@ type Props = {
   /** Preselected: where the user last shopped. */
   initial: string | null
   onStart: (storeId: string | null) => void
+  /** The button: "Start shopping", or "Shop here" when switching the store of a trip. */
+  action?: string
 }
 
 /** "Start shopping": pick the store you're at; the list then puts its items first. */
-export function StorePicker({ open, onOpenChange, stores, initial, onStart }: Props) {
+export function StorePicker({
+  open,
+  onOpenChange,
+  stores,
+  initial,
+  onStart,
+  action = 'Start shopping',
+}: Props) {
   const [picked, setPicked] = useState<string | null>(initial)
   useEffect(() => {
     if (open) setPicked(initial)
@@ -28,7 +37,7 @@ export function StorePicker({ open, onOpenChange, stores, initial, onStart }: Pr
         footer={
           <Button block onClick={() => onStart(picked)}>
             <ShoppingCart aria-hidden />
-            Start shopping
+            {action}
           </Button>
         }
       >

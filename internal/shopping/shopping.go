@@ -138,6 +138,7 @@ func Register(r *commands.Registry, res catalog.Resolver) {
 	commands.Register(r, "shopping.trip.start", h.tripStart)
 	commands.Register(r, "shopping.trip.finish", h.tripFinish)
 	commands.Register(r, "shopping.trip.set_store", h.tripSetStore)
+	commands.Register(r, "shopping.presence.set", h.presenceSet)
 }
 
 type handlers struct{ res catalog.Resolver }

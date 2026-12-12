@@ -416,7 +416,7 @@ func (q *Queries) GetInviteByCodeHash(ctx context.Context, codeHash []byte) (Get
 }
 
 const getMembership = `-- name: GetMembership :one
-SELECT user_id, household_id, role, created_at, updated_at FROM membership WHERE user_id = $1 AND household_id = $2
+SELECT user_id, household_id, role, created_at, updated_at, share_shopping_presence FROM membership WHERE user_id = $1 AND household_id = $2
 `
 
 type GetMembershipParams struct {
@@ -433,6 +433,7 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (M
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShareShoppingPresence,
 	)
 	return i, err
 }
