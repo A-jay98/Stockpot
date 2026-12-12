@@ -38,6 +38,8 @@ type Row = {
   to?: string
   onClick?: () => void
   trailing?: ReactNode
+  /** The trailing control does the work (a switch), so the row isn't dimmed as "not wired yet". */
+  control?: boolean
 }
 
 const chevron = <ChevronRight className="size-4 text-ink-muted" aria-hidden />
@@ -48,7 +50,7 @@ function Section({ label, rows }: { label: string; rows: Row[] }) {
     <section aria-label={label} className="flex flex-col gap-2">
       <h2 className="t-label m-0 px-1 text-ink-muted">{label}</h2>
       <List>
-        {rows.map(({ icon: Icon, title, subtitle, to, onClick, trailing }) =>
+        {rows.map(({ icon: Icon, title, subtitle, to, onClick, trailing, control }) =>
           onClick ? (
             <ListItem
               key={String(title)}
@@ -82,7 +84,7 @@ function Section({ label, rows }: { label: string; rows: Row[] }) {
               title={title}
               subtitle={subtitle}
               trailing={trailing}
-              className="opacity-60"
+              className={control ? undefined : 'opacity-60'}
             />
           ),
         )}
@@ -130,6 +132,7 @@ export function MorePage() {
             icon: Radio,
             title: 'Show when I’m shopping',
             subtitle: 'Others see it live on the List. Off by default.',
+            control: true,
             trailing: (
               <Switch
                 aria-label="Show when I’m shopping"

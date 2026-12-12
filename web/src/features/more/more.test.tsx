@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../offline/db'
 import { adminMe, jsonResponse, renderApp } from '../../test-utils'
+import { lastMe } from '../auth/session'
 
 const HH = adminMe.activeHouseholdId as string
 let calls: { url: string; body: unknown }[] = []
@@ -25,6 +26,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   await Promise.all(db.tables.map((t) => t.clear()))
 })
@@ -116,5 +118,19 @@ test('Report a problem: pick one of your items, then report it', async () => {
       source: 'product',
       subjectId: 'p-salt',
     }),
+  )
+})
+
+test('Show when I’m shopping is a live switch, not a dimmed placeholder row', async () => {
+  lastMe.set(adminMe) // as after sign-in; the opt-in is kept per household and user
+  const user = userEvent.setup()
+  renderApp('/more')
+  const toggle = screen.getByRole('switch', { name: 'Show when I’m shopping' })
+  expect(toggle.closest('.opacity-60')).toBeNull()
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await user.click(toggle)
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await waitFor(async () =>
+    expect((await db.outbox.toArray()).map((o) => o.type)).toContain('shopping.presence.set'),
   )
 })
