@@ -439,7 +439,8 @@
       "names": [
         "sport chek",
         "sportchek"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Mark's",
@@ -592,7 +593,8 @@
       "brand": "Waitrose",
       "names": [
         "waitrose"
-      ]
+      ],
+      "logo": true
     },
     {
       "brand": "Iceland",

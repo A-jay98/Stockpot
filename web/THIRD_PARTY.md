@@ -125,3 +125,5 @@ identify a store the household named.
 | `superstore.svg`   | `File:Real Canadian Superstore logo.png`                                    |
 | `wegmans.svg`      | `File:WegmansLogo.svg`                                                      |
 | `zehrs.svg`        | `File:Zehrs logo.png`                                                       |
+| `sportchek.svg`    | `File:SportChek logo.svg`                                                   |
+| `waitrose.svg`     | `File:Waitrose & Partners logo.svg`                                         |
