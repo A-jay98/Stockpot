@@ -275,7 +275,7 @@ function MissingRow({
   }
   return (
     <li className="flex items-center gap-3 px-4 py-[11px]">
-      <span className="grid size-[38px] shrink-0 place-items-center">
+      <span className="flex size-[38px] shrink-0 items-center justify-center overflow-hidden rounded-[10px]">
         <RowCover r={r} />
       </span>
       <Link
