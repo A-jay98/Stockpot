@@ -60,17 +60,20 @@ export const sharePresence = {
 
 /** The toggle's value, live. */
 export function useSharePresence(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    sharePresence.get,
-  )
+  return useSyncExternalStore((l) => {
+    listeners.add(l)
+    return () => listeners.delete(l)
+  }, sharePresence.get)
 }
 
 /** Another member's shared trip, as the List's summary row says it. */
-export type Shopper = { tripId: string; userId: string; name: string; store?: Store; ticked: number }
+export type Shopper = {
+  tripId: string
+  userId: string
+  name: string
+  store?: Store
+  ticked: number
+}
 
 /** Other members shopping now who opted in: open, shared trips that aren't mine. */
 export function shoppersNow(

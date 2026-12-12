@@ -295,7 +295,7 @@ describe('shopping mode', () => {
     expect(fold).toHaveTextContent('Bananas')
     expect(screen.getByRole('region', { name: 'Dairy' })).toHaveTextContent('Milk 2%')
 
-    await user.click(screen.getByRole('button', { name: 'Scan to tick off' }))
+    await user.click(screen.getByRole('button', { name: 'Scan to tick' }))
     const field = await screen.findByLabelText('Barcode number')
     await user.type(field, '068700115202')
     await user.click(screen.getByRole('button', { name: 'Look up' }))
@@ -318,11 +318,14 @@ describe('shopping mode', () => {
     expect(
       await within(await screen.findByRole('region', { name: 'In cart' })).findByText('Milk 2%'),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    await user.click(screen.getByRole('button', { name: 'Finish trip' }))
+    const sheet = await screen.findByRole('dialog', { name: '1 in your cart' })
+    // Grouped by where it goes; one tap puts it all away.
+    const fridge = within(sheet).getByRole('button', { name: /Fridge/ })
+    expect(fridge).toHaveTextContent('Milk 2%')
+    expect(within(sheet).getByText('1 stays on the List for next time.')).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Put away 1' }))
     await waitFor(async () => expect(await sent('shopping.trip.finish')).toHaveLength(1))
-    const sheet = await screen.findByRole('dialog', { name: 'Move 1 to inventory' })
-    expect(within(sheet).getByLabelText('Expiry for Milk 2%')).toHaveValue(picked)
-    await user.click(within(sheet).getByRole('button', { name: 'Add to inventory' }))
     await waitFor(async () =>
       expect((await sent('shopping.item.check')).at(-1)).toMatchObject({
         id: 'i-milk',
@@ -330,8 +333,8 @@ describe('shopping mode', () => {
         inventory: { expiresOn: picked, locationId: 'loc-fridge' },
       }),
     )
-    // Out of shopping mode again.
-    expect(await screen.findByRole('button', { name: /^Start shopping/ })).toBeInTheDocument()
+    // Off to the Kitchen, out of shopping mode.
+    expect(await screen.findByText('1 put away in Kitchen')).toBeInTheDocument()
   })
 
   test('scanning something not on the list adds it to the cart', async () => {
@@ -354,7 +357,7 @@ describe('shopping mode', () => {
       finishedAt: null,
     })
 
-    await user.click(await screen.findByRole('button', { name: 'Scan to tick off' }))
+    await user.click(await screen.findByRole('button', { name: 'Scan to tick' }))
     await user.type(await screen.findByLabelText('Barcode number'), '4006381333931')
     await user.click(screen.getByRole('button', { name: 'Look up' }))
     const card = await screen.findByRole('region', { name: 'Scanned code' })
@@ -386,7 +389,7 @@ describe('shopping mode', () => {
       finishedAt: null,
     })
 
-    await user.click(await screen.findByRole('button', { name: 'Scan to tick off' }))
+    await user.click(await screen.findByRole('button', { name: 'Scan to tick' }))
     await user.type(await screen.findByLabelText('Barcode number'), '037000127864')
     await user.click(screen.getByRole('button', { name: 'Look up' }))
     const list = await screen.findByRole('list', { name: 'Items on your list' })
@@ -426,7 +429,7 @@ describe('shopping mode', () => {
       userId: adminMe.user.id,
       finishedAt: null,
     })
-    await user.click(await screen.findByRole('button', { name: 'Scan to tick off' }))
+    await user.click(await screen.findByRole('button', { name: 'Scan to tick' }))
     await user.type(await screen.findByLabelText('Barcode number'), '4006381333931')
     await user.click(screen.getByRole('button', { name: 'Look up' }))
     const card = await screen.findByRole('region', { name: 'Scanned code' })

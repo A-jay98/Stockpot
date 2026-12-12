@@ -20,7 +20,7 @@ func TestPair(t *testing.T) {
 			{ID: l1, Product: &pc, Ingredient: &onion}, // another onion product: pairs by ingredient
 			{ID: l2, Product: &pb, Ingredient: &yogurt},
 			{ID: l3, Product: &pb, Ingredient: &yogurt}, // a second yogurt: only one was ticked
-			{ID: l4},                                    // unmatched line
+			{ID: l4}, // unmatched line
 		},
 		[]capture.TripItem{
 			{ID: i1, Product: &pa, Ingredient: &onion},
@@ -66,8 +66,10 @@ func tripWithReceipt(t *testing.T, e *env, linkTrip bool) tripSetup {
 	e.ok(t, "shopping.item.add", map[string]any{"id": s.yogurtItem, "listId": e.list, "text": "Greek yogurt", "productId": s.yogurt, "qty": "2", "unit": "ea"})
 	e.ok(t, "shopping.trip.start", map[string]any{"id": s.trip, "listId": e.list})
 	e.ok(t, "shopping.item.check", map[string]any{"id": s.onionItem, "tripId": s.trip})
-	e.ok(t, "shopping.item.check", map[string]any{"id": s.yogurtItem, "tripId": s.trip,
-		"inventory": map[string]any{"stockItemId": s.yogurtStock, "locationId": e.loc["fridge"]}})
+	e.ok(t, "shopping.item.check", map[string]any{
+		"id": s.yogurtItem, "tripId": s.trip,
+		"inventory": map[string]any{"stockItemId": s.yogurtStock, "locationId": e.loc["fridge"]},
+	})
 	e.ok(t, "shopping.item.delete", map[string]any{"id": s.yogurtItem}) // put away: it leaves the list
 	e.ok(t, "shopping.trip.finish", map[string]any{"id": s.trip})
 

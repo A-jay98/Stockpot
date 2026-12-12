@@ -21,9 +21,13 @@ import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { AccountSheet } from '../../app/AccountSheet'
 import { Page } from '../../app/Page'
+import { dispatch } from '../../offline/outbox'
 import { Badge, List, ListItem, Switch } from '../../ui'
 import { useMe } from '../auth/session'
 import { useCaptures } from '../capture/hooks'
+import { useMembers } from '../household/members'
+import { sharePresence, useSharePresence } from '../household/presence'
+import '../shopping/mode/commands'
 import { InviteSheet } from './InviteSheet'
 import { ReportProblemSheet } from './ReportProblemSheet'
 
@@ -95,6 +99,8 @@ export function MorePage() {
   const toReview = useCaptures().filter((c) => c.status === 'review').length
   const canInvite = isAdmin || household?.role === 'owner'
   const [sheet, setSheet] = useState<'invite' | 'report' | null>(null)
+  useMembers() // brings the server's "Show when I'm shopping" to this device
+  const sharing = useSharePresence()
 
   return (
     <Page title="More">
@@ -124,7 +130,16 @@ export function MorePage() {
             icon: Radio,
             title: 'Show when I’m shopping',
             subtitle: 'Others see it live on the List. Off by default.',
-            trailing: <Switch aria-label="Show when I’m shopping" checked={false} disabled />,
+            trailing: (
+              <Switch
+                aria-label="Show when I’m shopping"
+                checked={sharing}
+                onCheckedChange={(on) => {
+                  sharePresence.set(on)
+                  void dispatch('shopping.presence.set', { share: on })
+                }}
+              />
+            ),
           },
         ]}
       />

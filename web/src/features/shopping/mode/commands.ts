@@ -52,6 +52,8 @@ registerReducer('shopping.presence.set', async (db, p) => {
   if (!userId) return
   const mine = await db.shopping_trip.where('userId').equals(userId).toArray()
   await db.shopping_trip.bulkPut(
-    mine.filter((t) => !t.finishedAt && !!t.shared !== !!p.share).map((t) => ({ ...t, shared: !!p.share })),
+    mine
+      .filter((t) => !t.finishedAt && !!t.shared !== !!p.share)
+      .map((t) => ({ ...t, shared: !!p.share })),
   )
 })
