@@ -68,6 +68,9 @@ type StoreCreate struct {
 	Name  string    `json:"name"`
 	Sort  *int      `json:"sort"`
 	Color *string   `json:"color"`
+	// Region is the phone's time zone ("America/Toronto"): a hint for the
+	// logo search.
+	Region *string `json:"region"`
 }
 
 // StoreUpdate is catalog.store.update.
@@ -76,6 +79,14 @@ type StoreUpdate struct {
 	Name  Opt[string] `json:"name"`
 	Sort  Opt[int]    `json:"sort"`
 	Color Opt[string] `json:"color"`
+}
+
+// StoreLogo is catalog.store.logo: the user's answer to a found logo.
+type StoreLogo struct {
+	ID uuid.UUID `json:"id"`
+	// Action is accept (show it), reject (drop it, don't look again) or
+	// retry (drop any logo and look again).
+	Action string `json:"action"`
 }
 
 // LocationCreate is catalog.location.create.
@@ -115,6 +126,7 @@ func Register(r *commands.Registry, res Resolver) {
 	commands.Register(r, "catalog.product.set_conversion", h.productSetConversion)
 	commands.Register(r, "catalog.store.create", h.storeCreate)
 	commands.Register(r, "catalog.store.update", h.storeUpdate)
+	commands.Register(r, "catalog.store.logo", h.storeLogo)
 	commands.Register(r, "catalog.store.delete", softDelete("store", func(p IDPayload) uuid.UUID { return p.ID }, releaseStore))
 	commands.Register(r, "catalog.location.create", h.locationCreate)
 	commands.Register(r, "catalog.location.update", h.locationUpdate)
@@ -494,8 +506,14 @@ func (h *handlers) storeCreate(ctx context.Context, tx pgx.Tx, p StoreCreate) er
 	if !sortOK(sort) {
 		return commands.Invalid("sort out of range")
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO store (id, household_id, name, sort, color) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
-		p.ID, hh, name, sort, p.Color)
+	var region *string
+	if p.Region != nil {
+		if r := strings.TrimSpace(*p.Region); r != "" && len(r) <= 64 {
+			region = &r
+		}
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO store (id, household_id, name, sort, color, region) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+		p.ID, hh, name, sort, p.Color, region)
 	if err != nil {
 		return err
 	}
@@ -525,7 +543,43 @@ func (h *handlers) storeUpdate(ctx context.Context, tx pgx.Tx, p StoreUpdate) er
 	if p.Sort.Set && p.Sort.Value != nil && !sortOK(*p.Sort.Value) {
 		return commands.Invalid("sort out of range")
 	}
+	if p.Name.Set {
+		// A new name may be a different store: look for its logo again, unless
+		// the user already took one. SET sees the old row, so name = $1 means
+		// the name didn't change ($1 is the name: it's added first).
+		keep := "logo_state = 'accepted' OR name = $1"
+		for _, c := range []string{"logo_state", "logo_blob", "logo_aspect", "logo_source", "logo_checked_at"} {
+			s.cols = append(s.cols, fmt.Sprintf("%s = CASE WHEN %s THEN %s END", c, keep, c))
+		}
+	}
 	return updateRow(ctx, tx, "store", hh, p.ID, &s)
+}
+
+// storeLogo applies the user's answer to a found logo.
+func (h *handlers) storeLogo(ctx context.Context, tx pgx.Tx, p StoreLogo) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	var set string
+	switch p.Action {
+	case "accept":
+		set = `logo_state = CASE WHEN logo_blob IS NOT NULL THEN 'accepted' ELSE logo_state END`
+	case "reject":
+		set = `logo_state = 'rejected', logo_blob = NULL, logo_aspect = NULL`
+	case "retry":
+		set = `logo_state = NULL, logo_blob = NULL, logo_aspect = NULL, logo_source = NULL, logo_checked_at = NULL`
+	default:
+		return commands.Invalid("action must be accept, reject or retry")
+	}
+	tag, err := tx.Exec(ctx, `UPDATE store SET `+set+` WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, p.ID, hh)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return commands.Gone("store no longer exists")
+	}
+	return nil
 }
 
 func (h *handlers) locationCreate(ctx context.Context, tx pgx.Tx, p LocationCreate) error {

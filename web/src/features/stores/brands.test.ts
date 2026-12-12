@@ -1,7 +1,16 @@
 import { expect, test } from 'vitest'
 import fixture from '../../../../internal/capture/receipt/testdata/store_brands.json'
 import { listQty } from '../catalog/suggest'
-import { brandAliases, brandOf, logoAspects, logoBox, nameWithoutBrand, storeLook } from './brands'
+import {
+  brandAliases,
+  brandOf,
+  guessArea,
+  logoAspects,
+  logoBox,
+  nameWithoutBrand,
+  storeLook,
+  suggestBrands,
+} from './brands'
 
 test('brand aliases match the table the receipt reader uses', () => {
   expect(brandAliases()).toEqual(fixture.brands)
@@ -71,4 +80,51 @@ test('logoBox keeps wordmarks of different shapes about equally big', () => {
   expect(wide.height).toBeLessThan(narrow.height)
   expect(logoBox(1.2, 16, 22).height).toBe(22)
   expect(logoBox(4, 16)).toEqual({ height: 16, width: 64 })
+})
+
+test('the phone time zone and language guess the region', () => {
+  expect(guessArea('America/Toronto', 'en-CA')).toBe('ON')
+  expect(guessArea('America/Toronto', 'fr-CA')).toBe('QC')
+  expect(guessArea('America/Vancouver', 'en')).toBe('BC')
+  expect(guessArea('America/Edmonton', 'en')).toBe('AB')
+  expect(guessArea('America/Halifax', 'en')).toBe('ATL')
+  expect(guessArea('America/Chicago', 'en')).toBe('US')
+  expect(guessArea('Europe/London', 'en')).toBe('UK')
+  expect(guessArea('Europe/Berlin', 'de')).toBe('EU')
+  expect(guessArea('Asia/Tokyo', 'ja')).toBeUndefined()
+})
+
+test('store suggestions: typed prefix, local chains first, ones you have left out', () => {
+  const names = (typed: string, o?: Parameters<typeof suggestBrands>[1]) =>
+    suggestBrands(typed, o).map((s) => s.brand)
+  expect(names('home', { area: 'ON' }).slice(0, 3)).toEqual([
+    'The Home Depot',
+    'Home Hardware',
+    'HomeSense',
+  ])
+  expect(names('super', { area: 'ON' })[0]).toBe('Real Canadian Superstore')
+  expect(names('super', { area: 'QC' })[0]).toBe('Super C')
+  expect(names('sav', { area: 'BC' })).toContain('Save-On-Foods')
+  // Nothing typed: local chains only, minus what the household has.
+  const quick = names('', { area: 'BC', limit: 50, skip: ['Costco Burnaby'] })
+  expect(quick).toContain('Save-On-Foods')
+  expect(quick).not.toContain('Costco')
+  expect(quick).not.toContain('Fortinos')
+  expect(quick).not.toContain('Tesco')
+  // One letter only finds local chains; two find any.
+  expect(names('t', { area: 'ON', limit: 50 })).not.toContain('Tesco')
+  expect(names('tes', { area: 'ON' })).toEqual(['Tesco'])
+})
+
+test('an accepted logo from the background search draws like a brand logo', () => {
+  const s = { name: 'Corner Fresh', color: null, logoBlob: 'sha256-abc', logoAspect: 2.5 }
+  expect(storeLook({ ...s, logoState: 'pending' }).logo).toBeUndefined()
+  const look = storeLook({ ...s, logoState: 'accepted' })
+  expect(look.logo).toBe('/api/v1/blobs/sha256-abc')
+  expect(look.logoAspect).toBe(2.5)
+  expect(look.rest).toBe('')
+  // A built-in logo wins over a found one.
+  expect(storeLook({ ...s, name: 'Costco', logoState: 'accepted' }).logo).not.toContain('blobs')
+  // A brand with only a monogram takes the found logo.
+  expect(storeLook({ ...s, name: 'Loblaws', logoState: 'accepted' }).logo).toContain('blobs')
 })

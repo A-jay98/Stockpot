@@ -824,15 +824,21 @@ type StockItem struct {
 }
 
 type Store struct {
-	ID          uuid.UUID
-	HouseholdID uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Rev         int64
-	DeletedAt   *time.Time
-	Name        string
-	Sort        int32
-	Color       *string
+	ID            uuid.UUID
+	HouseholdID   uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Rev           int64
+	DeletedAt     *time.Time
+	Name          string
+	Sort          int32
+	Color         *string
+	Region        *string
+	LogoState     *string
+	LogoBlob      *string
+	LogoAspect    *float32
+	LogoSource    *string
+	LogoCheckedAt *time.Time
 }
 
 type StoreCategoryOrder struct {

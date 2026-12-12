@@ -38,6 +38,7 @@ var (
 	ErrTooLarge       = errors.New("response too large")
 	ErrNotHTML        = errors.New("not a web page")
 	ErrNotImage       = errors.New("not an image")
+	ErrNotJSON        = errors.New("not JSON")
 	ErrTooManyHops    = errors.New("too many redirects")
 	// ErrFetchNetwork: DNS, connect, TLS or timeout failure.
 	ErrFetchNetwork = errors.New("could not reach the site")
@@ -415,6 +416,16 @@ func (f *Fetcher) FetchImage(ctx context.Context, raw string) (Page, FetchLog, e
 			return nil
 		}
 		return ErrNotImage
+	})
+}
+
+// FetchJSON gets a JSON API reply (Wikipedia, Wikidata).
+func (f *Fetcher) FetchJSON(ctx context.Context, raw string) (Page, FetchLog, error) {
+	return f.fetch(ctx, raw, "json", "application/json", maxPageBytes, func(mt string) error {
+		if mt != "application/json" {
+			return ErrNotJSON
+		}
+		return nil
 	})
 }
 

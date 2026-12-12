@@ -596,3 +596,57 @@ func TestReseedKeepsAnEditedBuyUnit(t *testing.T) {
 		t.Fatalf("rice = %q, want the seed's bag", got)
 	}
 }
+
+func TestStoreLogoAnswersAndRename(t *testing.T) {
+	e := newEnv(t)
+	id := uuid.New()
+	e.one(t, cmd("catalog.store.create", map[string]any{"id": id, "name": "Corner Fresh", "region": "America/Toronto"}))
+	logo := func() (state, blob *string) {
+		t.Helper()
+		if err := e.pool.QueryRow(t.Context(), `SELECT logo_state, logo_blob FROM store WHERE id = $1`, id).Scan(&state, &blob); err != nil {
+			t.Fatal(err)
+		}
+		return state, blob
+	}
+	var region string
+	if err := e.pool.QueryRow(t.Context(), `SELECT region FROM store WHERE id = $1`, id).Scan(&region); err != nil || region != "America/Toronto" {
+		t.Fatalf("region = %q, %v", region, err)
+	}
+	found := func() {
+		t.Helper()
+		if _, err := e.pool.Exec(t.Context(), `UPDATE store SET logo_state = 'pending', logo_blob = 'ref', logo_aspect = 2, logo_checked_at = now() WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found()
+	e.one(t, cmd("catalog.store.logo", map[string]any{"id": id, "action": "accept"}))
+	if s, b := logo(); s == nil || *s != "accepted" || b == nil {
+		t.Fatalf("accept: %v %v", s, b)
+	}
+	// Renaming keeps an accepted logo...
+	e.one(t, cmd("catalog.store.update", map[string]any{"id": id, "name": "Corner Fresh Market"}))
+	if s, _ := logo(); s == nil || *s != "accepted" {
+		t.Fatalf("rename after accept: %v", s)
+	}
+	e.one(t, cmd("catalog.store.logo", map[string]any{"id": id, "action": "reject"}))
+	if s, b := logo(); s == nil || *s != "rejected" || b != nil {
+		t.Fatalf("reject: %v %v", s, b)
+	}
+	// ...and looks again for any other.
+	e.one(t, cmd("catalog.store.update", map[string]any{"id": id, "name": "Fresh Corner"}))
+	if s, b := logo(); s != nil || b != nil {
+		t.Fatalf("rename after reject: %v %v", s, b)
+	}
+	found()
+	e.one(t, cmd("catalog.store.update", map[string]any{"id": id, "name": "Fresh Corner", "sort": 5}))
+	if s, _ := logo(); s == nil || *s != "pending" {
+		t.Fatalf("same name kept the suggestion: %v", s)
+	}
+	e.one(t, cmd("catalog.store.logo", map[string]any{"id": id, "action": "retry"}))
+	if s, b := logo(); s != nil || b != nil {
+		t.Fatalf("retry: %v %v", s, b)
+	}
+	if r := e.one(t, cmd("catalog.store.logo", map[string]any{"id": id, "action": "maybe"})); r.Status != commands.StatusRejected {
+		t.Fatalf("bad action: %v", r.Status)
+	}
+}

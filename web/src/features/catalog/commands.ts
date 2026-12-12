@@ -102,8 +102,30 @@ registerReducer(
       name: p.name,
       sort: p.sort ?? 0,
       color: p.color ?? null,
+      region: p.region ?? null,
+      logoState: null,
     }
     await db.store.put(row)
+  },
+  byId,
+)
+
+registerReducer(
+  'catalog.store.logo',
+  async (db, p) => {
+    const row = await db.store.get(p.id)
+    if (!row) return
+    if (p.action === 'accept' && row.logoBlob) await db.store.put({ ...row, logoState: 'accepted' })
+    if (p.action === 'reject')
+      await db.store.put({ ...row, logoState: 'rejected', logoBlob: null, logoAspect: null })
+    if (p.action === 'retry')
+      await db.store.put({
+        ...row,
+        logoState: null,
+        logoBlob: null,
+        logoAspect: null,
+        logoSource: null,
+      })
   },
   byId,
 )
@@ -112,7 +134,15 @@ registerReducer(
   'catalog.store.update',
   async (db, p) => {
     const row = await db.store.get(p.id)
-    if (row) await db.store.put(patch(row, p))
+    if (!row) return
+    const next = patch(row, p)
+    // A new name may be another store: the server looks for its logo again (see storeUpdate).
+    const renamed = p.name != null && p.name !== row.name && row.logoState !== 'accepted'
+    await db.store.put(
+      renamed
+        ? { ...next, logoState: null, logoBlob: null, logoAspect: null, logoSource: null }
+        : next,
+    )
   },
   byId,
 )

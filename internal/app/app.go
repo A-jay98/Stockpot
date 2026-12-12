@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,6 +51,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/reports"
 	"github.com/a-jay98/stockpot/internal/settings"
 	"github.com/a-jay98/stockpot/internal/shopping"
+	"github.com/a-jay98/stockpot/internal/storelogo"
 	"github.com/a-jay98/stockpot/internal/syncdb"
 	"github.com/a-jay98/stockpot/internal/telegram"
 )
@@ -242,13 +244,22 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	sweepers = append(sweepers, reportSvc.Sweepers()...)
 	sweepers = append(sweepers, barcodes.Sweepers()...)
 	sweepers = append(sweepers, receipts.Sweepers()...)
+	storeLogos := storelogo.New(storelogo.Deps{
+		Pool: pool, Settings: store,
+		Finder: &storelogo.Finder{Fetch: storelogo.ImporterFetcher{F: fetcher}, LLM: gateway},
+		Upload: func(ctx context.Context, hh uuid.UUID, contentType string, data []byte) (string, error) {
+			info, err := photos.UploadFor(ctx, hh, contentType, bytes.NewReader(data))
+			return string(info.Ref), err
+		},
+		HasBuiltInLogo: receipt.HasBuiltInLogo,
+	})
 	jobClient, err := jobs.New(jobs.Deps{
 		Pool:     pool,
 		Settings: store,
 		Sweepers: sweepers,
-		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool)},
+		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool), storeLogos.Registrar()},
 		Queues:   mergeQueues(importer.Queues(), capture.Queues()),
-		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob()},
+		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob()},
 		Logger:   slog.Default(),
 	})
 	if err != nil {

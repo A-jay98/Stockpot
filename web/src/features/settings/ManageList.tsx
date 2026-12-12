@@ -2,7 +2,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, Input, List, ListItem, Sheet, SheetContent } from '../../ui'
 
-export type ManagedRow = { id: string; name: string; subtitle?: string }
+export type ManagedRow = { id: string; name: string; subtitle?: ReactNode; leading?: ReactNode }
 
 type Props = {
   /** Noun for labels: "store", "location". */
@@ -15,6 +15,12 @@ type Props = {
   quickPicks?: string[]
   /** Extra controls next to the add field (e.g. a kind picker). */
   addExtra?: ReactNode
+  /** Replaces the plain name field (e.g. one with suggestions); `add` adds a name at once. */
+  nameInput?: (p: {
+    value: string
+    onChange: (v: string) => void
+    add: (name: string) => void
+  }) => ReactNode
 }
 
 /** Simple add / rename / delete list used by the Stores and Locations settings screens. */
@@ -26,6 +32,7 @@ export function ManageList({
   onDelete,
   quickPicks = [],
   addExtra,
+  nameInput,
 }: Props) {
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<ManagedRow | null>(null)
@@ -46,14 +53,25 @@ export function ManageList({
     <>
       <form onSubmit={submit} className="flex flex-col gap-2">
         {addExtra}
-        <div className="flex gap-2">
-          <Input
-            aria-label={`New ${noun} name`}
-            placeholder={`Add a ${noun}`}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={100}
-          />
+        <div className="flex items-start gap-2">
+          {nameInput ? (
+            nameInput({
+              value: name,
+              onChange: setName,
+              add: (v) => {
+                onAdd(v)
+                setName('')
+              },
+            })
+          ) : (
+            <Input
+              aria-label={`New ${noun} name`}
+              placeholder={`Add a ${noun}`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+            />
+          )}
           <Button type="submit" disabled={!name.trim()}>
             <Plus aria-hidden />
             Add
@@ -77,6 +95,7 @@ export function ManageList({
           {rows.map((r) => (
             <ListItem
               key={r.id}
+              leading={r.leading}
               title={r.name}
               subtitle={r.subtitle}
               trailing={

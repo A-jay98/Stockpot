@@ -81,23 +81,47 @@ SOFTWARE.
 icon data is released under CC0-1.0. The logos are trademarks of their owners and are shown only
 to identify a store the household named; stores without a glyph get a monogram in brand colours.
 
-`src/features/stores/logos/*.svg` are full store logos (wordmarks) copied unchanged from Wikimedia
-Commons, except `saveon.svg` and `tnt.svg`, which were minified (comments, editor metadata and an
-unused pattern removed; path numbers rounded). They are text logos that Commons hosts as public
-domain (ineligible for copyright); they remain trademarks of their owners and are shown only to
+`src/features/stores/logos/*.svg` are full store logos (wordmarks) copied from Wikimedia Commons
+with their viewBox cropped to the ink; `saveon.svg` and `tnt.svg` were also minified (comments,
+editor metadata and an unused pattern removed; path numbers rounded). Logos Commons only has as
+PNG (the `.png` files below) were cropped, scaled to at most 600 px wide and embedded unchanged
+otherwise in a one-image SVG. Most are text logos that Commons hosts as
+public domain (ineligible for copyright; each Commons file page states its licence); they remain trademarks of their owners and are shown only to
 identify a store the household named.
 
-| File             | Commons file                                |
-| ---------------- | ------------------------------------------- |
-| `costco.svg`     | `File:Costco Wholesale logo 2010-10-26.svg` |
-| `walmart.svg`    | `File:Walmart logo (2025).svg`              |
-| `saveon.svg`     | `File:Save On Foods Logo.svg`               |
-| `tnt.svg`        | `File:T&T Supermarket Logo.svg`             |
-| `sobeys.svg`     | `File:Sobeys logo.svg`                      |
-| `kroger.svg`     | `File:Kroger logo (1961-2019).svg`          |
-| `traderjoes.svg` | `File:Trader Joes Logo.svg`                 |
-| `safeway.svg`    | `File:Safeway logo.svg`                     |
-| `wholefoods.svg` | `File:Whole Foods Market logo.svg`          |
-| `publix.svg`     | `File:Publix Logo.svg`                      |
-| `metro.svg`      | `File:Metro Inc. logo.svg`                  |
-| `sainsburys.svg` | `File:Sainsbury's Logo.svg`                 |
+| File               | Commons file                                                                |
+| ------------------ | --------------------------------------------------------------------------- |
+| `costco.svg`       | `File:Costco Wholesale logo 2010-10-26.svg`                                 |
+| `walmart.svg`      | `File:Walmart logo (2025).svg`                                              |
+| `saveon.svg`       | `File:Save On Foods Logo.svg`                                               |
+| `tnt.svg`          | `File:T&T Supermarket Logo.svg`                                             |
+| `sobeys.svg`       | `File:Sobeys logo.svg`                                                      |
+| `kroger.svg`       | `File:Kroger logo (1961-2019).svg`                                          |
+| `traderjoes.svg`   | `File:Trader Joes Logo.svg`                                                 |
+| `safeway.svg`      | `File:Safeway logo.svg`                                                     |
+| `wholefoods.svg`   | `File:Whole Foods Market logo.svg`                                          |
+| `publix.svg`       | `File:Publix Logo.svg`                                                      |
+| `metro.svg`        | `File:Metro Inc. logo.svg`                                                  |
+| `sainsburys.svg`   | `File:Sainsbury's Logo.svg`                                                 |
+| `amazon.svg`       | `File:Amazon 2024.svg`                                                      |
+| `bestbuy.svg`      | `File:Best Buy logo 2018.svg`                                               |
+| `bulkbarn.svg`     | `File:Bulk Barn Logo.svg`                                                   |
+| `calgarycoop.svg`  | `File:2023-CgyCoop-MASTER-BRAND-Logo-Small-Icon-Vertical-Stacked-RGB-1.png` |
+| `canadiantire.svg` | `File:Canadian Tire logo 2022 horizontal.svg`                               |
+| `dollarama.svg`    | `File:Dollarama logo.svg`                                                   |
+| `dollartree.svg`   | `File:Dollar Tree logo.svg`                                                 |
+| `familiprix.svg`   | `File:Familiprix logo.svg`                                                  |
+| `fortinos.svg`     | `File:Fortinos Logo 20070426.png`                                           |
+| `freshco.svg`      | `File:FreshCo logo.svg`                                                     |
+| `hmart.svg`        | `File:H Mart logo.svg`                                                      |
+| `homedepot.svg`    | `File:The Home Depot logo.svg`                                              |
+| `homesense.svg`    | `File:HomeSense Logo.svg`                                                   |
+| `iga.svg`          | `File:IGA logo.svg`                                                         |
+| `lcbo.svg`         | `File:Liquor Control Board of Ontario logo.svg`                             |
+| `londondrugs.svg`  | `File:London Drugs Logo.svg`                                                |
+| `lowes.svg`        | `File:Lowes Companies Logo.svg`                                             |
+| `petsmart.svg`     | `File:PetSmart.svg`                                                         |
+| `shoppers.svg`     | `File:Shoppers-Drug-Mart-Logo.svg`                                          |
+| `superstore.svg`   | `File:Real Canadian Superstore logo.png`                                    |
+| `wegmans.svg`      | `File:WegmansLogo.svg`                                                      |
+| `zehrs.svg`        | `File:Zehrs logo.png`                                                       |

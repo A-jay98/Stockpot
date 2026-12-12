@@ -70,6 +70,11 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
     withoutAI: 'OCR + rules, unmatched lines left for you.',
   },
   {
+    name: 'store_logo',
+    what: 'Names the chain behind a store the app doesn’t know, so its logo can be found (background, cached 30 days).',
+    withoutAI: 'Only stores named like a Wikipedia article about a shop get a logo.',
+  },
+  {
     name: 'report_review',
     what: 'Reviews problem reports; applies default-unit fixes it is sure about (background).',
     withoutAI: 'Reports wait on Admin → Reports for you to apply, reject or dismiss.',
