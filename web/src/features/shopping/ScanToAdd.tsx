@@ -1,7 +1,5 @@
 import { ListPlus, ScanBarcode } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
-import { v7 as uuidv7 } from 'uuid'
-import { dispatch } from '../../offline/outbox'
 import { Button, Sheet, SheetContent, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { useProducts } from '../catalog/hooks'
@@ -9,7 +7,7 @@ import { foodIconFor, useIconLookup } from '../catalog/icons'
 import { type PickedItem, ProductPicker } from '../catalog/ProductPicker'
 import { unitLabel } from '../inventory/status'
 import { BlobImage } from '../photos/BlobImage'
-import { barcodeKey } from '../scan/commands'
+import { hitPick, linkScanned } from '../scan/linkScan'
 import { fromProvider } from '../scan/providers'
 import { Scanner } from '../scan/Scanner'
 import { type Hit, hitOf, type Named } from '../scan/scanLine'
@@ -32,33 +30,6 @@ const unknownText: Record<Extract<BarcodeState, { status: 'unknown' }>['reason']
   error: "The lookup didn't work just now. Name it and it's remembered next time.",
 }
 
-/** The pick a hit adds to the list: its product, else a new one named from the scan. */
-export function hitPick(hit: Hit): PickedItem {
-  return {
-    ...(hit.product ? { productId: hit.product.id } : {}),
-    ...(hit.ingredientId ? { ingredientId: hit.ingredientId } : {}),
-    ...(hit.categoryId ? { categoryId: hit.categoryId } : {}),
-    name: hit.name,
-    storeIds: [],
-  }
-}
-
-/**
- * Remember the code for the product the item got, unless the household already knows it as that
- * product. The link also fills a new product's picture, brand and size from the lookup.
- */
-function learn(state: BarcodeState, productId: string | undefined) {
-  if (!productId || !('code' in state)) return
-  if (state.status === 'known' && state.product.id === productId) return
-  let key: string
-  try {
-    key = barcodeKey(state.code.key)
-  } catch {
-    return
-  }
-  void dispatch('catalog.barcode.link', { id: uuidv7(), productId, code: key })
-}
-
 /** Scan a pack at home to put it on the shopping list; the scanner is ready for the next. */
 export function ScanToAdd({ open, onOpenChange, rows, onAdd }: Props) {
   const [scan, setScan] = useState<Scan | null>(null)
@@ -72,7 +43,7 @@ export function ScanToAdd({ open, onOpenChange, rows, onAdd }: Props) {
     setNamed(undefined)
   }
   const add = (h: Hit) => {
-    learn(state, onAdd(hitPick(h)))
+    linkScanned(state, onAdd(hitPick(h)))
     toast({ title: `Added ${h.name} to the list`, tone: 'success' })
     next()
   }
