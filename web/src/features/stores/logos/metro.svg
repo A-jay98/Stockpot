@@ -4,8 +4,8 @@
 	<!ENTITY ns_svg "http://www.w3.org/2000/svg">
 	<!ENTITY ns_xlink "http://www.w3.org/1999/xlink">
 ]>
-<svg  version="1.1" id="Layer_1" xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;" width="188.667" height="47.667"
-	 viewBox="0 0 188.667 47.667" overflow="visible" enable-background="new 0 0 188.667 47.667" xml:space="preserve">
+<svg viewBox="1.437 3.337 185.84 40.898" width="185.84" height="40.898"  version="1.1" id="Layer_1" xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;"
+	 overflow="visible" enable-background="new 0 0 188.667 47.667" xml:space="preserve">
 <g>
 	<path fill="none" d="M1.452,3.36c25.381,0,50.762,0,76.143,0c34.061,0,68.122,0,102.181,0c2.474,0,4.947,0,7.421,0
 		c0.14,0,0.067,16.236,0.067,17.371c0,7.727,0,15.453,0,23.181c0,0.658-4.462,0.296-5.092,0.296c-32.839,0-65.676,0-98.512,0

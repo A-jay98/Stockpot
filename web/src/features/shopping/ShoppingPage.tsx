@@ -562,13 +562,16 @@ export function ShoppingPage() {
       {!trip && <Tip id="tip.shopping.start" />}
       {stores.length > 0 && (
         <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0">
-          <fieldset className="m-0 flex shrink-0 gap-1.5 border-0 p-0" aria-label="Store filter">
+          <fieldset
+            className="m-0 flex shrink-0 items-center gap-1.5 border-0 p-0"
+            aria-label="Store filter"
+          >
             <button
               type="button"
               aria-pressed={storeFilter === null}
               onClick={() => setStoreFilter(null)}
               className={cn(
-                'shrink-0 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-ink-muted',
+                'flex h-8 shrink-0 items-center rounded-full border border-border bg-surface px-3 text-[13px] leading-none font-semibold whitespace-nowrap text-ink-muted',
                 storeFilter === null && 'border-brand bg-brand-soft text-brand',
               )}
             >
@@ -588,7 +591,7 @@ export function ShoppingPage() {
             aria-pressed={by === 'store'}
             onClick={() => setBy(by === 'store' ? 'type' : 'store')}
             className={cn(
-              'ml-auto shrink-0 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-ink-muted',
+              'ml-auto flex h-8 shrink-0 items-center rounded-full border border-border bg-surface px-3 text-[13px] leading-none font-semibold whitespace-nowrap text-ink-muted',
               by === 'store' && 'border-brand bg-brand-soft text-brand',
             )}
           >

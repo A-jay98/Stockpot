@@ -241,7 +241,7 @@ function StoreName({ store }: { store?: Store }) {
     <span className="flex min-w-0 items-center gap-2">
       {look.logo ? (
         <span className="inline-flex shrink-0 items-center rounded-[6px] bg-white px-1.5 py-1">
-          <StoreLogo store={store} height={20} />
+          <StoreLogo store={store} height={17} max={24} />
         </span>
       ) : (
         <StoreBadge store={store} size={24} ringed />

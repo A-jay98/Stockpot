@@ -9,6 +9,38 @@ const logoFiles = import.meta.glob<string>('./logos/*.svg', {
 })
 const logoUrl = (slug: string) => logoFiles[`./logos/${slug}.svg`]
 
+/**
+ * Width ÷ height of each logo. The SVGs' viewBoxes are cropped to the ink, so this is the logo's
+ * visible shape (brands.test.ts checks it against the files).
+ */
+export const logoAspects: Record<string, number> = {
+  costco: 3.614,
+  kroger: 1.213,
+  metro: 4.544,
+  publix: 4.432,
+  safeway: 5.45,
+  sainsburys: 5.297,
+  saveon: 4.538,
+  sobeys: 4.006,
+  tnt: 6.486,
+  traderjoes: 9.206,
+  walmart: 5.26,
+  wholefoods: 1.462,
+}
+
+/** Logos that look bigger than their box suggests (solid, heavy letters), and by how much to shrink. */
+export const logoOptical: Record<string, number> = { walmart: 0.88 }
+
+/**
+ * The size to draw a logo so wordmarks of different shapes look equally big: `height` is the height
+ * of a 4:1 wordmark; wider ones get shorter and narrow ones taller (up to `max`), roughly keeping
+ * their area. `optical` shrinks a logo that is denser ink than most (a bold one-line wordmark).
+ */
+export function logoBox(aspect: number, height: number, max = height * 1.4, optical = 1) {
+  const h = Math.min(max, height * optical * (4 / aspect) ** 0.55)
+  return { height: Math.round(h * 10) / 10, width: Math.round(h * aspect * 10) / 10 }
+}
+
 /** How a store is drawn: its brand colours, and a logo glyph or a short monogram. */
 export type StoreLook = {
   bg: string
@@ -21,6 +53,10 @@ export type StoreLook = {
   brand?: string
   /** URL of the brand's full logo, shown instead of the store name. */
   logo?: string
+  /** Width ÷ height of `logo`. */
+  logoAspect?: number
+  /** Optical size correction for `logo` (see logoBox). */
+  logoOptical?: number
   /** The store name without the brand ("Burnaby" for "Costco Burnaby"), shown beside the logo. */
   rest?: string
 }
@@ -204,6 +240,8 @@ export function storeLook(store: { name: string; color: string | null }): StoreL
       mono: b.mono ?? initials(b.brand),
       brand: b.brand,
       logo: b.logo ? logoUrl(b.logo) : undefined,
+      logoAspect: b.logo ? logoAspects[b.logo] : undefined,
+      logoOptical: b.logo ? logoOptical[b.logo] : undefined,
       rest: nameWithoutBrand(store.name, b),
     }
   }
