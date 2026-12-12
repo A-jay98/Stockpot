@@ -27,6 +27,7 @@ export function AddSheetProvider({ children }: { children: ReactNode }) {
       <AddSheet
         state={state}
         onTargetChange={(target) => setState((s) => ({ ...s, target }))}
+        onModeChange={(mode) => setState((s) => ({ ...s, mode }))}
         onOpenChange={(open) => setState((s) => ({ ...s, open }))}
       />
     </AddSheetContext>

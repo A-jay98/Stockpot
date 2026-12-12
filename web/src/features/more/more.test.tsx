@@ -38,7 +38,7 @@ test('More lists every section; Admin only for admins', async () => {
   ).toHaveAttribute('href', '/admin')
   expect(screen.getByRole('link', { name: /Quick add history/ })).toHaveAttribute(
     'href',
-    '/capture',
+    '/captures',
   )
 })
 

@@ -17,7 +17,7 @@ import type { Product, Store } from '../../offline/replica'
 import { Button, cn, Segmented, Sheet, SheetContent, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { SwipeRow } from '../../ui/swipe-row'
-import { ItemAutocomplete } from '../add'
+import { ItemAutocomplete, useAddSheet } from '../add'
 import { useMe } from '../auth/session'
 import {
   useCategories,
@@ -53,7 +53,6 @@ import { useOpenTrip, useTrips } from './mode/hooks'
 import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
 import { StorePicker } from './mode/StorePicker'
-import { PasteList } from './PasteList'
 import { PutAwaySheet } from './PutAwaySheet'
 import { ScanToAdd } from './ScanToAdd'
 import { useAddToList } from './useAddToList'
@@ -78,7 +77,7 @@ export function ShoppingPage() {
   const [putAway, setPutAway] = useState(false)
   const [managing, setManaging] = useState(false)
   const [scanning, setScanning] = useState(false)
-  const [pasting, setPasting] = useState(false)
+  const addSheet = useAddSheet()
   const [swiped, setSwiped] = useState<string | null>(null)
   // Shopping mode: on while the user has an open trip (architecture-m3 §8).
   const me = useMe().data
@@ -425,7 +424,7 @@ export function ShoppingPage() {
                 size="icon"
                 aria-label="Paste a list"
                 disabled={!list}
-                onClick={() => setPasting(true)}
+                onClick={() => addSheet.open({ target: 'list', mode: 'paste' })}
               >
                 <List />
               </Button>
@@ -613,7 +612,6 @@ export function ShoppingPage() {
         rows={rows}
         onAdd={(p) => add(p, true)?.productId}
       />
-      <PasteList open={pasting} onOpenChange={setPasting} onAdd={(p) => add(p)} />
       <Sheet open={managing} onOpenChange={setManaging}>
         <SheetContent title="Shopping lists">
           <ManageList

@@ -145,7 +145,7 @@ export function MorePage() {
             }),
           },
           { icon: ScanBarcode, title: 'Scan a barcode', to: '/capture?tab=scan' },
-          { icon: History, title: 'Quick add history', to: '/capture' },
+          { icon: History, title: 'Quick add history', to: '/captures' },
         ]}
       />
       <Section

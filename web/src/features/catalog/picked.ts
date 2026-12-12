@@ -8,6 +8,8 @@ export type PickedItem = {
   qty?: string
   unit?: string
   categoryId?: string
+  /** An amount was typed ("2 milk"), not prefilled from what's usually bought. */
+  qtyTyped?: boolean
   /** The unit was typed ("2 kg cheese"), i.e. chosen by hand rather than prefilled. */
   unitTyped?: boolean
   /** A store was typed ("milk @costco"): it beats the list's store filter. */

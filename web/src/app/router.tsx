@@ -6,10 +6,9 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { PendingPage } from '../features/auth/PendingPage'
 import { RequireSession } from '../features/auth/RequireSession'
 import { SetupPage } from '../features/auth/SetupPage'
-import { AddPage } from '../features/capture/AddPage'
+import { AddPage, OpenAddSheet } from '../features/capture/AddPage'
 import { CapturePage } from '../features/capture/CapturePage'
 import { CapturesPage } from '../features/capture/CapturesPage'
-import { ManualAddPage } from '../features/capture/ManualAddPage'
 import { CookPage } from '../features/cook/CookPage'
 import { InventoryPage } from '../features/inventory/InventoryPage'
 import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
@@ -85,7 +84,7 @@ export const routes: RouteObject[] = [
           { path: 'recipes/:id/edit', Component: RecipeEditor },
           { path: 'recipes/:id/cook', Component: CookPage },
           { path: 'capture', Component: AddPage },
-          { path: 'capture/manual', Component: ManualAddPage },
+          { path: 'capture/manual', element: <OpenAddSheet /> },
           { path: 'captures', Component: CapturesPage },
           { path: 'captures/:id', Component: CapturePage },
           { path: 'settings', Component: SettingsPage },

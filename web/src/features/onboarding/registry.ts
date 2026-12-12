@@ -65,7 +65,7 @@ export const tourCards: TourCard[] = [
 export type TipId =
   | 'tip.inventory.item'
   | 'tip.kitchen.swipe'
-  | 'tip.add.quick'
+  | 'tip.add.sheet'
   | 'tip.shopping.start'
   | 'tip.recipes.kitchen'
 
@@ -87,10 +87,10 @@ export const tips: Record<TipId, TipDef> = {
     title: 'Running low or out?',
     body: 'Swipe a row left and tap Low or Out. Either one puts it on the List, and you can undo it.',
   },
-  'tip.add.quick': {
-    added: '2026-12-09',
-    title: 'Add a whole list at once',
-    body: 'Type or say something like “2 milk, a dozen eggs, spinach”. Scan and Receipt work the same way.',
+  'tip.add.sheet': {
+    added: '2026-12-11',
+    title: 'One at a time, or a whole list',
+    body: 'Pick a suggestion or press Enter to add exactly what you typed; the sheet stays open for the next one. Got a long list? Paste a list, then check the matches.',
   },
   'tip.shopping.start': {
     added: '2026-12-09',
@@ -114,6 +114,11 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-11-plus-sheet',
+    title: 'One + for everything',
+    body: 'The + adds one item at a time with suggestions, to the List or straight to the Kitchen (it goes to its usual spot with an estimated expiry). Paste a list to add many at once, scan a barcode or snap a receipt from the same sheet.',
+  },
   {
     id: '2026-12-11-list-who-added',
     title: 'See who added what to the List',

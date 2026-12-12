@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 
 /** Where an add goes: the shopping List or the Kitchen (stock). */
 export type AddTarget = 'list' | 'kitchen'
+export const targetName: Record<AddTarget, string> = { list: 'List', kitchen: 'Kitchen' }
 /** One item with autocomplete (default), or a pasted list reviewed before adding. */
 export type AddMode = 'one' | 'paste'
 

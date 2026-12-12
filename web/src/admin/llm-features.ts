@@ -36,12 +36,12 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
   },
   {
     name: 'capture_text',
-    what: 'Quick add → Type: names and places typed items nothing on the phone matched (7-day cache).',
+    what: 'Parse-text API: names and places typed items nothing on the phone matched (7-day cache). The + sheet matches pasted lists on the phone and does not call it.',
     withoutAI: 'Rules match what they can; other items are added under the name you typed.',
   },
   {
     name: 'capture_transcribe',
-    what: 'Quick add → "Hold to dictate": turns the recording into text (audio is never stored).',
+    what: '+ sheet → mic: turns the recording into text (audio is never stored).',
     withoutAI: "The mic button hides; type the list or use the keyboard's mic.",
   },
   {

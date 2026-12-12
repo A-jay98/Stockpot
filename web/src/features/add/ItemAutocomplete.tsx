@@ -22,6 +22,10 @@ export type ItemAutocompleteProps = {
   autoFocus?: boolean
   /** Small icon buttons inside the field, after the input (paste a list, scan, mic). */
   actions?: ReactNode
+  /** Text the field starts with (dictation fills it); remount with a new `key` to refill. */
+  defaultQuery?: string
+  /** The text in the field changed (the sheet hides its quick adds once something is typed). */
+  onQueryChange?: (query: string) => void
 }
 
 /**
@@ -40,8 +44,14 @@ export function ItemAutocomplete({
   label = 'Item name',
   autoFocus,
   actions,
+  defaultQuery = '',
+  onQueryChange,
 }: ItemAutocompleteProps) {
-  const [query, setQuery] = useState('')
+  const [query, setQueryState] = useState(defaultQuery)
+  const setQuery = (q: string) => {
+    setQueryState(q)
+    onQueryChange?.(q)
+  }
   const [active, setActive] = useState(0)
   const index = useSuggestIndex()
   const stores = useStores()
@@ -57,6 +67,7 @@ export function ItemAutocomplete({
   const exact = suggestions.some((s) => s.entry.name.toLowerCase() === typed.toLowerCase())
 
   const flags = () => ({
+    ...(parsed.qty ? { qtyTyped: true } : {}),
     ...(parsed.unit ? { unitTyped: true } : {}),
     ...(parsed.storeId ? { storeTyped: true, storeIds: [parsed.storeId] } : {}),
   })
