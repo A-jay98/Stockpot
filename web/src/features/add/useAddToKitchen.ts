@@ -15,6 +15,8 @@ export type KitchenExtras = {
   expiresOn?: string
   expiryKind?: 'use_by' | 'best_before'
   location?: Exclude<LocationKind, 'other'>
+  /** A specific place (Fill your kitchen's shelf); beats `location`. */
+  locationId?: string
 }
 
 export type KitchenAdded = { stockId: string; productId: string; name: string }
@@ -50,9 +52,11 @@ export function useAddToKitchen(): AddToKitchen {
       categoryId: picked.categoryId ?? null,
       defaultLocationKind: null,
     }
-    const loc = extras.location
-      ? locationOfKind(places.locations, extras.location)
-      : homeLocation(placeable, places)
+    const loc = extras.locationId
+      ? places.locations.find((l) => l.id === extras.locationId)
+      : extras.location
+        ? locationOfKind(places.locations, extras.location)
+        : homeLocation(placeable, places)
     if (!loc) return
     const stockId = uuidv7()
     const amount = extras.level

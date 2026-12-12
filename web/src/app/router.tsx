@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
+import { createBrowserRouter, type RouteObject } from 'react-router'
 import { adminRoutes } from '../admin/routes'
 import { isPublicPage, setUnauthorizedHandler } from '../api/client'
 import { InvitePage } from '../features/auth/InvitePage'
@@ -10,6 +10,7 @@ import { AddPage, OpenAddSheet } from '../features/capture/AddPage'
 import { CapturePage } from '../features/capture/CapturePage'
 import { CapturesPage } from '../features/capture/CapturesPage'
 import { CookPage } from '../features/cook/CookPage'
+import { FillKitchenPage } from '../features/inventory/fill/FillKitchenPage'
 import { InventoryPage } from '../features/inventory/InventoryPage'
 import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
 import { MorePage } from '../features/more/MorePage'
@@ -69,8 +70,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, Component: ShoppingPage },
           { path: 'kitchen', Component: InventoryPage },
-          // Fill your kitchen (ux-5) replaces this; until then, quick add.
-          { path: 'kitchen/fill', element: <Navigate to="/capture?tab=scan" replace /> },
+          { path: 'kitchen/fill', Component: FillKitchenPage },
           { path: 'kitchen/:id', Component: ItemDetailPage },
           { path: 'cook', Component: CookHomePage },
           { path: 'cook/recipes', Component: AllRecipesPage },
