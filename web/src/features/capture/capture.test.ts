@@ -326,4 +326,19 @@ describe('reducers', () => {
     await dispatch('capture.cancel', { id: 'cap-1' }, db)
     expect((await db.capture.get('cap-1'))?.status).toBe('cancelled')
   })
+
+  test('delete drops a pending capture and its lines, never a committed one', async () => {
+    const a = '0190a1b2-0000-7000-8000-00000000d001'
+    await create([{ id: a, raw: 'eggs', name: 'Eggs' }])
+    await dispatch('capture.delete', { id: 'cap-1' }, db)
+    expect(await db.capture.get('cap-1')).toBeUndefined()
+    expect(await db.capture_line.get(a)).toBeUndefined()
+
+    await create([{ id: a, raw: 'eggs', name: 'Eggs' }])
+    const c = await db.capture.get('cap-1')
+    if (!c) throw new Error('no capture')
+    await db.capture.put({ ...c, status: 'committed' })
+    await dispatch('capture.delete', { id: 'cap-1' }, db)
+    expect(await db.capture.get('cap-1')).toBeDefined()
+  })
 })

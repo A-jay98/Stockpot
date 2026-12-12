@@ -109,6 +109,7 @@ func (s *Service) Register(r *commands.Registry) {
 	commands.Register(r, "capture.line.update", s.lineUpdate)
 	commands.Register(r, "capture.line.add", s.lineAdd)
 	commands.Register(r, "capture.cancel", s.cancel)
+	commands.Register(r, "capture.delete", s.delete)
 	commands.Register(r, "capture.store.set", s.storeSet)
 	commands.Register(r, "capture.commit", s.commit)
 	commands.Register(r, "capture.undo", s.undo)

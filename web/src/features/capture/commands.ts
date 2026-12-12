@@ -189,6 +189,17 @@ registerReducer('capture.cancel', async (db, p, { clientTime }) => {
     await db.capture.put({ ...c, status: 'cancelled', updatedAt: clientTime })
 })
 
+/** Whether capture.delete is allowed: it added nothing (not committed, or committed and undone). */
+export const canDelete = (c: Pick<Capture, 'status' | 'undoneAt'>) =>
+  c.status !== 'committed' || c.undoneAt !== null
+
+registerReducer('capture.delete', async (db, p) => {
+  const c = await db.capture.get(p.id)
+  if (!c || !canDelete(c)) return
+  await db.capture_line.where('captureId').equals(p.id).delete()
+  await db.capture.delete(p.id)
+})
+
 registerReducer('capture.store.set', async (db, p, { clientTime }) => {
   const c = await db.capture.get(p.id)
   if (c && c.status !== 'committed' && c.status !== 'cancelled')

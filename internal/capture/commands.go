@@ -105,7 +105,7 @@ type LineAdd struct {
 	CaptureID uuid.UUID `json:"captureId"`
 }
 
-// Ref names a capture (cancel, undo).
+// Ref names a capture (cancel, delete, undo).
 type Ref struct {
 	ID uuid.UUID `json:"id"`
 }
@@ -678,6 +678,34 @@ func (s *Service) cancel(ctx context.Context, tx pgx.Tx, p Ref) error {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE capture SET status = 'cancelled' WHERE id = $1`, p.ID)
+	return err
+}
+
+// delete removes a capture that added nothing to the kitchen: anything not
+// committed, or committed and then undone. Committed captures stay as the
+// record of what was added. Deleting what is already gone is a no-op.
+func (s *Service) delete(ctx context.Context, tx pgx.Tx, p Ref) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	var status string
+	var undone bool
+	err = tx.QueryRow(ctx, `SELECT status, undone_at IS NOT NULL FROM capture
+		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, p.ID, hh).Scan(&status, &undone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if status == StatusCommitted && !undone {
+		return commands.Invalid("these items were added; undo them first")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE capture_line SET deleted_at = now() WHERE capture_id = $1 AND deleted_at IS NULL`, p.ID); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE capture SET deleted_at = now() WHERE id = $1`, p.ID)
 	return err
 }
 
