@@ -490,7 +490,9 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 			q := `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, stock_item_id = NULL
 				WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
 			if h.Trip != nil {
-				q = `UPDATE shopping_item SET stock_item_id = NULL WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
+				// Put away from the review it also left the list: bring it back.
+				q = `UPDATE shopping_item SET stock_item_id = NULL, deleted_at = NULL
+					WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
 			}
 			if _, err := tx.Exec(ctx, q, *l.ShopItem, hh, removed); err != nil {
 				return err

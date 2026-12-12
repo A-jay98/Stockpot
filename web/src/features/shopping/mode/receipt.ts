@@ -86,7 +86,13 @@ export function reviewLines(
       })
     }
   }
-  const claimed = new Set(lines.map((l) => l.shoppingItemId).filter(Boolean))
+  // Only kept lines take their item; a skipped line's item is put away as ticked.
+  const claimed = new Set(
+    lines
+      .filter((l) => l.state !== 'skipped')
+      .map((l) => l.shoppingItemId)
+      .filter(Boolean),
+  )
   return {
     lines: out,
     matched: out.filter((l) => l.kind !== 'extra').length,

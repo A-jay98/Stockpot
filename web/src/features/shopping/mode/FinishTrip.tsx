@@ -288,7 +288,8 @@ function TripReceipt({
 }) {
   const capture = useLiveQuery(() => db.capture.get(id), [id])
   const lines = useCaptureLines(id)
-  if (!capture) return null
+  // Committed: the review is putting it away right now (and the sheet closes).
+  if (!capture || capture.status === 'committed' || capture.status === 'cancelled') return null
   if (capture.status === 'review')
     return (
       <ReceiptReview

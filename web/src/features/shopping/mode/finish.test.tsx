@@ -173,6 +173,15 @@ describe('receipt review model', () => {
     expect(m.notOnReceipt.map((r) => r.id)).toEqual(['i-lemon'])
   })
 
+  test('a skipped line gives its item back to the cart', () => {
+    const m = reviewLines(
+      [line('onion', 1, { productId: 'p-onion', shoppingItemId: 'i-onion', state: 'skipped' })],
+      cart,
+      products,
+    )
+    expect(m.notOnReceipt.map((r) => r.id)).toEqual(['i-onion', 'i-yog', 'i-lemon'])
+  })
+
   test('a line matched to an item already put away is still matched, not an extra', () => {
     const m = reviewLines(
       [line('onion', 1, { productId: 'p-onion', shoppingItemId: 'gone' })],

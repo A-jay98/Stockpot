@@ -19,9 +19,10 @@ import (
 // ticked item away (or, if it was put away already, corrects that stock's
 // amount from the receipt). Only lines that pair with nothing are extras.
 
-// TripLinkWindow is how far back a receipt read without a trip looks for the
-// shopper's trip to reconcile against ("snap it later from Receipts").
-const TripLinkWindow = 24 * time.Hour
+// TripLinkSlack is how far from the purchase time (the printed day at noon,
+// else when the photo was sent) a trip may be and still be the receipt's
+// ("snap it later from Receipts").
+const TripLinkSlack = 14 * time.Hour
 
 // PairLine is a receipt line as pairing sees it. Ingredient is the line's
 // own, else its product's.
@@ -91,7 +92,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
 	}
 	rows, err := tx.Query(ctx, `SELECT l.id, l.product_id, coalesce(l.ingredient_id, p.ingredient_id)
 		FROM capture_line l LEFT JOIN product p ON p.id = l.product_id
-		WHERE l.capture_id = $1 AND l.deleted_at IS NULL AND l.state <> 'added'
+		WHERE l.capture_id = $1 AND l.deleted_at IS NULL AND l.state NOT IN ('added', 'skipped')
 		  AND (l.kind <> 'not_food' OR l.product_id IS NOT NULL)
 		ORDER BY l.n`, capture)
 	if err != nil {
@@ -104,14 +105,19 @@ func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	// Ticked in the trip and still bought: a ticked item that was deleted
-	// without being put away was taken off the list, not bought.
+	// Ticked in the trip and still bought (a ticked item deleted without
+	// being put away was taken off the list, not bought), plus the trip
+	// list's items ticked outside any trip and still in the cart: the
+	// Finish trip sheet shows the same set (web: tripCart).
 	rows, err = tx.Query(ctx, `SELECT s.id, s.product_id, p.ingredient_id
 		FROM shopping_item s LEFT JOIN product p ON p.id = s.product_id
-		WHERE s.household_id = $1 AND s.trip_id = $2 AND s.checked_at IS NOT NULL
-		  AND (s.deleted_at IS NULL OR s.stock_item_id IS NOT NULL)
-		  AND NOT EXISTS (SELECT 1 FROM capture_line c WHERE c.shopping_item_id = s.id AND c.capture_id <> $3
-		                    AND c.state = 'added' AND c.deleted_at IS NULL)
+		WHERE s.household_id = $1 AND s.checked_at IS NOT NULL
+		  AND (s.trip_id = $2 AND (s.deleted_at IS NULL OR s.stock_item_id IS NOT NULL)
+		       OR s.trip_id IS NULL AND s.deleted_at IS NULL AND s.stock_item_id IS NULL
+		          AND s.list_id = (SELECT list_id FROM shopping_trip WHERE id = $2))
+		  AND NOT EXISTS (SELECT 1 FROM capture_line c JOIN capture k ON k.id = c.capture_id
+		                  WHERE c.shopping_item_id = s.id AND c.capture_id <> $3
+		                    AND c.state = 'added' AND c.deleted_at IS NULL AND k.undone_at IS NULL)
 		ORDER BY s.checked_at, s.id`, hh, *trip, capture)
 	if err != nil {
 		return err
@@ -124,6 +130,11 @@ func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
 		return err
 	}
 	pairs := Pair(lines, items)
+	// A skipped line gives its item back.
+	if _, err := tx.Exec(ctx, `UPDATE capture_line SET shopping_item_id = NULL
+		WHERE capture_id = $1 AND state = 'skipped' AND shopping_item_id IS NOT NULL`, capture); err != nil {
+		return err
+	}
 	for _, l := range lines {
 		var item *uuid.UUID
 		if id, ok := pairs[l.ID]; ok {
@@ -137,18 +148,20 @@ func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
 	return nil
 }
 
-// LinkTrip ties a receipt read without a trip to the shopper's trip: their
-// open trip, else the one they finished most recently within TripLinkWindow,
-// at the receipt's store when both are known. It reports the trip, if any.
+// LinkTrip ties a receipt read without a trip to the shopper's trip on the
+// day it was bought: a trip that was under way around the purchase time
+// (TripLinkSlack either side), at the receipt's store when both are known;
+// an open trip first, else the latest finished. So an old receipt read
+// during today's trip stays out of today's cart. It reports the trip, if any.
 func LinkTrip(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) (*uuid.UUID, error) {
 	var trip *uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT t.id FROM capture c
 		JOIN shopping_trip t ON t.household_id = c.household_id AND t.user_id = c.created_by AND t.deleted_at IS NULL
 		WHERE c.id = $1 AND c.household_id = $2 AND c.trip_id IS NULL AND c.kind = 'receipt'
 		  AND (c.store_id IS NULL OR t.store_id IS NULL OR t.store_id = c.store_id)
-		  AND t.started_at <= c.created_at + interval '1 hour'
-		  AND (t.finished_at IS NULL OR t.finished_at >= c.created_at - $3::interval)
-		ORDER BY t.finished_at IS NULL DESC, t.finished_at DESC LIMIT 1`, capture, hh, TripLinkWindow.String()).Scan(&trip)
+		  AND t.started_at <= coalesce(c.purchased_at, c.created_at) + $3::interval
+		  AND coalesce(t.finished_at, now()) >= coalesce(c.purchased_at, c.created_at) - $3::interval
+		ORDER BY t.finished_at IS NULL DESC, t.finished_at DESC LIMIT 1`, capture, hh, TripLinkSlack.String()).Scan(&trip)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

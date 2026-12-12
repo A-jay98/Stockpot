@@ -418,12 +418,16 @@ export function ShoppingPage() {
   const ctaStore = pickerStores.find((s) => s.id === lastTrip?.storeId)
   const openCount = rows.filter((r) => !r.checkedAt).length
 
+  // My trip's cart: what I ticked in it, plus what was ticked before it started. Another member's
+  // trip cart is theirs to put away (internal/capture/reconcile.go pairs the same set).
+  const mine = (r: Row) => !r.checkedAt || !r.tripId || r.tripId === trip?.id
+  const tripCart = cart.filter(mine)
   const finishSheet = trip && (
     <FinishTrip
       open={finishing}
       onOpenChange={setFinishing}
       trip={trip}
-      cart={cart}
+      cart={tripCart}
       left={rows.filter((r) => !r.checkedAt).length}
       products={products}
       locations={locations}
@@ -454,7 +458,7 @@ export function ShoppingPage() {
       <>
         <ShoppingMode
           trip={trip}
-          rows={rows}
+          rows={rows.filter(mine)}
           stores={stores}
           categories={categories}
           stats={stats}

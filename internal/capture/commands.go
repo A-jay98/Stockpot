@@ -622,7 +622,7 @@ func (s *Service) lineUpdate(ctx context.Context, tx pgx.Tx, p LineUpdate) error
 	if _, err := tx.Exec(ctx, "UPDATE capture_line SET "+strings.Join(cols, ", ")+" WHERE id = $1", append([]any{p.ID}, args...)...); err != nil {
 		return err
 	}
-	if picked || p.IngredientID.Set {
+	if picked || p.IngredientID.Set || p.State.Set {
 		// A trip receipt's line that now names another product may pair
 		// with another ticked item.
 		if err := Reconcile(ctx, tx, hh, capture); err != nil {

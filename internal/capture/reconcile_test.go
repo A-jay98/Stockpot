@@ -200,6 +200,8 @@ func TestTripReceiptNeverDoublesAdds(t *testing.T) {
 				}
 			}
 
+			// Review takes the put-away onions off the list, as the app does.
+			e.ok(t, "shopping.item.delete", map[string]any{"id": s.onionItem})
 			// Undo takes back only what the receipt added; the yogurt put away
 			// in the trip stays, and the onions go back to the cart.
 			e.ok(t, "capture.undo", map[string]any{"id": s.receipt})
@@ -207,7 +209,7 @@ func TestTripReceiptNeverDoublesAdds(t *testing.T) {
 				t.Fatalf("onions after undo = %+v", on)
 			}
 			var checked bool
-			if err := e.pool.QueryRow(t.Context(), `SELECT checked_at IS NOT NULL AND stock_item_id IS NULL FROM shopping_item WHERE id = $1`, s.onionItem).Scan(&checked); err != nil {
+			if err := e.pool.QueryRow(t.Context(), `SELECT checked_at IS NOT NULL AND stock_item_id IS NULL AND deleted_at IS NULL FROM shopping_item WHERE id = $1`, s.onionItem).Scan(&checked); err != nil {
 				t.Fatal(err)
 			}
 			if !checked {
@@ -256,5 +258,34 @@ func TestReceiptPickChangeRepairs(t *testing.T) {
 	e.ok(t, "capture.line.update", map[string]any{"id": s.lExtra, "productId": s.onions})
 	if got := e.pairedItem(t, s.lExtra); got == nil || *got != s.onionItem {
 		t.Fatalf("got %v, want onions item", got)
+	}
+}
+
+func TestReceiptPairsItemsTickedBeforeTheTripNotSkippedLines(t *testing.T) {
+	e := newEnv(t)
+	s := tripWithReceipt(t, e, false)
+	// Butter ticked at home before the trip, still in the cart: the receipt's butter is it.
+	butter, item, line := e.product(t, "Butter"), uuid.New(), uuid.New()
+	e.ok(t, "shopping.item.add", map[string]any{"id": item, "listId": e.list, "text": "Butter", "productId": butter})
+	e.ok(t, "shopping.item.check", map[string]any{"id": item})
+	err := pgx.BeginFunc(e.ctx, e.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(e.ctx, `INSERT INTO capture_line (id, household_id, capture_id, n, raw, product_id) VALUES ($1, $2, $3, 4, 'BUTTER', $4)`,
+			line, e.hh, s.receipt, butter); err != nil {
+			return err
+		}
+		// A skipped line never takes a ticked item.
+		if _, err := tx.Exec(e.ctx, `UPDATE capture_line SET state = 'skipped' WHERE id = $1`, s.lOnions); err != nil {
+			return err
+		}
+		return capture.Reconcile(e.ctx, tx, e.hh, s.receipt)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.pairedItem(t, line); got == nil || *got != item {
+		t.Fatalf("butter paired with %v, want %s", got, item)
+	}
+	if got := e.pairedItem(t, s.lOnions); got != nil {
+		t.Fatalf("skipped line paired with %s", *got)
 	}
 }
