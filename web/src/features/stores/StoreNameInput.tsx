@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Input } from '../../ui'
-import { suggestBrands } from './brands'
-import { StoreBadge } from './StoreChip'
+import { storeLook, suggestBrands } from './brands'
+import { StoreBadge, StoreLogo } from './StoreChip'
 
 type Props = {
   value: string
@@ -43,21 +43,38 @@ export function StoreNameInput({
       />
       {picks.length > 0 && (
         <ul aria-label="Suggested stores" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-          {picks.map((p) => (
-            <li key={p.brand}>
-              <button
-                type="button"
-                onClick={() => onPick(p.brand)}
-                className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface pr-3 pl-1 text-[13px] leading-none font-semibold whitespace-nowrap text-ink"
-              >
-                <StoreBadge store={{ name: p.brand, color: null }} size={22} />
-                {p.brand}
-                {value.trim() && p.kind && (
-                  <span className="font-normal text-ink-muted">· {p.kind}</span>
+          {picks.map((p) => {
+            const store = { name: p.brand, color: null }
+            const kind = value.trim() && p.kind && (
+              <span className="font-normal text-[#555]">· {p.kind}</span>
+            )
+            return (
+              <li key={p.brand}>
+                {storeLook(store).logo ? (
+                  // Logo brands show the logo itself, like their store chip.
+                  <button
+                    type="button"
+                    aria-label={p.brand}
+                    onClick={() => onPick(p.brand)}
+                    className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-white px-3 text-[13px] leading-none font-semibold whitespace-nowrap text-[#111]"
+                  >
+                    <StoreLogo store={store} height={15} max={22} />
+                    {kind}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onPick(p.brand)}
+                    className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface pr-3 pl-1 text-[13px] leading-none font-semibold whitespace-nowrap text-ink"
+                  >
+                    <StoreBadge store={store} size={22} />
+                    {p.brand}
+                    {kind && <span className="font-normal text-ink-muted">· {p.kind}</span>}
+                  </button>
                 )}
-              </button>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

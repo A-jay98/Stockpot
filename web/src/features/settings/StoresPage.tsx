@@ -4,7 +4,7 @@ import type { Store } from '../../offline/replica'
 import { Button } from '../../ui'
 import { useStores } from '../catalog/hooks'
 import { addStore } from '../stores/addStore'
-import { brandOf, logoBox } from '../stores/brands'
+import { brandOf, logoBox, storeLook } from '../stores/brands'
 import { StoreBadge } from '../stores/StoreChip'
 import { StoreNameInput } from '../stores/StoreNameInput'
 import { ManageList } from './ManageList'
@@ -46,32 +46,51 @@ function LogoLine({ store: s }: { store: Store }) {
 /** A logo the background search found, waiting for a yes or no. */
 function FoundLogo({ store: s }: { store: Store }) {
   if (!s.logoBlob) return null
-  const box = logoBox(s.logoAspect ?? 1, 28, 44)
+  const box = logoBox(s.logoAspect ?? 1, 26, 44)
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
-      <span className="flex h-14 w-28 shrink-0 items-center justify-center rounded-md border border-border bg-white">
-        <img
-          src={`/api/v1/blobs/${s.logoBlob}`}
-          alt={`Logo found for ${s.name}`}
-          className="block max-h-11 max-w-24"
-          style={box}
-        />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-semibold">{s.name}</span>
-        {s.logoSource && (
-          <span className="truncate text-[13px] text-ink-muted">From {s.logoSource}</span>
-        )}
-      </span>
-      <span className="flex shrink-0 gap-1.5">
-        <Button size="sm" variant="secondary" onClick={() => logo(s.id, 'reject')}>
+    <li className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span className="flex h-14 w-32 shrink-0 items-center justify-center rounded-md border border-border bg-white p-2">
+          <img
+            src={`/api/v1/blobs/${s.logoBlob}`}
+            alt={`Logo found for ${s.name}`}
+            className="block max-h-10 max-w-28 object-contain"
+            style={box}
+          />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-semibold">{s.name}</span>
+          {s.logoSource && (
+            <span className="truncate text-[13px] text-ink-muted">From {s.logoSource}</span>
+          )}
+        </span>
+      </div>
+      <div className="flex gap-2">
+        <Button className="flex-1" variant="secondary" onClick={() => logo(s.id, 'reject')}>
           Not it
         </Button>
-        <Button size="sm" onClick={() => logo(s.id, 'accept')}>
+        <Button className="flex-1" onClick={() => logo(s.id, 'accept')}>
           Use it
         </Button>
-      </span>
+      </div>
     </li>
+  )
+}
+
+/** The store's mark in a list row: its logo fitted to the row's 38px slot, else its badge. */
+function RowMark({ store }: { store: Store }) {
+  const look = storeLook(store)
+  if (!look.logo) return <StoreBadge store={store} size={26} labelled />
+  const aspect = look.logoAspect ?? 4
+  const width = Math.min(32, 24 * aspect)
+  return (
+    <span
+      role="img"
+      aria-label={look.brand}
+      className="flex size-full items-center justify-center bg-white"
+    >
+      <img src={look.logo} alt="" className="block" style={{ width, height: width / aspect }} />
+    </span>
   )
 }
 
@@ -96,7 +115,7 @@ export function StoresPage() {
         rows={stores.map((s) => ({
           id: s.id,
           name: s.name,
-          leading: <StoreBadge store={s} size={26} labelled />,
+          leading: <RowMark store={s} />,
           subtitle: <LogoLine store={s} />,
         }))}
         nameInput={({ value, onChange, add }) => (
