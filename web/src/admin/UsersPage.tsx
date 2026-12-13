@@ -19,6 +19,7 @@ import { AdminPage, ErrorNote, formatTime, Table } from './ui'
 import {
   type AdminUser,
   type Invite,
+  type InviteKind,
   type UserStatus,
   useApproveUser,
   useCreateInvite,
@@ -153,7 +154,7 @@ function PendingCard({ user }: { user: AdminUser }) {
 }
 
 /** A destructive step behind a confirmation dialog. */
-function Confirm({
+export function Confirm({
   title,
   description,
   confirm,
@@ -439,7 +440,13 @@ function InvitesSection() {
           )}
           {rows.map((i) => (
             <tr key={i.id}>
-              <td className="font-semibold">{i.householdName}</td>
+              <td className="font-semibold">
+                {i.kind === 'family' ? (
+                  <span className="text-ink-muted">New family</span>
+                ) : (
+                  i.householdName
+                )}
+              </td>
               <td>{i.role}</td>
               <td className="max-w-[28ch] truncate text-ink-muted" title={i.note}>
                 {i.note || '—'}
@@ -455,7 +462,7 @@ function InvitesSection() {
                     size="sm"
                     variant="ghost"
                     disabled={revoke.isPending}
-                    aria-label={`Revoke invite to ${i.householdName}`}
+                    aria-label={`Revoke invite to ${i.kind === 'family' ? 'a new family' : i.householdName}`}
                     onClick={() =>
                       revoke.mutate(i.id, {
                         onSuccess: () => toast({ title: 'Invite revoked', tone: 'success' }),
@@ -479,9 +486,12 @@ function InvitesSection() {
   )
 }
 
-function CreateInvite() {
+/** Create-invite dialog body: join a household, or (kind family) start and own a new one. */
+export function CreateInvite({ initialKind = 'join' }: { initialKind?: InviteKind }) {
   const households = useHouseholds()
   const create = useCreateInvite()
+  const [kind, setKind] = useState<InviteKind>(initialKind)
+  const family = kind === 'family'
   const [householdId, setHouseholdId] = useState('')
   const [role, setRole] = useState<'member' | 'owner'>('member')
   const [note, setNote] = useState('')
@@ -522,15 +532,33 @@ function CreateInvite() {
   return (
     <DialogContent
       title="Create invite"
-      description="People who join with it still need approval unless that is turned off under Settings, Sign-in."
+      description={
+        family
+          ? 'They name their family when they join and can invite their own people. They are approved right away.'
+          : 'People who join with it still need approval unless that is turned off under Settings, Sign-in.'
+      }
     >
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          create.mutate({ householdId: chosen || undefined, role, note: note.trim() || undefined })
+          const n = note.trim() || undefined
+          create.mutate(
+            family
+              ? { kind: 'family', role: 'owner', note: n }
+              : { householdId: chosen || undefined, role, note: n },
+          )
         }}
       >
+        <Segmented
+          aria-label="Invite to"
+          value={kind}
+          onValueChange={setKind}
+          options={[
+            { value: 'join', label: 'Join a household' },
+            { value: 'family', label: 'Start a family' },
+          ]}
+        />
         {create.error && (
           <p
             role="alert"
@@ -539,34 +567,38 @@ function CreateInvite() {
             {errorText(create.error)}
           </p>
         )}
-        <Field label="Household">
-          {(a11y) => (
-            <select
-              {...a11y}
-              className="h-11 w-full rounded-md border border-border bg-surface px-3 text-base text-ink"
-              value={chosen}
-              onChange={(e) => setHouseholdId(e.target.value)}
-            >
-              {households.data?.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.memberCount} {h.memberCount === 1 ? 'member' : 'members'})
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-semibold text-ink-muted">Role</span>
-          <Segmented
-            aria-label="Role"
-            value={role}
-            onValueChange={setRole}
-            options={[
-              { value: 'member', label: 'Member' },
-              { value: 'owner', label: 'Owner' },
-            ]}
-          />
-        </div>
+        {!family && (
+          <>
+            <Field label="Household">
+              {(a11y) => (
+                <select
+                  {...a11y}
+                  className="h-11 w-full rounded-md border border-border bg-surface px-3 text-base text-ink"
+                  value={chosen}
+                  onChange={(e) => setHouseholdId(e.target.value)}
+                >
+                  {households.data?.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name} ({h.memberCount} {h.memberCount === 1 ? 'member' : 'members'})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-semibold text-ink-muted">Role</span>
+              <Segmented
+                aria-label="Role"
+                value={role}
+                onValueChange={setRole}
+                options={[
+                  { value: 'member', label: 'Member' },
+                  { value: 'owner', label: 'Owner' },
+                ]}
+              />
+            </div>
+          </>
+        )}
         <Field label="Note" hint="Optional, e.g. who it is for. Shown in the invites list.">
           {(a11y) => (
             <Input
@@ -583,7 +615,7 @@ function CreateInvite() {
               Cancel
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={create.isPending || !chosen}>
+          <Button type="submit" disabled={create.isPending || (!family && !chosen)}>
             {create.isPending ? 'Creating…' : 'Create invite'}
           </Button>
         </div>

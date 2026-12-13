@@ -21,6 +21,12 @@ var (
 		Validate:    settings.Between(1, 90),
 		Description: "Days an invite link stays valid.",
 	})
+	MaxPeople = settings.Define(settings.Def[int]{
+		Key:         "household.max_people",
+		Default:     5,
+		Validate:    settings.Between(1, 50),
+		Description: "Most people in a family, owner included. Pending invites count; invites an admin makes don't stop at it.",
+	})
 	RetentionExpiredAuthDays = settings.Define(settings.Def[int]{
 		Key:         "retention.expired_auth_days",
 		Default:     30,

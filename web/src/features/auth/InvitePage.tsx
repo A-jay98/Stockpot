@@ -29,7 +29,9 @@ export function InvitePage() {
     enabled: code !== '',
     retry: false,
   })
+  const family = info.data?.kind === 'family'
   const [name, setName] = useState('')
+  const [familyName, setFamilyName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -53,12 +55,22 @@ export function InvitePage() {
     e.preventDefault()
     void run(() =>
       enroll(
-        () => unwrap(api.POST('/v1/invites/accept/begin', { body: { code, displayName: name } })),
+        () =>
+          unwrap(
+            api.POST('/v1/invites/accept/begin', {
+              body: { code, displayName: name, ...(family ? { familyName } : {}) },
+            }),
+          ),
         (body) => unwrap(api.POST('/v1/invites/accept/finish', { body })),
       ),
     )
   }
-  const join = () => void run(() => unwrap(api.POST('/v1/invites/join', { body: { code } })))
+  const join = (e?: FormEvent) => {
+    e?.preventDefault()
+    void run(() =>
+      unwrap(api.POST('/v1/invites/join', { body: { code, ...(family ? { familyName } : {}) } })),
+    )
+  }
 
   if (!code || info.isError) {
     return (
@@ -75,9 +87,27 @@ export function InvitePage() {
   if (!info.data) return <AuthLayout title="Invite">{null}</AuthLayout>
 
   const roleText = info.data.role === 'owner' ? 'as an owner' : 'as a member'
+  const title = family ? 'Start your family' : `Join ${info.data.householdName}`
+  const familyField = family && (
+    <Field
+      label="Family name"
+      hint="What your household is called. You can invite your people next."
+    >
+      {(p) => (
+        <Input
+          {...p}
+          required
+          maxLength={80}
+          placeholder="e.g. The Parks"
+          value={familyName}
+          onChange={(e) => setFamilyName(e.target.value)}
+        />
+      )}
+    </Field>
+  )
   if (me.data?.user.status === 'pending') {
     return (
-      <AuthLayout title={`Join ${info.data.householdName}`}>
+      <AuthLayout title={title}>
         <p className="t-body m-0 text-ink-muted">
           Your account is still waiting for approval. Open this link again once an admin approves
           it.
@@ -88,17 +118,20 @@ export function InvitePage() {
   }
   const signedIn = me.data?.user.status === 'active'
   return (
-    <AuthLayout title={`Join ${info.data.householdName}`}>
+    <AuthLayout title={title}>
       <p className="t-body m-0 text-ink-muted">
-        You've been invited to {info.data.householdName} {roleText}.
+        {family
+          ? "You've been invited to start your own family on Stockpot: a shared List, Kitchen and recipes for your household."
+          : `You've been invited to ${info.data.householdName} ${roleText}.`}
       </p>
       {signedIn ? (
-        <>
-          <Button size="lg" block onClick={join} disabled={busy}>
-            Join as {me.data?.user.displayName}
+        <form onSubmit={join} className="flex flex-col gap-4">
+          {familyField}
+          <Button type="submit" size="lg" block disabled={busy}>
+            {family ? 'Create family' : `Join as ${me.data?.user.displayName}`}
           </Button>
           <FormError message={error} />
-        </>
+        </form>
       ) : (
         <form onSubmit={accept} className="flex flex-col gap-4">
           <Field label="Your name" hint="How others in the household will see you.">
@@ -113,8 +146,13 @@ export function InvitePage() {
               />
             )}
           </Field>
+          {familyField}
           <Button type="submit" size="lg" block disabled={busy}>
-            {busy ? 'Waiting for passkey…' : 'Create passkey and join'}
+            {busy
+              ? 'Waiting for passkey…'
+              : family
+                ? 'Create passkey and start'
+                : 'Create passkey and join'}
           </Button>
           <FormError message={error} />
           <p className="t-body-sm m-0 text-ink-muted">

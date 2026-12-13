@@ -7,6 +7,7 @@ import {
   DatabaseBackup,
   Flag,
   Gauge,
+  House,
   ListChecks,
   type LucideIcon,
   MessageSquareWarning,
@@ -27,6 +28,7 @@ type Section = { to: string; label: string; icon: LucideIcon; end?: boolean }
 export const adminSections: Section[] = [
   { to: '/admin', label: 'Overview', icon: Gauge, end: true },
   { to: '/admin/users', label: 'Users', icon: Users },
+  { to: '/admin/families', label: 'Families', icon: House },
   { to: '/admin/audit', label: 'Audit log', icon: ShieldCheck },
   { to: '/admin/access', label: 'Access log', icon: Cable },
   { to: '/admin/logs', label: 'System logs', icon: ScrollText },

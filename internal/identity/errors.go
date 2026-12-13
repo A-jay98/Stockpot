@@ -27,6 +27,9 @@ var (
 	ErrUserPending       = &Error{"user_pending", "Approve or reject this user first."}
 	ErrNoHousehold       = &Error{"no_household", "You aren't in a household yet."}
 	ErrAlreadyMember     = &Error{"already_member", "You're already in this household."}
+	ErrHouseholdFull     = &Error{"household_full", "This family is full. Remove someone or revoke a pending invite first."}
+	ErrOwnHousehold      = &Error{"own_household", "You can't pause a family you're in."}
+	ErrHouseholdDisabled = &Error{"household_disabled", "This family is paused. Ask the admin to turn it back on."}
 )
 
 // ValidationError is a bad input field.

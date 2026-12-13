@@ -17,6 +17,8 @@ type Membership struct {
 	HouseholdID uuid.UUID
 	Name        string
 	Role        string
+	// Disabled: an admin paused the household.
+	Disabled bool
 }
 
 // UserDetail is a user with their households.
@@ -29,6 +31,8 @@ type UserDetail struct {
 type Me struct {
 	UserDetail
 	ActiveHouseholdID uuid.UUID
+	// MaxPeople is household.max_people.
+	MaxPeople int
 }
 
 // Me returns the caller's account and households.
@@ -41,7 +45,7 @@ func (s *Service) Me(ctx context.Context) (Me, error) {
 	if err != nil {
 		return Me{}, err
 	}
-	return Me{UserDetail: d, ActiveHouseholdID: p.HouseholdID}, nil
+	return Me{UserDetail: d, ActiveHouseholdID: p.HouseholdID, MaxPeople: MaxPeople.Get(s.settings)}, nil
 }
 
 // SwitchHousehold makes household the caller's active one for this session.
@@ -50,17 +54,20 @@ func (s *Service) SwitchHousehold(ctx context.Context, household uuid.UUID) (Me,
 	if err != nil {
 		return Me{}, err
 	}
-	m, err := s.q.GetMembership(ctx, dbq.GetMembershipParams{UserID: p.UserID, HouseholdID: household})
+	m, err := s.q.GetMembershipHousehold(ctx, dbq.GetMembershipHouseholdParams{UserID: p.UserID, HouseholdID: household})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Me{}, ErrNotFound
 	}
 	if err != nil {
 		return Me{}, err
 	}
+	if m.DisabledAt != nil {
+		return Me{}, ErrHouseholdDisabled
+	}
 	if err := s.q.SetSessionHousehold(ctx, dbq.SetSessionHouseholdParams{ID: p.SessionID, HouseholdID: &household}); err != nil {
 		return Me{}, err
 	}
-	p.HouseholdID, p.HouseholdRole = m.HouseholdID, m.Role
+	p.HouseholdID, p.HouseholdRole = household, m.Role
 	return s.Me(ctx)
 }
 
@@ -107,7 +114,7 @@ func (s *Service) userDetail(ctx context.Context, q *dbq.Queries, id uuid.UUID) 
 	}
 	d := UserDetail{AppUser: u, Households: make([]Membership, len(ms))}
 	for i, m := range ms {
-		d.Households[i] = Membership{HouseholdID: m.HouseholdID, Name: m.HouseholdName, Role: m.Role}
+		d.Households[i] = Membership{HouseholdID: m.HouseholdID, Name: m.HouseholdName, Role: m.Role, Disabled: m.DisabledAt != nil}
 	}
 	return d, nil
 }
@@ -336,7 +343,7 @@ func (s *Service) AdminListUsers(ctx context.Context, status string) ([]UserDeta
 	}
 	byUser := map[uuid.UUID][]Membership{}
 	for _, m := range ms {
-		byUser[m.UserID] = append(byUser[m.UserID], Membership{HouseholdID: m.HouseholdID, Name: m.HouseholdName, Role: m.Role})
+		byUser[m.UserID] = append(byUser[m.UserID], Membership{HouseholdID: m.HouseholdID, Name: m.HouseholdName, Role: m.Role, Disabled: m.DisabledAt != nil})
 	}
 	out := make([]UserDetail, len(users))
 	for i, u := range users {

@@ -107,6 +107,9 @@ var identityStatus = map[*identity.Error]int{
 	identity.ErrUserPending:       http.StatusConflict,
 	identity.ErrNoHousehold:       http.StatusConflict,
 	identity.ErrAlreadyMember:     http.StatusConflict,
+	identity.ErrHouseholdFull:     http.StatusConflict,
+	identity.ErrHouseholdDisabled: http.StatusForbidden,
+	identity.ErrOwnHousehold:      http.StatusConflict,
 }
 
 // identityProblem maps an identity error to a problem, or reports false
@@ -128,7 +131,7 @@ func identityProblem(err error) (status int, code, detail string, ok bool) {
 // --- conversions -----------------------------------------------------------------
 
 func toMe(m identity.Me) Me {
-	out := Me{User: toUser(m.UserDetail), Households: toMemberships(m.Households)}
+	out := Me{User: toUser(m.UserDetail), Households: toMemberships(m.Households), MaxPeople: m.MaxPeople}
 	if m.ActiveHouseholdID != uuid.Nil {
 		id := m.ActiveHouseholdID
 		out.ActiveHouseholdId = &id
@@ -154,7 +157,7 @@ func toAdminUser(u identity.UserDetail) AdminUser {
 func toMemberships(ms []identity.Membership) []HouseholdMembership {
 	out := make([]HouseholdMembership, len(ms))
 	for i, m := range ms {
-		out[i] = HouseholdMembership{HouseholdId: m.HouseholdID, Name: m.Name, Role: HouseholdRole(m.Role)}
+		out[i] = HouseholdMembership{HouseholdId: m.HouseholdID, Name: m.Name, Role: HouseholdRole(m.Role), Disabled: m.Disabled}
 	}
 	return out
 }
@@ -175,11 +178,16 @@ func toSessions(ss []identity.SessionInfo) []Session {
 }
 
 func toInvite(i identity.Invite) Invite {
-	return Invite{
-		Id: i.ID, HouseholdId: i.HouseholdID, HouseholdName: i.HouseholdName, Role: HouseholdRole(i.Role),
+	out := Invite{
+		Id: i.ID, Kind: InviteKind(i.Kind), HouseholdName: i.HouseholdName, Role: HouseholdRole(i.Role),
 		Note: i.Note, CreatedBy: i.CreatedBy, CreatedByName: i.CreatedByName, CreatedAt: i.CreatedAt,
 		ExpiresAt: i.ExpiresAt, AcceptedAt: i.AcceptedAt, AcceptedBy: i.AcceptedBy, Status: InviteStatus(i.Status),
 	}
+	if i.HouseholdID != uuid.Nil {
+		hh := i.HouseholdID
+		out.HouseholdId = &hh
+	}
+	return out
 }
 
 func toCeremony(c identity.CeremonyStart) (CeremonyStart, error) {
@@ -412,7 +420,16 @@ func (s *Server) CreateInvite(ctx context.Context, req CreateInviteRequestObject
 	if req.Body.Note != nil {
 		note = *req.Body.Note
 	}
-	inv, err := s.identity.CreateInvite(ctx, hh, string(req.Body.Role), note)
+	var inv identity.NewInvite
+	var err error
+	if req.Body.Kind != nil && *req.Body.Kind == InviteKindFamily {
+		if req.Body.HouseholdId != nil {
+			return nil, &identity.ValidationError{Field: "householdId", Msg: "a family invite makes a new household"}
+		}
+		inv, err = s.identity.CreateFamilyInvite(ctx, note)
+	} else {
+		inv, err = s.identity.CreateInvite(ctx, hh, string(req.Body.Role), note)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -433,12 +450,12 @@ func (s *Server) InspectInvite(ctx context.Context, req InspectInviteRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return InspectInvite200JSONResponse{HouseholdName: info.HouseholdName, Role: HouseholdRole(info.Role), ExpiresAt: info.ExpiresAt}, nil
+	return InspectInvite200JSONResponse{Kind: InviteKind(info.Kind), HouseholdName: info.HouseholdName, Role: HouseholdRole(info.Role), ExpiresAt: info.ExpiresAt}, nil
 }
 
 // BeginAcceptInvite serves beginAcceptInvite.
 func (s *Server) BeginAcceptInvite(ctx context.Context, req BeginAcceptInviteRequestObject) (BeginAcceptInviteResponseObject, error) {
-	c, err := s.identity.BeginAcceptInvite(ctx, req.Body.Code, req.Body.DisplayName)
+	c, err := s.identity.BeginAcceptInvite(ctx, req.Body.Code, req.Body.DisplayName, deref(req.Body.FamilyName))
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +479,7 @@ func (s *Server) FinishAcceptInvite(ctx context.Context, req FinishAcceptInviteR
 
 // JoinWithInvite serves joinWithInvite.
 func (s *Server) JoinWithInvite(ctx context.Context, req JoinWithInviteRequestObject) (JoinWithInviteResponseObject, error) {
-	me, err := s.identity.JoinWithInvite(ctx, req.Body.Code)
+	me, err := s.identity.JoinWithInvite(ctx, req.Body.Code, deref(req.Body.FamilyName))
 	if err != nil {
 		return nil, err
 	}
@@ -552,6 +569,38 @@ func (s *Server) AdminListHouseholds(ctx context.Context, _ AdminListHouseholdsR
 		out[i] = Household{Id: h.ID, Name: h.Name, CreatedAt: h.CreatedAt, MemberCount: int(h.MemberCount)}
 	}
 	return out, nil
+}
+
+// AdminListFamilies serves adminListFamilies.
+func (s *Server) AdminListFamilies(ctx context.Context, _ AdminListFamiliesRequestObject) (AdminListFamiliesResponseObject, error) {
+	fs, err := s.identity.AdminListFamilies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(AdminListFamilies200JSONResponse, len(fs))
+	for i, f := range fs {
+		ms := make([]AdminFamilyMember, len(f.Members))
+		for j, m := range f.Members {
+			ms[j] = AdminFamilyMember{
+				Id: m.ID, DisplayName: m.DisplayName, Role: HouseholdRole(m.Role), Status: UserStatus(m.Status),
+				JoinedAt: m.JoinedAt, LastSeenAt: m.LastSeenAt,
+			}
+		}
+		out[i] = AdminFamily{
+			Id: f.ID, Name: f.Name, CreatedAt: f.CreatedAt, Disabled: f.DisabledAt != nil, DisabledAt: f.DisabledAt,
+			LastActiveAt: f.LastActiveAt, Members: ms, PendingInvites: f.PendingInvites,
+			KitchenItems: f.KitchenItems, ListItems: f.ListItems, Recipes: f.Recipes,
+		}
+	}
+	return out, nil
+}
+
+// AdminUpdateFamily serves adminUpdateFamily.
+func (s *Server) AdminUpdateFamily(ctx context.Context, req AdminUpdateFamilyRequestObject) (AdminUpdateFamilyResponseObject, error) {
+	if err := s.identity.AdminSetFamilyDisabled(ctx, req.HouseholdId, req.Body.Disabled); err != nil {
+		return nil, err
+	}
+	return AdminUpdateFamily204Response{}, nil
 }
 
 // ListHouseholdMembers serves listHouseholdMembers.

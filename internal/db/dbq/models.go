@@ -309,11 +309,13 @@ type FoodRule struct {
 }
 
 type Household struct {
-	ID        uuid.UUID
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	CreatedBy *uuid.UUID
+	ID         uuid.UUID
+	Name       string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	CreatedBy  *uuid.UUID
+	DisabledAt *time.Time
+	DisabledBy *uuid.UUID
 }
 
 type IdentityLink struct {
@@ -350,7 +352,7 @@ type Ingredient struct {
 type Invite struct {
 	ID          uuid.UUID
 	CodeHash    []byte
-	HouseholdID uuid.UUID
+	HouseholdID *uuid.UUID
 	Role        string
 	Note        string
 	CreatedBy   uuid.UUID
@@ -359,6 +361,7 @@ type Invite struct {
 	AcceptedAt  *time.Time
 	AcceptedBy  *uuid.UUID
 	RevokedAt   *time.Time
+	Kind        string
 }
 
 type LlmCache struct {

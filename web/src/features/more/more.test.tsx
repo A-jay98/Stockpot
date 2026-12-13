@@ -49,7 +49,7 @@ test('members see no Admin and cannot invite', () => {
     me: {
       ...adminMe,
       user: { ...adminMe.user, systemRole: 'user' },
-      households: [{ householdId: HH, name: 'Home', role: 'member' }],
+      households: [{ householdId: HH, name: 'Home', role: 'member', disabled: false }],
     },
   })
   expect(
