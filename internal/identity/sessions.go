@@ -62,7 +62,7 @@ func (s *Service) createSession(ctx context.Context, q *dbq.Queries, user dbq.Ap
 
 // Authenticate loads the session for a cookie token. It slides the expiry
 // (returning the renewed token, or a zero one if unchanged) and resolves the active household (falling back to the first membership
-// when the stored one is gone). ErrUnauthenticated for anything invalid.
+// when the stored one is gone or paused). ErrUnauthenticated for anything invalid.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, SessionToken, error) {
 	if token == "" || len(token) > 128 {
 		return nil, SessionToken{}, ErrUnauthenticated
@@ -84,10 +84,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, S
 		Status: user.Status, SystemRole: user.SystemRole,
 	}
 	if sess.HouseholdID != nil {
-		m, err := s.q.GetMembership(ctx, dbq.GetMembershipParams{UserID: user.ID, HouseholdID: *sess.HouseholdID})
+		m, err := s.q.GetMembershipHousehold(ctx, dbq.GetMembershipHouseholdParams{UserID: user.ID, HouseholdID: *sess.HouseholdID})
 		switch {
-		case err == nil:
-			p.HouseholdID, p.HouseholdRole = m.HouseholdID, m.Role
+		case err == nil && m.DisabledAt == nil:
+			p.HouseholdID, p.HouseholdRole = *sess.HouseholdID, m.Role
+		case err == nil: // paused by an admin: fall back to another household, if any
 		case !errors.Is(err, pgx.ErrNoRows):
 			return nil, SessionToken{}, err
 		}
@@ -98,7 +99,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, S
 			return nil, SessionToken{}, err
 		}
 		p.HouseholdID, p.HouseholdRole = hh, role
-		if hh != uuid.Nil {
+		if hh != uuid.Nil && (sess.HouseholdID == nil || *sess.HouseholdID != hh) {
 			if err := s.q.SetSessionHousehold(ctx, dbq.SetSessionHouseholdParams{ID: sess.ID, HouseholdID: &hh}); err != nil {
 				return nil, SessionToken{}, err
 			}

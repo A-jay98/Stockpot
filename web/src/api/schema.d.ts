@@ -1232,7 +1232,12 @@ export interface paths {
          */
         get: operations["listInvites"];
         put?: never;
-        /** Create a single-use invite link */
+        /**
+         * Create a single-use invite link
+         * @description `kind: family` (admins only) invites someone to start and own a new
+         *     household. Owners can't invite past `household.max_people` (people
+         *     plus pending invites); admins can.
+         */
         post: operations["createInvite"];
         delete?: never;
         options?: never;
@@ -1320,7 +1325,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join another household with an invite, as a signed-in user */
+        /**
+         * Join another household with an invite, as a signed-in user
+         * @description A family invite instead creates a new household, named `familyName`, that the caller owns.
+         */
         post: operations["joinWithInvite"];
         delete?: never;
         options?: never;
@@ -1465,6 +1473,43 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/families": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every household with its people, activity and size */
+        get: operations["adminListFamilies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/families/{householdId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pause or resume a household
+         * @description A paused household keeps its data; its members can't open it. Admins can't pause a household they're in.
+         */
+        patch: operations["adminUpdateFamily"];
         trace?: never;
     };
     "/v1/admin/llm/status": {
@@ -2724,8 +2769,12 @@ export interface components {
             householdId: string;
             name: string;
             role: components["schemas"]["HouseholdRole"];
+            /** @description An admin paused this household. */
+            disabled: boolean;
         };
         Me: {
+            /** @description Most people a household may have, owner included (household.max_people). */
+            maxPeople: number;
             user: components["schemas"]["User"];
             households: components["schemas"]["HouseholdMembership"][];
             /**
@@ -2790,11 +2839,21 @@ export interface components {
         };
         /** @enum {string} */
         InviteStatus: "pending" | "accepted" | "revoked" | "expired";
+        /**
+         * @description join adds the invitee to a household; family has them start and own a new one.
+         * @enum {string}
+         */
+        InviteKind: "join" | "family";
         Invite: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            householdId: string;
+            kind: components["schemas"]["InviteKind"];
+            /**
+             * Format: uuid
+             * @description Absent for a family invite.
+             */
+            householdId?: string;
+            /** @description Empty for a family invite. */
             householdName: string;
             role: components["schemas"]["HouseholdRole"];
             note: string;
@@ -2812,6 +2871,7 @@ export interface components {
             status: components["schemas"]["InviteStatus"];
         };
         InviteCreate: {
+            kind?: components["schemas"]["InviteKind"];
             /**
              * Format: uuid
              * @description Defaults to the active household.
@@ -2829,7 +2889,13 @@ export interface components {
         InviteCode: {
             code: string;
         };
+        InviteJoin: {
+            code: string;
+            familyName?: components["schemas"]["Name"];
+        };
         InviteInfo: {
+            kind: components["schemas"]["InviteKind"];
+            /** @description Empty for a family invite. */
             householdName: string;
             role: components["schemas"]["HouseholdRole"];
             /** Format: date-time */
@@ -2838,6 +2904,7 @@ export interface components {
         InviteAcceptBegin: {
             code: string;
             displayName: components["schemas"]["Name"];
+            familyName?: components["schemas"]["Name"];
         };
         AdminUser: components["schemas"]["User"] & {
             households: components["schemas"]["HouseholdMembership"][];
@@ -2858,6 +2925,41 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             memberCount: number;
+        };
+        AdminFamilyMember: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            role: components["schemas"]["HouseholdRole"];
+            status: components["schemas"]["UserStatus"];
+            /** Format: date-time */
+            joinedAt: string;
+            /** Format: date-time */
+            lastSeenAt?: string;
+        };
+        AdminFamily: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            disabled: boolean;
+            /** Format: date-time */
+            disabledAt?: string;
+            /**
+             * Format: date-time
+             * @description Latest use of any session in the household.
+             */
+            lastActiveAt?: string;
+            members: components["schemas"]["AdminFamilyMember"][];
+            pendingInvites: number;
+            kitchenItems: number;
+            listItems: number;
+            /** @description Saved recipes. */
+            recipes: number;
+        };
+        AdminFamilyUpdate: {
+            disabled: boolean;
         };
         /** @description One entry of the llm.providers setting. */
         LLMProviderConfig: {
@@ -6611,7 +6713,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InviteCode"];
+                "application/json": components["schemas"]["InviteJoin"];
             };
         };
         responses: {
@@ -6805,6 +6907,52 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Household"][];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListFamilies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Families, most recently active first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFamily"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminUpdateFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminFamilyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

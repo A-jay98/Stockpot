@@ -7,6 +7,7 @@ import { AuditPage } from './AuditPage'
 import { BackupsPage } from './BackupsPage'
 import { CatalogPage } from './CatalogPage'
 import { DefaultsPage } from './DefaultsPage'
+import { FamiliesPage } from './FamiliesPage'
 import { FoodRulesPage } from './FoodRulesPage'
 import { JobsPage } from './JobsPage'
 import { LLMPage } from './LLMPage'
@@ -28,6 +29,7 @@ export const adminRoutes: RouteObject = {
   children: [
     { index: true, Component: OverviewPage },
     { path: 'users', Component: UsersPage },
+    { path: 'families', Component: FamiliesPage },
     { path: 'audit', Component: AuditPage },
     { path: 'access', Component: AccessPage },
     { path: 'logs', Component: LogsPage },

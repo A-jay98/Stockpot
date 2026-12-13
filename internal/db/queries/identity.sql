@@ -129,13 +129,33 @@ ON CONFLICT (user_id, household_id) DO NOTHING;
 SELECT * FROM membership WHERE user_id = $1 AND household_id = $2;
 
 -- name: ListMembershipsForUser :many
-SELECT m.household_id, m.role, h.name AS household_name
+-- Paused households last, so a new session starts in one that works.
+SELECT m.household_id, m.role, h.name AS household_name, h.disabled_at
 FROM membership m JOIN household h ON h.id = m.household_id
 WHERE m.user_id = $1
-ORDER BY m.created_at, h.id;
+ORDER BY (h.disabled_at IS NOT NULL), m.created_at, h.id;
+
+-- name: GetMembershipHousehold :one
+SELECT m.role, h.disabled_at
+FROM membership m JOIN household h ON h.id = m.household_id
+WHERE m.user_id = $1 AND m.household_id = $2;
+
+-- name: CountHouseholdSeats :one
+-- People in a household plus pending invites to it: what the member cap counts.
+SELECT (SELECT count(*) FROM membership m WHERE m.household_id = $1)::int
+     + (SELECT count(*) FROM invite i WHERE i.household_id = $1 AND i.accepted_at IS NULL
+          AND i.revoked_at IS NULL AND i.expires_at > now())::int AS seats;
+
+-- name: CountHouseholdMembers :one
+SELECT count(*)::int FROM membership WHERE household_id = $1;
+
+-- name: SetHouseholdDisabled :one
+UPDATE household SET disabled_at = sqlc.narg(disabled_at), disabled_by = sqlc.narg(disabled_by), updated_at = now()
+WHERE id = $1
+RETURNING *;
 
 -- name: ListMembershipsForUsers :many
-SELECT m.user_id, m.household_id, m.role, h.name AS household_name
+SELECT m.user_id, m.household_id, m.role, h.name AS household_name, h.disabled_at
 FROM membership m JOIN household h ON h.id = m.household_id
 WHERE m.user_id = ANY(sqlc.arg(user_ids)::uuid[])
 ORDER BY m.created_at, h.id;
@@ -188,13 +208,15 @@ WHERE id IN (
 -- Invites -------------------------------------------------------------------------
 
 -- name: CreateInvite :one
-INSERT INTO invite (id, code_hash, household_id, role, note, created_by, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO invite (id, code_hash, kind, household_id, role, note, created_by, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: GetInviteByCodeHash :one
-SELECT i.*, h.name AS household_name
-FROM invite i JOIN household h ON h.id = i.household_id
+SELECT i.*, coalesce(h.name, '')::text AS household_name, u.system_role AS created_by_role
+FROM invite i
+LEFT JOIN household h ON h.id = i.household_id
+JOIN app_user u ON u.id = i.created_by
 WHERE i.code_hash = $1;
 
 -- name: LockInvite :one
@@ -213,9 +235,9 @@ RETURNING *;
 
 -- name: ListInvites :many
 -- household_id NULL lists every household's invites (admin).
-SELECT i.*, h.name AS household_name, u.display_name AS created_by_name
+SELECT i.*, coalesce(h.name, '')::text AS household_name, u.display_name AS created_by_name
 FROM invite i
-JOIN household h ON h.id = i.household_id
+LEFT JOIN household h ON h.id = i.household_id
 JOIN app_user u ON u.id = i.created_by
 WHERE sqlc.narg(household_id)::uuid IS NULL OR i.household_id = sqlc.narg(household_id)::uuid
 ORDER BY i.created_at DESC, i.id DESC

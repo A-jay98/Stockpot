@@ -280,7 +280,7 @@ const usersBase = {
       user('u1', { displayName: 'Pat', status: 'pending' }),
       user('u2', {
         displayName: 'Sam',
-        households: [{ householdId: 'h1', name: 'Home', role: 'owner' }],
+        households: [{ householdId: 'h1', name: 'Home', role: 'owner', disabled: false }],
       }),
     ]),
   'GET /v1/invites': () => jsonResponse([]),

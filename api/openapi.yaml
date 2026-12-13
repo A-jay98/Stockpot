@@ -1519,6 +1519,10 @@ paths:
     post:
       operationId: createInvite
       summary: Create a single-use invite link
+      description: |
+        `kind: family` (admins only) invites someone to start and own a new
+        household. Owners can't invite past `household.max_people` (people
+        plus pending invites); admins can.
       tags: [invites]
       x-roles: [household_owner, admin]
       requestBody:
@@ -1618,6 +1622,7 @@ paths:
     post:
       operationId: joinWithInvite
       summary: Join another household with an invite, as a signed-in user
+      description: A family invite instead creates a new household, named `familyName`, that the caller owns.
       tags: [invites]
       x-roles: [user]
       requestBody:
@@ -1625,7 +1630,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/InviteCode"
+              $ref: "#/components/schemas/InviteJoin"
       responses:
         "200":
           description: Account, with the joined household active
@@ -1775,6 +1780,48 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Household"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/families:
+    get:
+      operationId: adminListFamilies
+      summary: Every household with its people, activity and size
+      tags: [admin-users]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Families, most recently active first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminFamily"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/families/{householdId}:
+    patch:
+      operationId: adminUpdateFamily
+      summary: Pause or resume a household
+      description: A paused household keeps its data; its members can't open it. Admins can't pause a household they're in.
+      tags: [admin-users]
+      x-roles: [admin]
+      parameters:
+        - name: householdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminFamilyUpdate"
+      responses:
+        "204":
+          description: Updated
         default:
           $ref: "#/components/responses/Problem"
   # --- LLM gateway (m0-5) ----------------------------------------------------
@@ -3838,7 +3885,7 @@ components:
           description: They opted in to "Show when I'm shopping" (others see their open trips).
     HouseholdMembership:
       type: object
-      required: [householdId, name, role]
+      required: [householdId, name, role, disabled]
       properties:
         householdId:
           type: string
@@ -3847,10 +3894,16 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/HouseholdRole"
+        disabled:
+          type: boolean
+          description: An admin paused this household.
     Me:
       type: object
-      required: [user, households]
+      required: [user, households, maxPeople]
       properties:
+        maxPeople:
+          type: integer
+          description: Most people a household may have, owner included (household.max_people).
         user:
           $ref: "#/components/schemas/User"
         households:
@@ -3956,18 +4009,26 @@ components:
     InviteStatus:
       type: string
       enum: [pending, accepted, revoked, expired]
+    InviteKind:
+      type: string
+      enum: [join, family]
+      description: join adds the invitee to a household; family has them start and own a new one.
     Invite:
       type: object
-      required: [id, householdId, householdName, role, note, createdBy, createdByName, createdAt, expiresAt, status]
+      required: [id, kind, householdName, role, note, createdBy, createdByName, createdAt, expiresAt, status]
       properties:
         id:
           type: string
           format: uuid
+        kind:
+          $ref: "#/components/schemas/InviteKind"
         householdId:
           type: string
           format: uuid
+          description: Absent for a family invite.
         householdName:
           type: string
+          description: Empty for a family invite.
         role:
           $ref: "#/components/schemas/HouseholdRole"
         note:
@@ -3995,6 +4056,8 @@ components:
       type: object
       required: [role]
       properties:
+        kind:
+          $ref: "#/components/schemas/InviteKind"
         householdId:
           type: string
           format: uuid
@@ -4023,12 +4086,25 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+    InviteJoin:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        familyName:
+          $ref: "#/components/schemas/Name"
     InviteInfo:
       type: object
-      required: [householdName, role, expiresAt]
+      required: [kind, householdName, role, expiresAt]
       properties:
+        kind:
+          $ref: "#/components/schemas/InviteKind"
         householdName:
           type: string
+          description: Empty for a family invite.
         role:
           $ref: "#/components/schemas/HouseholdRole"
         expiresAt:
@@ -4043,6 +4119,8 @@ components:
           minLength: 1
           maxLength: 64
         displayName:
+          $ref: "#/components/schemas/Name"
+        familyName:
           $ref: "#/components/schemas/Name"
     AdminUser:
       allOf:
@@ -4082,6 +4160,65 @@ components:
           format: date-time
         memberCount:
           type: integer
+    AdminFamilyMember:
+      type: object
+      required: [id, displayName, role, status, joinedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        role:
+          $ref: "#/components/schemas/HouseholdRole"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        joinedAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+    AdminFamily:
+      type: object
+      required: [id, name, createdAt, disabled, members, pendingInvites, kitchenItems, listItems, recipes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        disabled:
+          type: boolean
+        disabledAt:
+          type: string
+          format: date-time
+        lastActiveAt:
+          type: string
+          format: date-time
+          description: Latest use of any session in the household.
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminFamilyMember"
+        pendingInvites:
+          type: integer
+        kitchenItems:
+          type: integer
+        listItems:
+          type: integer
+        recipes:
+          type: integer
+          description: Saved recipes.
+    AdminFamilyUpdate:
+      type: object
+      required: [disabled]
+      properties:
+        disabled:
+          type: boolean
     # --- LLM gateway (m0-5) --------------------------------------------------
     LLMProviderConfig:
       type: object

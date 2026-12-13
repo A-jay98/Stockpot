@@ -344,10 +344,10 @@ func (s *Service) link(ctx context.Context, q *dbq.Queries, user uuid.UUID, iden
 }
 
 // defaultHousehold is the household a new session starts in: the user's
-// first membership.
+// first membership that isn't paused.
 func (s *Service) defaultHousehold(ctx context.Context, q *dbq.Queries, user uuid.UUID) (uuid.UUID, string, error) {
 	ms, err := q.ListMembershipsForUser(ctx, user)
-	if err != nil || len(ms) == 0 {
+	if err != nil || len(ms) == 0 || ms[0].DisabledAt != nil {
 		return uuid.Nil, "", err
 	}
 	return ms[0].HouseholdID, ms[0].Role, nil

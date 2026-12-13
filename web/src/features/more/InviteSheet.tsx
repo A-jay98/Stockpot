@@ -1,8 +1,35 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Share } from 'lucide-react'
 import { useState } from 'react'
 import { api, unwrap } from '../../api/client'
 import { Button, Field, Input, Sheet, SheetContent, toast } from '../../ui'
+import { useMe } from '../auth/session'
+import { useMembers } from '../household/members'
+import { Tip } from '../onboarding'
+
+/**
+ * Seats a household has left for owners' invites: household.max_people minus people and
+ * pending invites (the server counts the same way). Admins aren't capped.
+ */
+export function useSeats(householdId: string) {
+  const me = useMe().data
+  const members = useMembers()
+  const invites = useQuery({
+    queryKey: ['invites', householdId],
+    queryFn: () => unwrap(api.GET('/v1/invites', { params: { query: { householdId } } })),
+  })
+  const pending = (invites.data ?? []).filter((i) => i.status === 'pending').length
+  const max = me?.maxPeople ?? 0
+  const used = members.length + pending
+  return {
+    max,
+    people: members.length,
+    pending,
+    left: Math.max(0, max - used),
+    capped: me?.user.systemRole !== 'admin',
+    known: invites.isSuccess && members.length > 0,
+  }
+}
 
 /** More → Invite someone: a one-time link to join this household as a member. */
 export function InviteSheet({
@@ -26,6 +53,9 @@ export function InviteSheet({
 function Body({ householdId, householdName }: { householdId: string; householdName: string }) {
   const [note, setNote] = useState('')
   const [copied, setCopied] = useState(false)
+  const seats = useSeats(householdId)
+  const qc = useQueryClient()
+  const full = seats.known && seats.capped && seats.left === 0
   const create = useMutation({
     mutationFn: () =>
       unwrap(
@@ -33,6 +63,7 @@ function Body({ householdId, householdName }: { householdId: string; householdNa
           body: { householdId, role: 'member', ...(note.trim() ? { note: note.trim() } : {}) },
         }),
       ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['invites', householdId] }),
     onError: (e) =>
       toast({ title: 'Could not create the invite', description: e.message, tone: 'error' }),
   })
@@ -84,11 +115,21 @@ function Body({ householdId, householdName }: { householdId: string; householdNa
       title="Invite someone"
       description={`They join ${householdName} and share its List, Kitchen and recipes.`}
       footer={
-        <Button block disabled={create.isPending} onClick={() => create.mutate()}>
+        <Button block disabled={create.isPending || full} onClick={() => create.mutate()}>
           {create.isPending ? 'Creating…' : 'Create invite link'}
         </Button>
       }
     >
+      <Tip id="tip.invite.seats" />
+      {seats.known && seats.capped && (
+        <p className="t-body-sm m-0 text-ink-muted" data-testid="invite-seats">
+          {seats.people} of {seats.max} people
+          {seats.pending > 0 ? `, ${seats.pending} invited` : ''}.{' '}
+          {full
+            ? 'Your family is full. Revoke a pending invite or ask the admin for more room.'
+            : `Room for ${seats.left} more.`}
+        </p>
+      )}
       <Field label="Who is it for?" hint="Optional. Helps you tell invites apart.">
         {(a11y) => (
           <Input {...a11y} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />

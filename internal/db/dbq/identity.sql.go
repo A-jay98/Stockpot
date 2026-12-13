@@ -65,6 +65,31 @@ func (q *Queries) CountActiveAdmins(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countHouseholdMembers = `-- name: CountHouseholdMembers :one
+SELECT count(*)::int FROM membership WHERE household_id = $1
+`
+
+func (q *Queries) CountHouseholdMembers(ctx context.Context, householdID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countHouseholdMembers, householdID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countHouseholdSeats = `-- name: CountHouseholdSeats :one
+SELECT (SELECT count(*) FROM membership m WHERE m.household_id = $1)::int
+     + (SELECT count(*) FROM invite i WHERE i.household_id = $1 AND i.accepted_at IS NULL
+          AND i.revoked_at IS NULL AND i.expires_at > now())::int AS seats
+`
+
+// People in a household plus pending invites to it: what the member cap counts.
+func (q *Queries) CountHouseholdSeats(ctx context.Context, householdID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countHouseholdSeats, householdID)
+	var seats int32
+	err := row.Scan(&seats)
+	return seats, err
+}
+
 const countWebauthnCredentials = `-- name: CountWebauthnCredentials :one
 SELECT count(*) FROM webauthn_credential WHERE user_handle = $1
 `
@@ -79,7 +104,7 @@ func (q *Queries) CountWebauthnCredentials(ctx context.Context, userHandle []byt
 const createHousehold = `-- name: CreateHousehold :one
 
 INSERT INTO household (id, name, created_by) VALUES ($1, $2, $3)
-RETURNING id, name, created_at, updated_at, created_by
+RETURNING id, name, created_at, updated_at, created_by, disabled_at, disabled_by
 `
 
 type CreateHouseholdParams struct {
@@ -98,6 +123,8 @@ func (q *Queries) CreateHousehold(ctx context.Context, arg CreateHouseholdParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.DisabledAt,
+		&i.DisabledBy,
 	)
 	return i, err
 }
@@ -130,15 +157,16 @@ func (q *Queries) CreateIdentityLink(ctx context.Context, arg CreateIdentityLink
 
 const createInvite = `-- name: CreateInvite :one
 
-INSERT INTO invite (id, code_hash, household_id, role, note, created_by, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at
+INSERT INTO invite (id, code_hash, kind, household_id, role, note, created_by, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind
 `
 
 type CreateInviteParams struct {
 	ID          uuid.UUID
 	CodeHash    []byte
-	HouseholdID uuid.UUID
+	Kind        string
+	HouseholdID *uuid.UUID
 	Role        string
 	Note        string
 	CreatedBy   uuid.UUID
@@ -150,6 +178,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 	row := q.db.QueryRow(ctx, createInvite,
 		arg.ID,
 		arg.CodeHash,
+		arg.Kind,
 		arg.HouseholdID,
 		arg.Role,
 		arg.Note,
@@ -169,6 +198,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		&i.AcceptedAt,
 		&i.AcceptedBy,
 		&i.RevokedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -311,7 +341,7 @@ func (q *Queries) DeleteWebauthnCredential(ctx context.Context, arg DeleteWebaut
 }
 
 const getHousehold = `-- name: GetHousehold :one
-SELECT id, name, created_at, updated_at, created_by FROM household WHERE id = $1
+SELECT id, name, created_at, updated_at, created_by, disabled_at, disabled_by FROM household WHERE id = $1
 `
 
 func (q *Queries) GetHousehold(ctx context.Context, id uuid.UUID) (Household, error) {
@@ -323,6 +353,8 @@ func (q *Queries) GetHousehold(ctx context.Context, id uuid.UUID) (Household, er
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.DisabledAt,
+		&i.DisabledBy,
 	)
 	return i, err
 }
@@ -352,7 +384,7 @@ func (q *Queries) GetIdentityLink(ctx context.Context, arg GetIdentityLinkParams
 }
 
 const getInvite = `-- name: GetInvite :one
-SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at FROM invite WHERE id = $1
+SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind FROM invite WHERE id = $1
 `
 
 func (q *Queries) GetInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
@@ -370,20 +402,23 @@ func (q *Queries) GetInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
 		&i.AcceptedAt,
 		&i.AcceptedBy,
 		&i.RevokedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getInviteByCodeHash = `-- name: GetInviteByCodeHash :one
-SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, h.name AS household_name
-FROM invite i JOIN household h ON h.id = i.household_id
+SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, i.kind, coalesce(h.name, '')::text AS household_name, u.system_role AS created_by_role
+FROM invite i
+LEFT JOIN household h ON h.id = i.household_id
+JOIN app_user u ON u.id = i.created_by
 WHERE i.code_hash = $1
 `
 
 type GetInviteByCodeHashRow struct {
 	ID            uuid.UUID
 	CodeHash      []byte
-	HouseholdID   uuid.UUID
+	HouseholdID   *uuid.UUID
 	Role          string
 	Note          string
 	CreatedBy     uuid.UUID
@@ -392,7 +427,9 @@ type GetInviteByCodeHashRow struct {
 	AcceptedAt    *time.Time
 	AcceptedBy    *uuid.UUID
 	RevokedAt     *time.Time
+	Kind          string
 	HouseholdName string
+	CreatedByRole string
 }
 
 func (q *Queries) GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error) {
@@ -410,7 +447,9 @@ func (q *Queries) GetInviteByCodeHash(ctx context.Context, codeHash []byte) (Get
 		&i.AcceptedAt,
 		&i.AcceptedBy,
 		&i.RevokedAt,
+		&i.Kind,
 		&i.HouseholdName,
+		&i.CreatedByRole,
 	)
 	return i, err
 }
@@ -435,6 +474,29 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (M
 		&i.UpdatedAt,
 		&i.ShareShoppingPresence,
 	)
+	return i, err
+}
+
+const getMembershipHousehold = `-- name: GetMembershipHousehold :one
+SELECT m.role, h.disabled_at
+FROM membership m JOIN household h ON h.id = m.household_id
+WHERE m.user_id = $1 AND m.household_id = $2
+`
+
+type GetMembershipHouseholdParams struct {
+	UserID      uuid.UUID
+	HouseholdID uuid.UUID
+}
+
+type GetMembershipHouseholdRow struct {
+	Role       string
+	DisabledAt *time.Time
+}
+
+func (q *Queries) GetMembershipHousehold(ctx context.Context, arg GetMembershipHouseholdParams) (GetMembershipHouseholdRow, error) {
+	row := q.db.QueryRow(ctx, getMembershipHousehold, arg.UserID, arg.HouseholdID)
+	var i GetMembershipHouseholdRow
+	err := row.Scan(&i.Role, &i.DisabledAt)
 	return i, err
 }
 
@@ -651,7 +713,7 @@ func (q *Queries) ListActiveSessionsForUser(ctx context.Context, userID uuid.UUI
 }
 
 const listHouseholds = `-- name: ListHouseholds :many
-SELECT h.id, h.name, h.created_at, h.updated_at, h.created_by, (SELECT count(*) FROM membership m WHERE m.household_id = h.id)::int AS member_count
+SELECT h.id, h.name, h.created_at, h.updated_at, h.created_by, h.disabled_at, h.disabled_by, (SELECT count(*) FROM membership m WHERE m.household_id = h.id)::int AS member_count
 FROM household h
 ORDER BY h.name, h.id
 `
@@ -662,6 +724,8 @@ type ListHouseholdsRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	CreatedBy   *uuid.UUID
+	DisabledAt  *time.Time
+	DisabledBy  *uuid.UUID
 	MemberCount int32
 }
 
@@ -680,6 +744,8 @@ func (q *Queries) ListHouseholds(ctx context.Context) ([]ListHouseholdsRow, erro
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.CreatedBy,
+			&i.DisabledAt,
+			&i.DisabledBy,
 			&i.MemberCount,
 		); err != nil {
 			return nil, err
@@ -725,9 +791,9 @@ func (q *Queries) ListIdentityLinks(ctx context.Context, userID uuid.UUID) ([]Id
 }
 
 const listInvites = `-- name: ListInvites :many
-SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, h.name AS household_name, u.display_name AS created_by_name
+SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, i.kind, coalesce(h.name, '')::text AS household_name, u.display_name AS created_by_name
 FROM invite i
-JOIN household h ON h.id = i.household_id
+LEFT JOIN household h ON h.id = i.household_id
 JOIN app_user u ON u.id = i.created_by
 WHERE $1::uuid IS NULL OR i.household_id = $1::uuid
 ORDER BY i.created_at DESC, i.id DESC
@@ -737,7 +803,7 @@ LIMIT 200
 type ListInvitesRow struct {
 	ID            uuid.UUID
 	CodeHash      []byte
-	HouseholdID   uuid.UUID
+	HouseholdID   *uuid.UUID
 	Role          string
 	Note          string
 	CreatedBy     uuid.UUID
@@ -746,6 +812,7 @@ type ListInvitesRow struct {
 	AcceptedAt    *time.Time
 	AcceptedBy    *uuid.UUID
 	RevokedAt     *time.Time
+	Kind          string
 	HouseholdName string
 	CreatedByName string
 }
@@ -772,6 +839,7 @@ func (q *Queries) ListInvites(ctx context.Context, householdID *uuid.UUID) ([]Li
 			&i.AcceptedAt,
 			&i.AcceptedBy,
 			&i.RevokedAt,
+			&i.Kind,
 			&i.HouseholdName,
 			&i.CreatedByName,
 		); err != nil {
@@ -786,18 +854,20 @@ func (q *Queries) ListInvites(ctx context.Context, householdID *uuid.UUID) ([]Li
 }
 
 const listMembershipsForUser = `-- name: ListMembershipsForUser :many
-SELECT m.household_id, m.role, h.name AS household_name
+SELECT m.household_id, m.role, h.name AS household_name, h.disabled_at
 FROM membership m JOIN household h ON h.id = m.household_id
 WHERE m.user_id = $1
-ORDER BY m.created_at, h.id
+ORDER BY (h.disabled_at IS NOT NULL), m.created_at, h.id
 `
 
 type ListMembershipsForUserRow struct {
 	HouseholdID   uuid.UUID
 	Role          string
 	HouseholdName string
+	DisabledAt    *time.Time
 }
 
+// Paused households last, so a new session starts in one that works.
 func (q *Queries) ListMembershipsForUser(ctx context.Context, userID uuid.UUID) ([]ListMembershipsForUserRow, error) {
 	rows, err := q.db.Query(ctx, listMembershipsForUser, userID)
 	if err != nil {
@@ -807,7 +877,12 @@ func (q *Queries) ListMembershipsForUser(ctx context.Context, userID uuid.UUID) 
 	var items []ListMembershipsForUserRow
 	for rows.Next() {
 		var i ListMembershipsForUserRow
-		if err := rows.Scan(&i.HouseholdID, &i.Role, &i.HouseholdName); err != nil {
+		if err := rows.Scan(
+			&i.HouseholdID,
+			&i.Role,
+			&i.HouseholdName,
+			&i.DisabledAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -819,7 +894,7 @@ func (q *Queries) ListMembershipsForUser(ctx context.Context, userID uuid.UUID) 
 }
 
 const listMembershipsForUsers = `-- name: ListMembershipsForUsers :many
-SELECT m.user_id, m.household_id, m.role, h.name AS household_name
+SELECT m.user_id, m.household_id, m.role, h.name AS household_name, h.disabled_at
 FROM membership m JOIN household h ON h.id = m.household_id
 WHERE m.user_id = ANY($1::uuid[])
 ORDER BY m.created_at, h.id
@@ -830,6 +905,7 @@ type ListMembershipsForUsersRow struct {
 	HouseholdID   uuid.UUID
 	Role          string
 	HouseholdName string
+	DisabledAt    *time.Time
 }
 
 func (q *Queries) ListMembershipsForUsers(ctx context.Context, userIds []uuid.UUID) ([]ListMembershipsForUsersRow, error) {
@@ -846,6 +922,7 @@ func (q *Queries) ListMembershipsForUsers(ctx context.Context, userIds []uuid.UU
 			&i.HouseholdID,
 			&i.Role,
 			&i.HouseholdName,
+			&i.DisabledAt,
 		); err != nil {
 			return nil, err
 		}
@@ -934,7 +1011,7 @@ func (q *Queries) ListWebauthnCredentials(ctx context.Context, userHandle []byte
 }
 
 const lockInvite = `-- name: LockInvite :one
-SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at FROM invite WHERE id = $1 FOR UPDATE
+SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind FROM invite WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
@@ -952,6 +1029,7 @@ func (q *Queries) LockInvite(ctx context.Context, id uuid.UUID) (Invite, error) 
 		&i.AcceptedAt,
 		&i.AcceptedBy,
 		&i.RevokedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -996,7 +1074,7 @@ func (q *Queries) RenameWebauthnCredential(ctx context.Context, arg RenameWebaut
 const revokeInvite = `-- name: RevokeInvite :one
 UPDATE invite SET revoked_at = now()
 WHERE id = $1 AND revoked_at IS NULL AND accepted_at IS NULL
-RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at
+RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind
 `
 
 func (q *Queries) RevokeInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
@@ -1014,6 +1092,7 @@ func (q *Queries) RevokeInvite(ctx context.Context, id uuid.UUID) (Invite, error
 		&i.AcceptedAt,
 		&i.AcceptedBy,
 		&i.RevokedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -1054,6 +1133,33 @@ func (q *Queries) RevokeSessionsForUser(ctx context.Context, userID uuid.UUID) (
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setHouseholdDisabled = `-- name: SetHouseholdDisabled :one
+UPDATE household SET disabled_at = $2, disabled_by = $3, updated_at = now()
+WHERE id = $1
+RETURNING id, name, created_at, updated_at, created_by, disabled_at, disabled_by
+`
+
+type SetHouseholdDisabledParams struct {
+	ID         uuid.UUID
+	DisabledAt *time.Time
+	DisabledBy *uuid.UUID
+}
+
+func (q *Queries) SetHouseholdDisabled(ctx context.Context, arg SetHouseholdDisabledParams) (Household, error) {
+	row := q.db.QueryRow(ctx, setHouseholdDisabled, arg.ID, arg.DisabledAt, arg.DisabledBy)
+	var i Household
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CreatedBy,
+		&i.DisabledAt,
+		&i.DisabledBy,
+	)
+	return i, err
 }
 
 const setSessionHousehold = `-- name: SetSessionHousehold :exec

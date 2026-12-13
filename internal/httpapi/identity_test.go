@@ -524,6 +524,7 @@ func TestAuthzMatrix(t *testing.T) {
 		{http.MethodGet, "/v1/invites", "ao"},
 		{http.MethodGet, "/v1/admin/users", "a"},
 		{http.MethodGet, "/v1/admin/households", "a"},
+		{http.MethodGet, "/v1/admin/families", "a"},
 	}
 	callers := map[byte]*client{'a': admin, 'o': owner, 'm': member, 'p': pending, 'n': anon}
 	for _, op := range ops {

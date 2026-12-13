@@ -8,6 +8,8 @@ type S = components['schemas']
 export type AdminUser = S['AdminUser']
 export type UserStatus = S['UserStatus']
 export type Invite = S['Invite']
+export type InviteKind = S['InviteKind']
+export type AdminFamily = S['AdminFamily']
 export type InviteCreate = S['InviteCreate']
 export type Household = S['Household']
 export type Session = S['Session']
@@ -17,6 +19,14 @@ export const userKeys = {
   sessions: (userId: string) => [...adminKeys.all, 'users', userId, 'sessions'] as const,
   invites: () => [...adminKeys.all, 'invites'] as const,
   households: () => [...adminKeys.all, 'households'] as const,
+  families: () => [...adminKeys.all, 'families'] as const,
+}
+
+export function useFamilies() {
+  return useQuery({
+    queryKey: userKeys.families(),
+    queryFn: () => unwrap(api.GET('/v1/admin/families')),
+  })
 }
 
 export function useUsers() {
@@ -60,9 +70,13 @@ function useUserMutation<V, R>(fn: (v: V) => Promise<R>) {
     mutationFn: fn,
     onSettled: () =>
       Promise.all(
-        [userKeys.users(), userKeys.invites(), [...adminKeys.all, 'audit'], meKey].map((queryKey) =>
-          qc.invalidateQueries({ queryKey }),
-        ),
+        [
+          userKeys.users(),
+          userKeys.invites(),
+          userKeys.families(),
+          [...adminKeys.all, 'audit'],
+          meKey,
+        ].map((queryKey) => qc.invalidateQueries({ queryKey })),
       ),
   })
 }
@@ -108,4 +122,15 @@ export const useCreateInvite = () =>
 export const useRevokeInvite = () =>
   useUserMutation((inviteId: string) =>
     unwrap(api.DELETE('/v1/invites/{inviteId}', { params: { path: { inviteId } } })),
+  )
+
+/** Pauses (disabled: true) or resumes a household. */
+export const useUpdateFamily = () =>
+  useUserMutation(({ householdId, disabled }: { householdId: string; disabled: boolean }) =>
+    unwrap(
+      api.PATCH('/v1/admin/families/{householdId}', {
+        params: { path: { householdId } },
+        body: { disabled },
+      }),
+    ),
   )

@@ -68,6 +68,7 @@ export type TipId =
   | 'tip.add.sheet'
   | 'tip.shopping.start'
   | 'tip.recipes.kitchen'
+  | 'tip.invite.seats'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -102,6 +103,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'What can I cook?',
     body: 'Tonight is the best pick for what needs using first. Missing a couple? Add N puts what’s missing on the List.',
   },
+  'tip.invite.seats': {
+    added: '2026-12-13',
+    title: 'Each link is for one person',
+    body: 'A family has room for a few people. Unused invites hold a spot until someone joins or you revoke them.',
+  },
 }
 
 export type WhatsNewEntry = {
@@ -114,6 +120,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-13-families',
+    title: 'Invite your people',
+    body: 'Owners can invite the people they live with from More → Invite someone, and see how much room the family has left. Each family keeps its own List, Kitchen and recipes.',
+    link: { to: '/more', label: 'Open More' },
+  },
   {
     id: '2026-12-12-store-logos',
     title: 'Stores with logos, and suggestions as you type',

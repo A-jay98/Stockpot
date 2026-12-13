@@ -17,10 +17,21 @@ export const adminMe: Me = {
     createdAt: '2026-11-23T00:00:00Z',
   },
   households: [
-    { householdId: '0190a1b2-0000-7000-8000-0000000000a1', name: 'Home', role: 'owner' },
-    { householdId: '0190a1b2-0000-7000-8000-0000000000a2', name: 'Cabin', role: 'member' },
+    {
+      householdId: '0190a1b2-0000-7000-8000-0000000000a1',
+      name: 'Home',
+      role: 'owner',
+      disabled: false,
+    },
+    {
+      householdId: '0190a1b2-0000-7000-8000-0000000000a2',
+      name: 'Cabin',
+      role: 'member',
+      disabled: false,
+    },
   ],
   activeHouseholdId: '0190a1b2-0000-7000-8000-0000000000a1',
+  maxPeople: 5,
 }
 
 /** Someone who has done the tour, read What's new and gets no tips. */
