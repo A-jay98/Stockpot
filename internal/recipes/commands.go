@@ -38,6 +38,9 @@ type Create struct {
 	SourceURL  *string   `json:"sourceUrl"`
 	SourceLang *string   `json:"sourceLang"`
 	Tags       []string  `json:"tags"`
+	// CopiedFrom is the public recipe this is a copy of; kept only while
+	// that recipe is public.
+	CopiedFrom *uuid.UUID `json:"copiedFrom"`
 	Content
 }
 
@@ -186,9 +189,13 @@ func (h *Handlers) create(ctx context.Context, tx pgx.Tx, p Create) error {
 	if title == "" {
 		return commands.Invalid("title must be 1-%d characters", maxTitle)
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO recipe (id, household_id, title, subtitle, source_kind, source_url, source_lang, tags)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`,
-		p.ID, hh, title, subtitle, kind, srcURL, lang, tags)
+	copiedFrom, err := publicSource(ctx, tx, hh, p.CopiedFrom)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO recipe (id, household_id, title, subtitle, source_kind, source_url, source_lang, tags, copied_from)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
+		p.ID, hh, title, subtitle, kind, srcURL, lang, tags, copiedFrom)
 	if err != nil {
 		return err
 	}
@@ -201,6 +208,19 @@ func (h *Handlers) create(ctx context.Context, tx pgx.Tx, p Create) error {
 		Ingredients: p.Ingredients, Steps: p.Steps, Notes: p.Notes, CreatedBy: user(ctx),
 	})
 	return err
+}
+
+// publicSource is id when it names another household's public recipe, else nil.
+func publicSource(ctx context.Context, tx pgx.Tx, hh uuid.UUID, id *uuid.UUID) (*uuid.UUID, error) {
+	if id == nil {
+		return nil, nil
+	}
+	var ok bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM recipe_public WHERE recipe_id = $1 AND household_id <> $2)`, *id, hh).Scan(&ok)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return id, nil
 }
 
 func (h *Handlers) versionCreate(ctx context.Context, tx pgx.Tx, p VersionCreate) error {
@@ -372,6 +392,9 @@ func (h *Handlers) delete(ctx context.Context, tx pgx.Tx, p Delete) error {
 	tag, err := tx.Exec(ctx, `UPDATE recipe SET deleted_at = now() WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, p.ID, hh)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err // already deleted: nothing to do
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM recipe_public WHERE recipe_id = $1`, p.ID); err != nil {
+		return err
 	}
 	// Cook sessions go with the recipe; the stock they used or stored stays.
 	for _, t := range []string{"recipe_version", "recipe_photo", "substitution", "recipe_import", "cook_session"} {

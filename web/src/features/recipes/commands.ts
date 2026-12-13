@@ -119,6 +119,7 @@ registerReducer(
       cookedCount: 0,
       lastCookedAt: null,
       importId: null,
+      copiedFrom: p.copiedFrom ?? null,
     }
     await writeVersion(
       db,

@@ -211,6 +211,8 @@ export type Recipe = Base & {
   cookedCount: number
   lastCookedAt: string | null
   importId: string | null
+  /** The public recipe this was added from; absent on rows synced before the column existed. */
+  copiedFrom?: string | null
 }
 
 /**
