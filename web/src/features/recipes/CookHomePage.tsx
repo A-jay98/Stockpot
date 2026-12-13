@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -394,6 +395,15 @@ function Library() {
         </ListItem>
         <ListItem asChild leading={<History />} title="Cooked lately" trailing={chevron}>
           <Link to="/cook/cooked" />
+        </ListItem>
+        <ListItem
+          asChild
+          leading={<Users />}
+          title="Community recipes"
+          subtitle="Shared by others on Stockpot"
+          trailing={chevron}
+        >
+          <Link to="/cook/community" />
         </ListItem>
       </List>
     </Section>

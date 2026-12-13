@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { BookmarkPlus, LogIn } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { v7 } from 'uuid'
 import { Lockup } from '../../app/Logo'
@@ -47,13 +47,27 @@ export function SharedRecipePage() {
           </p>
         </>
       ) : (
-        <Preview recipe={shared} />
+        <RecipePreview recipe={shared} label="Shared recipe" action={<SaveBar recipe={shared} />} />
       )}
     </main>
   )
 }
 
-function Preview({ recipe: r }: { recipe: SharedRecipe }) {
+/** A recipe that isn't in the library yet (a share link or a public recipe), with `action` to save it. */
+export function RecipePreview({
+  recipe: r,
+  label,
+  byline,
+  action,
+  titleAs: Title = 'h1',
+}: {
+  recipe: SharedRecipe
+  label: string
+  /** h2 under a page that has its own h1. */
+  titleAs?: 'h1' | 'h2'
+  byline?: ReactNode
+  action: ReactNode
+}) {
   const meta = [
     r.subtitle,
     r.totalMinutes ? formatMinutes(r.totalMinutes) : null,
@@ -70,8 +84,9 @@ function Preview({ recipe: r }: { recipe: SharedRecipe }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <span className="t-label text-brand">Shared recipe</span>
-        <h1 className="t-title-lg m-0 text-[26px] leading-8">{r.title}</h1>
+        <span className="t-label text-brand">{label}</span>
+        <Title className="t-title-lg m-0 text-[26px] leading-8">{r.title}</Title>
+        {byline}
         {meta.length ? <p className="t-body-sm m-0 text-ink-muted">{meta.join(' · ')}</p> : null}
         {r.tags?.length || host ? (
           <div className="flex flex-wrap gap-1.5">
@@ -89,7 +104,7 @@ function Preview({ recipe: r }: { recipe: SharedRecipe }) {
         ) : null}
       </div>
 
-      <SaveBar recipe={r} />
+      {action}
 
       <Section title="Ingredients">
         {lines.length === 0 ? (

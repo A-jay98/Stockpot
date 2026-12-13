@@ -876,6 +876,111 @@ paths:
                 $ref: "#/components/schemas/RecipeStaples"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/recipes/{id}/public:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getRecipePublic
+      summary: Whether the household's recipe is public, and how many copies others added
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The recipe's public state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipePublicStatus"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: publishRecipe
+      summary: Make the household's recipe public to every Stockpot user
+      description: |
+        Everyone signed in can then find it under Cook → Community and add a
+        copy. The listing always shows the current version; copies never
+        change with it. Unsaved ideas can't be published (422
+        not_publishable). Idempotent.
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The recipe's public state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipePublicStatus"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unpublishRecipe
+      summary: Take the household's recipe out of the public listing
+      description: Copies others added stay. Idempotent.
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The recipe's public state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipePublicStatus"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/public-recipes:
+    get:
+      operationId: listPublicRecipes
+      summary: Recipes shared publicly by any household, newest first
+      description: At most 100. q matches the title (accents ignored) or a whole tag.
+      tags: [recipes]
+      x-roles: [user]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: The public recipes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicRecipeList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/public-recipes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getPublicRecipe
+      summary: One public recipe's current content
+      description: |
+        Raw ingredient lines (section headers included, no ingredient
+        matches), steps and notes; no photos. Add a copy with recipe.create
+        and copiedFrom set to this id. 404 when it is no longer public.
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The recipe
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicRecipe"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/reports:
     post:
       operationId: createReport
@@ -3213,6 +3318,85 @@ components:
           items:
             type: string
             format: uuid
+    RecipePublicStatus:
+      type: object
+      required: [published, copies]
+      properties:
+        published:
+          type: boolean
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        copies:
+          type: integer
+          description: Live copies other households added.
+    PublicRecipeSummary:
+      type: object
+      required: [id, title, tags, author, publishedAt, lineCount, mine]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        subtitle:
+          type: string
+          nullable: true
+        servings:
+          type: integer
+          nullable: true
+        totalMinutes:
+          type: integer
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        author:
+          type: string
+          description: Display name of who published it; empty if they are gone.
+        publishedAt:
+          type: string
+          format: date-time
+        lineCount:
+          type: integer
+        mine:
+          type: boolean
+          description: The caller's household owns it.
+        myCopyId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The caller's household's copy, if it added one.
+    PublicRecipeList:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicRecipeSummary"
+    PublicRecipe:
+      allOf:
+        - $ref: "#/components/schemas/PublicRecipeSummary"
+        - type: object
+          required: [ingredients, steps]
+          properties:
+            sourceUrl:
+              type: string
+              nullable: true
+            ingredients:
+              type: array
+              items:
+                type: string
+            steps:
+              type: array
+              items:
+                $ref: "#/components/schemas/RecipeStep"
+            notes:
+              type: string
+              nullable: true
     RecipeStaples:
       type: object
       required: [slugs]
@@ -5956,6 +6140,11 @@ components:
               maxLength: 35
               nullable: true
               description: BCP 47; null means English.
+            copiedFrom:
+              type: string
+              format: uuid
+              nullable: true
+              description: The public recipe this copies (see /v1/public-recipes); ignored unless it is another household's public recipe.
             tags:
               type: array
               maxItems: 30

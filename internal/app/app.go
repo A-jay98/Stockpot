@@ -301,6 +301,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			Alerts:    alertSvc,
 			FoodRules: inventory.NewRuleService(pool),
 			Recipes:   &recipes.Assistant{Pool: pool, LLM: gateway, W: recipeCmds.W},
+			Public:    &recipes.Public{Pool: pool},
 			Reports:   reportSvc,
 			Chat:      &chat.Service{Pool: pool, LLM: gateway},
 			Blobs:     photos,

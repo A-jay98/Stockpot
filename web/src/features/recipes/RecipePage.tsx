@@ -5,6 +5,7 @@ import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import type { Recipe, RecipeLine, RecipeVersion } from '../../offline/replica'
 import { Badge, Button, toast } from '../../ui'
+import { CopiedChip, PublicSection } from './CommunityPages'
 import { useOriginal, useRecipe, useRecipeVersion } from './hooks'
 import { IngredientPicker } from './IngredientPicker'
 import { isRtl } from './lang'
@@ -106,6 +107,7 @@ export function RecipePage() {
             />
           ) : null}
           <SourceChip recipe={recipe} />
+          <CopiedChip recipe={recipe} />
           {recipe.tags.map((t) => (
             <Badge key={t} tone="neutral">
               {t}
@@ -169,6 +171,7 @@ export function RecipePage() {
           )}
           <CooksSection recipeId={recipe.id} versionId={version.id} />
           <VersionTimeline recipe={recipe} />
+          <PublicSection recipe={recipe} />
           <ChatSection recipeId={recipe.id} versionId={version.id} />
           <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 -mx-4 flex gap-2.5 border-t border-border bg-bg px-4 py-3 empty:hidden md:bottom-0 md:-mx-8 md:px-8 *:flex-1 md:*:flex-none md:justify-end">
             <MissingToListButton
