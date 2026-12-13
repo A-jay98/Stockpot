@@ -584,6 +584,7 @@ type Recipe struct {
 	CookedCount      int32
 	LastCookedAt     *time.Time
 	ImportID         *uuid.UUID
+	CopiedFrom       *uuid.UUID
 }
 
 type RecipeChatMessage struct {
@@ -674,6 +675,13 @@ type RecipePhoto struct {
 	TakenOn       pgtype.Date
 	Caption       *string
 	CreatedBy     *uuid.UUID
+}
+
+type RecipePublic struct {
+	RecipeID    uuid.UUID
+	HouseholdID uuid.UUID
+	PublishedBy *uuid.UUID
+	PublishedAt time.Time
 }
 
 type RecipeVersion struct {
