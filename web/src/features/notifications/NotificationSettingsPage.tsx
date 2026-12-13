@@ -2,7 +2,7 @@ import { Send, Unplug } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/problem'
 import { Page } from '../../app/Page'
-import { Badge, Button, Field, Input, toast } from '../../ui'
+import { Badge, Button, Field, Input, Switch, toast } from '../../ui'
 import {
   type Preferences,
   useDisconnectTelegram,
@@ -172,6 +172,21 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
           />
         )}
       </Field>
+      <div className="flex items-center gap-3">
+        <div className="flex flex-1 flex-col">
+          <label htmlFor="low-alerts" className="t-body m-0">
+            Running low
+          </label>
+          <span className="t-body-sm text-ink-muted">
+            Once per item, and not while it's on the shopping list.
+          </span>
+        </div>
+        <Switch
+          id="low-alerts"
+          checked={form.lowAlerts}
+          onCheckedChange={(v) => set('lowAlerts', v)}
+        />
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Quiet from" hint="Telegram waits until quiet hours end.">
           {(p) => (

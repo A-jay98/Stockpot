@@ -2768,7 +2768,7 @@ components:
             format: uuid
     NotificationPreferences:
       type: object
-      required: [digestTime, leadDays, quietStart, quietEnd]
+      required: [digestTime, leadDays, quietStart, quietEnd, lowAlerts]
       properties:
         digestTime:
           type: string
@@ -2786,6 +2786,9 @@ components:
         quietEnd:
           type: string
           pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        lowAlerts:
+          type: boolean
+          description: Include running-low items in the digest (once per low episode, never while on the shopping list).
     NotificationPreferencesUpdate:
       type: object
       properties:
@@ -2802,6 +2805,8 @@ components:
         quietEnd:
           type: string
           pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        lowAlerts:
+          type: boolean
     TelegramConnection:
       type: object
       required: [available, linked, enabled]

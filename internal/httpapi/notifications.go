@@ -114,7 +114,7 @@ func (s *Server) MarkNotificationsRead(ctx context.Context, req MarkNotification
 }
 
 func prefsOut(p alerts.Prefs) NotificationPreferences {
-	return NotificationPreferences{DigestTime: p.DigestTime, LeadDays: p.LeadDays, QuietStart: p.QuietStart, QuietEnd: p.QuietEnd}
+	return NotificationPreferences{DigestTime: p.DigestTime, LeadDays: p.LeadDays, QuietStart: p.QuietStart, QuietEnd: p.QuietEnd, LowAlerts: p.LowAlerts}
 }
 
 // GetNotificationPreferences serves getNotificationPreferences.
@@ -137,7 +137,7 @@ func (s *Server) SetNotificationPreferences(ctx context.Context, req SetNotifica
 		return SetNotificationPreferencesdefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
 	}
 	b := req.Body
-	in := alerts.PrefsUpdate{DigestTime: b.DigestTime, LeadDays: b.LeadDays, QuietStart: b.QuietStart, QuietEnd: b.QuietEnd}
+	in := alerts.PrefsUpdate{DigestTime: b.DigestTime, LeadDays: b.LeadDays, QuietStart: b.QuietStart, QuietEnd: b.QuietEnd, LowAlerts: b.LowAlerts}
 	if err := s.alerts.SetPrefs(ctx, user, in); err != nil {
 		if pr, ok := alertsProblem(ctx, err); ok {
 			return SetNotificationPreferencesdefaultApplicationProblemPlusJSONResponse{Body: pr, StatusCode: pr.Status}, nil

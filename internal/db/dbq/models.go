@@ -414,6 +414,12 @@ type LocationPref struct {
 	LocationID  uuid.UUID
 }
 
+type LowAlert struct {
+	UserID      uuid.UUID
+	StockItemID uuid.UUID
+	CreatedAt   time.Time
+}
+
 type Membership struct {
 	UserID                uuid.UUID
 	HouseholdID           uuid.UUID
@@ -454,6 +460,7 @@ type NotificationPref struct {
 	QuietStart *string
 	QuietEnd   *string
 	UpdatedAt  time.Time
+	LowAlerts  *bool
 }
 
 type ProblemReport struct {

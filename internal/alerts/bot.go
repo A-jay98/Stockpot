@@ -271,7 +271,7 @@ func (s *Service) householdDigest(ctx context.Context, household uuid.UUID, toda
 		return Digest{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	cands, err := candidates(ctx, tx, household, today, lead)
+	cands, err := candidates(ctx, tx, uuid.Nil, household, today, lead)
 	if err != nil {
 		return Digest{}, err
 	}

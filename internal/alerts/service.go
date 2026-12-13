@@ -156,11 +156,12 @@ func (s *Service) defaults() Prefs {
 	return Prefs{
 		DigestTime: SettingDigestTime.Get(s.d.Settings), LeadDays: SettingLeadDays.Get(s.d.Settings),
 		QuietStart: SettingQuietStart.Get(s.d.Settings), QuietEnd: SettingQuietEnd.Get(s.d.Settings),
+		LowAlerts: true,
 	}
 }
 
 // resolve overlays a user's stored values on the system defaults.
-func (s *Service) resolve(digest, qs, qe *string, lead *int) Prefs {
+func (s *Service) resolve(digest, qs, qe *string, lead *int, low *bool) Prefs {
 	p := s.defaults()
 	if digest != nil {
 		p.DigestTime = *digest
@@ -174,6 +175,9 @@ func (s *Service) resolve(digest, qs, qe *string, lead *int) Prefs {
 	if lead != nil {
 		p.LeadDays = *lead
 	}
+	if low != nil {
+		p.LowAlerts = *low
+	}
 	return p
 }
 
@@ -181,12 +185,13 @@ func (s *Service) resolve(digest, qs, qe *string, lead *int) Prefs {
 func (s *Service) GetPrefs(ctx context.Context, user uuid.UUID) (Prefs, error) {
 	var digest, qs, qe *string
 	var lead *int
-	err := s.d.Pool.QueryRow(ctx, `SELECT digest_time, lead_days, quiet_start, quiet_end FROM notification_pref WHERE user_id = $1`, user).
-		Scan(&digest, &lead, &qs, &qe)
+	var low *bool
+	err := s.d.Pool.QueryRow(ctx, `SELECT digest_time, lead_days, quiet_start, quiet_end, low_alerts FROM notification_pref WHERE user_id = $1`, user).
+		Scan(&digest, &lead, &qs, &qe, &low)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Prefs{}, err
 	}
-	return s.resolve(digest, qs, qe, lead), nil
+	return s.resolve(digest, qs, qe, lead, low), nil
 }
 
 // PrefsUpdate changes only the fields that are set; the others keep their
@@ -194,6 +199,7 @@ func (s *Service) GetPrefs(ctx context.Context, user uuid.UUID) (Prefs, error) {
 type PrefsUpdate struct {
 	DigestTime, QuietStart, QuietEnd *string
 	LeadDays                         *int
+	LowAlerts                        *bool
 }
 
 // SetPrefs stores the given preferences after validating them.
@@ -207,15 +213,16 @@ func (s *Service) SetPrefs(ctx context.Context, user uuid.UUID, p PrefsUpdate) e
 		return fmt.Errorf("%w: lead days are 0 to 30", ErrInvalid)
 	}
 	_, err := s.d.Pool.Exec(ctx, `
-		INSERT INTO notification_pref (user_id, digest_time, lead_days, quiet_start, quiet_end)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO notification_pref (user_id, digest_time, lead_days, quiet_start, quiet_end, low_alerts)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id) DO UPDATE SET
 			digest_time = coalesce($2, notification_pref.digest_time),
 			lead_days = coalesce($3, notification_pref.lead_days),
 			quiet_start = coalesce($4, notification_pref.quiet_start),
 			quiet_end = coalesce($5, notification_pref.quiet_end),
+			low_alerts = coalesce($6, notification_pref.low_alerts),
 			updated_at = now()`,
-		user, p.DigestTime, p.LeadDays, p.QuietStart, p.QuietEnd)
+		user, p.DigestTime, p.LeadDays, p.QuietStart, p.QuietEnd, p.LowAlerts)
 	return err
 }
 
