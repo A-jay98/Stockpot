@@ -2150,12 +2150,15 @@ export interface components {
             /** @description Telegram messages are held between quietStart and quietEnd. Equal values turn quiet hours off. */
             quietStart: string;
             quietEnd: string;
+            /** @description Include running-low items in the digest (once per low episode, never while on the shopping list). */
+            lowAlerts: boolean;
         };
         NotificationPreferencesUpdate: {
             digestTime?: string;
             leadDays?: number;
             quietStart?: string;
             quietEnd?: string;
+            lowAlerts?: boolean;
         };
         TelegramConnection: {
             /** @description A working bot token is set, so Connect Telegram can be offered. */

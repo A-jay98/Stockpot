@@ -59,6 +59,7 @@ test('the bell shows unread count, lists the inbox and marks read', async () => 
 const prefs: Preferences = {
   digestTime: '08:00',
   leadDays: 2,
+  lowAlerts: true,
   quietStart: '22:00',
   quietEnd: '07:00',
 }
@@ -124,10 +125,12 @@ test('a connected user can disconnect, and preferences save', async () => {
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await userEvent.clear(days)
   await userEvent.type(days, '5')
+  await userEvent.click(screen.getByRole('switch', { name: 'Running low' }))
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() =>
     expect(calls.find((c) => c.key === 'PUT /v1/notifications/preferences')?.body).toEqual({
       leadDays: 5,
+      lowAlerts: false,
     }),
   )
 

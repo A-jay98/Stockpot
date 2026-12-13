@@ -93,7 +93,7 @@ type recipient struct {
 
 func (s *Service) recipients(ctx context.Context) ([]recipient, error) {
 	rows, err := s.d.Pool.Query(ctx, `
-		SELECT m.user_id, m.household_id, p.digest_time, p.lead_days, p.quiet_start, p.quiet_end
+		SELECT m.user_id, m.household_id, p.digest_time, p.lead_days, p.quiet_start, p.quiet_end, p.low_alerts
 		FROM membership m
 		JOIN app_user u ON u.id = m.user_id AND u.status = 'active'
 		LEFT JOIN notification_pref p ON p.user_id = m.user_id
@@ -104,39 +104,63 @@ func (s *Service) recipients(ctx context.Context) ([]recipient, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (rc recipient, err error) {
 		var digest, qs, qe *string
 		var lead *int
-		if err = r.Scan(&rc.user, &rc.household, &digest, &lead, &qs, &qe); err != nil {
+		var low *bool
+		if err = r.Scan(&rc.user, &rc.household, &digest, &lead, &qs, &qe, &low); err != nil {
 			return
 		}
-		rc.prefs = s.resolve(digest, qs, qe, lead)
+		rc.prefs = s.resolve(digest, qs, qe, lead, low)
 		return
 	})
 }
 
+// lowExpr is true for a stock item flagged running low.
+const lowExpr = `coalesce(s.low OR s.level IN ('low', 'almost_out'), false)`
+
 // candidates are the household's items that may belong in a digest: expiring
-// within lead days (or already expired) or flagged low.
-func candidates(ctx context.Context, q pgx.Tx, household uuid.UUID, today string, lead int) ([]Candidate, error) {
+// within lead days (or already expired) or flagged low. For low items it also
+// reports whether they are on the shopping list and whether user already had
+// this low episode dealt with (uuid.Nil: never).
+func candidates(ctx context.Context, q pgx.Tx, user, household uuid.UUID, today string, lead int) ([]Candidate, error) {
 	rows, err := q.Query(ctx, `
-		SELECT s.id, p.name, coalesce(l.name, ''), s.expires_on,
-		       coalesce(s.low OR s.level IN ('low', 'almost_out'), false)
+		SELECT s.id, p.name, coalesce(l.name, ''), s.expires_on, `+lowExpr+`,
+		       EXISTS (
+		           SELECT 1 FROM shopping_item i
+		           WHERE i.household_id = s.household_id AND i.deleted_at IS NULL AND i.checked_at IS NULL
+		             AND (i.product_id = s.product_id OR i.origin_stock_id = s.id)),
+		       EXISTS (SELECT 1 FROM low_alert a WHERE a.user_id = $4 AND a.stock_item_id = s.id)
 		FROM stock_item s
 		JOIN product p ON p.id = s.product_id
 		LEFT JOIN location l ON l.id = s.location_id
 		WHERE s.household_id = $1 AND s.deleted_at IS NULL
 		  AND NOT (s.amount_kind = 'exact' AND coalesce(s.quantity, 1) <= 0)
-		  AND (s.low OR coalesce(s.level IN ('low', 'almost_out'), false) OR s.expires_on <= $2::date + $3::int)
-		ORDER BY s.expires_on NULLS LAST, lower(p.name), s.id`, household, today, lead)
+		  AND (`+lowExpr+` OR s.expires_on <= $2::date + $3::int)
+		ORDER BY s.expires_on NULLS LAST, lower(p.name), s.id`, household, today, lead, user)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (c Candidate, err error) {
-		err = r.Scan(&c.ID, &c.Name, &c.Location, &c.ExpiresOn, &c.Low)
+		err = r.Scan(&c.ID, &c.Name, &c.Location, &c.ExpiresOn, &c.Low, &c.OnList, &c.Alerted)
 		return
 	})
+}
+
+// endLowEpisodes forgets alerted items that are no longer running low (or are
+// finished or deleted), so their next low episode alerts again.
+func (s *Service) endLowEpisodes(ctx context.Context) error {
+	_, err := s.d.Pool.Exec(ctx, `
+		DELETE FROM low_alert a USING stock_item s
+		WHERE s.id = a.stock_item_id
+		  AND (s.deleted_at IS NOT NULL OR NOT `+lowExpr+`
+		       OR (s.amount_kind = 'exact' AND coalesce(s.quantity, 1) <= 0))`)
+	return err
 }
 
 // generate creates the digests that are due: one per user, household and
 // local day, even across overlapping runs (digest_run is the claim).
 func (s *Service) generate(ctx context.Context, now time.Time) error {
+	if err := s.endLowEpisodes(ctx); err != nil {
+		return err
+	}
 	rcs, err := s.recipients(ctx)
 	if err != nil {
 		return err
@@ -169,13 +193,24 @@ func (s *Service) generateOne(ctx context.Context, rc recipient, day string) err
 	if tag.RowsAffected() == 0 {
 		return nil // already evaluated today
 	}
-	cands, err := candidates(ctx, tx, rc.household, day, rc.prefs.LeadDays)
+	cands, err := candidates(ctx, tx, rc.user, rc.household, day, rc.prefs.LeadDays)
 	if err != nil {
 		return err
 	}
+	handled := lowFilter(cands, rc.prefs.LowAlerts)
 	d, err := Classify(cands, day, rc.prefs.LeadDays)
 	if err != nil {
 		return err
+	}
+	for _, it := range d.Low {
+		handled = append(handled, it.ID)
+	}
+	if len(handled) > 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO low_alert (user_id, stock_item_id) SELECT $1, unnest($2::uuid[])
+			ON CONFLICT DO NOTHING`, rc.user, handled); err != nil {
+			return err
+		}
 	}
 	if !d.Empty() {
 		var id uuid.UUID

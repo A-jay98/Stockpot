@@ -23,6 +23,7 @@ type Prefs struct {
 	LeadDays   int
 	QuietStart string // HH:MM
 	QuietEnd   string // HH:MM
+	LowAlerts  bool   // include "Running low" in the digest
 }
 
 func hm(s string) (h, m int) {
@@ -99,6 +100,30 @@ type Candidate struct {
 	Location  string
 	ExpiresOn *time.Time // a date (UTC midnight)
 	Low       bool
+	// OnList: the product (or this item) is on the household's shopping list,
+	// unticked. Alerted: the user already had this low episode dealt with.
+	OnList, Alerted bool
+}
+
+// lowFilter drops low flags that should not alert: when the user turned
+// running-low alerts off, when the item was already alerted (or was on the
+// list) during this low episode, or when it is on the shopping list now. It
+// returns the ids of low items that are on the list, which count as dealt
+// with for the rest of the episode.
+func lowFilter(cands []Candidate, enabled bool) (onList []uuid.UUID) {
+	for i := range cands {
+		c := &cands[i]
+		if !c.Low {
+			continue
+		}
+		if c.OnList && !c.Alerted {
+			onList = append(onList, c.ID)
+		}
+		if !enabled || c.Alerted || c.OnList {
+			c.Low = false
+		}
+	}
+	return onList
 }
 
 // expiredWindowDays: items expired longer ago than this are only counted ("N

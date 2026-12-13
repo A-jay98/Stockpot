@@ -621,3 +621,75 @@ func TestHeldMessagesDoNotStarveOthers(t *testing.T) {
 		t.Fatalf("sendMessage calls = %d, want only the other user's", e.tg.Calls("sendMessage"))
 	}
 }
+
+func TestRunningLowOncePerEpisodeAndNotWhileListed(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t, "Kim")
+	hh := e.household(t, "Home", u)
+	eggs := e.item(t, hh, "Eggs", "", true)
+	rice := e.item(t, hh, "Rice", "", true)
+	list := uuid.New()
+	e.exec(t, `INSERT INTO shopping_list (id, household_id, name) VALUES ($1, $2, 'List')`, list, hh)
+	e.exec(t, `INSERT INTO shopping_item (id, household_id, list_id, product_id, text)
+		SELECT gen_random_uuid(), $1, $2, product_id, 'Rice' FROM stock_item WHERE id = $3`, hh, list, rice)
+
+	day := func(d string) []string {
+		t.Helper()
+		before := len(e.notifications(t, u))
+		e.setNow(d + "T13:00:00Z")
+		if err := e.svc.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ns := e.notifications(t, u)
+		if len(ns) == before {
+			return nil
+		}
+		var p Digest
+		if err := json.Unmarshal(ns[0].Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		var low []string
+		for _, it := range p.Low {
+			low = append(low, it.Name)
+		}
+		return low
+	}
+	// Day 1: eggs alert; rice is on the list, so it doesn't.
+	if got := day("2026-11-27"); len(got) != 1 || got[0] != "Eggs" {
+		t.Fatalf("day 1: %v", got)
+	}
+	// Day 2: still low, nothing new. Rice left the list, but it was dealt with.
+	e.exec(t, `UPDATE shopping_item SET deleted_at = now() WHERE list_id = $1`, list)
+	if got := day("2026-11-28"); len(got) != 0 {
+		t.Fatalf("day 2: %v", got)
+	}
+	// Eggs restocked, then low again: a new episode alerts once more.
+	e.exec(t, `UPDATE stock_item SET low = false WHERE id = $1`, eggs)
+	if got := day("2026-11-29"); len(got) != 0 {
+		t.Fatalf("day 3: %v", got)
+	}
+	e.exec(t, `UPDATE stock_item SET low = true WHERE id = $1`, eggs)
+	if got := day("2026-11-30"); len(got) != 1 || got[0] != "Eggs" {
+		t.Fatalf("day 4: %v", got)
+	}
+}
+
+func TestRunningLowCanBeTurnedOff(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t, "Kim")
+	hh := e.household(t, "Home", u)
+	e.item(t, hh, "Eggs", "", true)
+	if err := e.svc.SetPrefs(t.Context(), u, PrefsUpdate{LowAlerts: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := e.svc.GetPrefs(t.Context(), u); p.LowAlerts {
+		t.Fatal("pref not saved")
+	}
+	e.setNow("2026-11-27T13:00:00Z")
+	if err := e.svc.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if ns := e.notifications(t, u); len(ns) != 0 {
+		t.Fatalf("low digest sent while off: %+v", ns)
+	}
+}
