@@ -16,6 +16,7 @@ import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
 import { MorePage } from '../features/more/MorePage'
 import { NotificationSettingsPage } from '../features/notifications/NotificationSettingsPage'
 import { WhatsNewPage } from '../features/onboarding'
+import { CommunityPage, PublicRecipePage } from '../features/recipes/CommunityPages'
 import { CookHomePage } from '../features/recipes/CookHomePage'
 import {
   AllRecipesPage,
@@ -77,6 +78,8 @@ export const routes: RouteObject[] = [
           { path: 'cook/import', Component: ImportPage },
           { path: 'cook/cooked', Component: CookedLatelyPage },
           { path: 'cook/kitchen', Component: KitchenMatchesPage },
+          { path: 'cook/community', Component: CommunityPage },
+          { path: 'cook/community/:id', Component: PublicRecipePage },
           { path: 'more', Component: MorePage },
           { path: 'recipes/new', Component: RecipeEditor },
           { path: 'recipes/:id', Component: RecipePage },

@@ -69,6 +69,7 @@ export type TipId =
   | 'tip.shopping.start'
   | 'tip.recipes.kitchen'
   | 'tip.invite.seats'
+  | 'tip.recipes.community'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -108,6 +109,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'Each link is for one person',
     body: 'A family has room for a few people. Unused invites hold a spot until someone joins or you revoke them.',
   },
+  'tip.recipes.community': {
+    added: '2026-12-13',
+    title: 'Recipes from everyone',
+    body: 'These are recipes people on Stockpot made public. Add one and it’s your own copy to change; their later edits won’t touch it.',
+  },
 }
 
 export type WhatsNewEntry = {
@@ -125,6 +131,12 @@ export const whatsNew: WhatsNewEntry[] = [
     title: 'Invite your people',
     body: 'Owners can invite the people they live with from More → Invite someone, and see how much room the family has left. Each family keeps its own List, Kitchen and recipes.',
     link: { to: '/more', label: 'Open More' },
+  },
+  {
+    id: '2026-12-13-community-recipes',
+    title: 'Share recipes with everyone',
+    body: 'Open a recipe and turn on Share with everyone on Stockpot. Cook → Community recipes lists what others shared: add one to your recipes and it’s your own copy, matched to your kitchen, to change as you like.',
+    link: { to: '/cook/community', label: 'Open Community recipes' },
   },
   {
     id: '2026-12-12-store-logos',

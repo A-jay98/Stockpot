@@ -746,6 +746,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recipes/{id}/public": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Whether the household's recipe is public, and how many copies others added */
+        get: operations["getRecipePublic"];
+        /**
+         * Make the household's recipe public to every Stockpot user
+         * @description Everyone signed in can then find it under Cook → Community and add a
+         *     copy. The listing always shows the current version; copies never
+         *     change with it. Unsaved ideas can't be published (422
+         *     not_publishable). Idempotent.
+         */
+        put: operations["publishRecipe"];
+        post?: never;
+        /**
+         * Take the household's recipe out of the public listing
+         * @description Copies others added stay. Idempotent.
+         */
+        delete: operations["unpublishRecipe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/public-recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recipes shared publicly by any household, newest first
+         * @description At most 100. q matches the title (accents ignored) or a whole tag.
+         */
+        get: operations["listPublicRecipes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/public-recipes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One public recipe's current content
+         * @description Raw ingredient lines (section headers included, no ingredient
+         *     matches), steps and notes; no photos. Add a copy with recipe.create
+         *     and copiedFrom set to this id. 404 when it is no longer public.
+         */
+        get: operations["getPublicRecipe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -2404,6 +2478,43 @@ export interface components {
         RecipeIdeas: {
             recipeIds: string[];
         };
+        RecipePublicStatus: {
+            published: boolean;
+            /** Format: date-time */
+            publishedAt?: string | null;
+            /** @description Live copies other households added. */
+            copies: number;
+        };
+        PublicRecipeSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            subtitle?: string | null;
+            servings?: number | null;
+            totalMinutes?: number | null;
+            tags: string[];
+            /** @description Display name of who published it; empty if they are gone. */
+            author: string;
+            /** Format: date-time */
+            publishedAt: string;
+            lineCount: number;
+            /** @description The caller's household owns it. */
+            mine: boolean;
+            /**
+             * Format: uuid
+             * @description The caller's household's copy, if it added one.
+             */
+            myCopyId?: string | null;
+        };
+        PublicRecipeList: {
+            recipes: components["schemas"]["PublicRecipeSummary"][];
+        };
+        PublicRecipe: components["schemas"]["PublicRecipeSummary"] & {
+            sourceUrl?: string | null;
+            ingredients: string[];
+            steps: components["schemas"]["RecipeStep"][];
+            notes?: string | null;
+        };
         RecipeStaples: {
             slugs: string[];
         };
@@ -3968,6 +4079,11 @@ export interface components {
                 sourceUrl?: string | null;
                 /** @description BCP 47; null means English. */
                 sourceLang?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The public recipe this copies (see /v1/public-recipes); ignored unless it is another household's public recipe.
+                 */
+                copiedFrom?: string | null;
                 tags?: string[] | null;
                 title: string;
                 servings?: number | null;
@@ -5872,6 +5988,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecipeStaples"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecipePublic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe's public state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipePublicStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    publishRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe's public state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipePublicStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    unpublishRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe's public state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipePublicStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPublicRecipes: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The public recipes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicRecipeList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPublicRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicRecipe"];
                 };
             };
             default: components["responses"]["Problem"];

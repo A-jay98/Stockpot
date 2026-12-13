@@ -51,6 +51,8 @@ type Deps struct {
 	Imports RecipeImports
 	// Recipes serves the recipe LLM helpers (swaps, ideas); nil answers 503 llm_unavailable.
 	Recipes RecipeAssistant
+	// Public serves public recipes (/api/v1/public-recipes*, /api/v1/recipes/{id}/public).
+	Public PublicRecipes
 	// Barcodes serves /api/v1/barcodes/{code} and /api/v1/admin/barcodes.
 	Barcodes BarcodeService
 	// QuickAdd serves /api/v1/capture/{options,parse-text,transcribe}; nil
@@ -79,6 +81,7 @@ type Server struct {
 	chat      RecipeChatService
 	imports   RecipeImports
 	recipes   RecipeAssistant
+	public    PublicRecipes
 	barcodes  BarcodeService
 	quickAdd  QuickAdd
 	receipts  ReceiptAdmin
@@ -91,7 +94,7 @@ var _ StrictServerInterface = (*Server)(nil)
 func NewServer(d Deps) *Server {
 	return &Server{
 		checks: d.Checks, admin: d.Admin, identity: d.Identity, llm: d.LLM,
-		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, barcodes: d.Barcodes, receipts: d.Receipts, quickAdd: d.QuickAdd, now: time.Now,
+		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, public: d.Public, barcodes: d.Barcodes, receipts: d.Receipts, quickAdd: d.QuickAdd, now: time.Now,
 	}
 }
 
