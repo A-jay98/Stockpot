@@ -131,7 +131,7 @@ export function ShoppingPage() {
   )
 
   const addToList = useAddToList({ listId: list?.id, storeId: shopStore })
-  const add = (picked: PickedItem, scanned = false) => addToList(picked, { scanned })
+  const add = (picked: PickedItem) => addToList(picked)
 
   // A new household's quick picks: what it usually buys once it has history, else the basics.
   const staples: Staple[] = (
@@ -695,7 +695,7 @@ export function ShoppingPage() {
         open={scanning}
         onOpenChange={setScanning}
         rows={rows}
-        onAdd={(p) => add(p, true)?.productId}
+        onAdd={(p) => add(p)?.productId}
       />
       <Sheet open={managing} onOpenChange={setManaging}>
         <SheetContent title="Shopping lists">

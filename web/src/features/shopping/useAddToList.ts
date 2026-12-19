@@ -27,18 +27,21 @@ export type AddResult = { productId: string; added: boolean; itemId: string }
 export type AddToList = (
   picked: PickedItem,
   opts?: {
-    scanned?: boolean
     origin?: ShoppingOrigin
     /** The stock item that ran low or out (origin low/out). */
     originStockId?: string
+    /** Add it even when the same thing is already on the list ("Add anyway"). */
+    allowDuplicate?: boolean
   },
 ) => AddResult | undefined
 
 /**
  * The one way to put an item on the shopping list. Every item is linked to a product: a known
  * one (filling in its usual store and amount), or a new one the add creates, so it gets its icon
- * and match straight away. A scanned pack is that product, not the household's generic one for
- * its ingredient. An item already open on the list is not added twice. Writes no aliases.
+ * and match straight away. A pick keeps its own name: picking "Rice" adds Rice, even when the
+ * household buys rice as "Basmati" (ingredient matching is for recipes, not for naming list items).
+ * When the same product or ingredient is already open on the list, it asks first: a toast with
+ * "Add anyway" (two brands of one thing are fine). Writes no aliases.
  */
 export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToList {
   const lists = useShoppingLists()
@@ -55,19 +58,13 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
   }, [stats])
 
   /** The household product a pick is: its own, the one named the same, else none (a new one). */
-  const knownProduct = (p: PickedItem, byIngredient: boolean): Product | undefined => {
-    if (p.productId) return productById.get(p.productId)
-    const named = productNamed(products, p.name)
-    if (named) return named
-    if (!byIngredient || !p.ingredientId) return undefined
-    // The household already buys this ingredient under another name ("tangerine" → its
-    // "Tangerines (bag)"): use that product rather than a second one.
-    return products.find((x) => !x.brand && x.ingredientId === p.ingredientId)
-  }
+  const knownProduct = (p: PickedItem): Product | undefined =>
+    p.productId ? productById.get(p.productId) : productNamed(products, p.name)
 
-  return (picked, { scanned = false, origin, originStockId } = {}) => {
+  const add: AddToList = (picked, opts = {}) => {
+    const { origin, originStockId, allowDuplicate = false } = opts
     if (!list) return
-    const product = knownProduct(picked, !scanned)
+    const product = knownProduct(picked)
     let p = storeId && !picked.storeTyped ? { ...picked, storeIds: [storeId] } : picked
     if (product) {
       const usual = usualPick(product, statsByProduct.get(product.id))
@@ -86,13 +83,30 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
       const unit = buyUnit(p.ingredientId ?? product?.ingredientId, icons.ingredients)
       if (unit) p = { ...p, unit, qty: p.qty ?? (isCountUnit(unit) ? '1' : undefined) }
     }
-    const dupe = items.find(
-      (i) =>
-        !i.checkedAt &&
-        (product ? i.productId === product.id : i.text.toLowerCase() === p.name.toLowerCase()),
-    )
+    const ingredientId = product?.ingredientId ?? p.ingredientId
+    const dupe = allowDuplicate
+      ? undefined
+      : items.find((i) => {
+          if (i.checkedAt) return false
+          if (product && i.productId === product.id) return true
+          if (i.text.toLowerCase() === p.name.toLowerCase()) return true
+          const other = i.productId ? productById.get(i.productId) : undefined
+          return !!ingredientId && other?.ingredientId === ingredientId
+        })
     if (dupe) {
-      toast({ title: `${p.name} is already on the list`, tone: 'info' })
+      const same = dupe.text.toLowerCase() === p.name.toLowerCase()
+      toast({
+        title: same
+          ? `${p.name} is already on the list`
+          : `${dupe.text} is already on the list for ${p.name}`,
+        description: 'Add it anyway?',
+        tone: 'info',
+        duration: 8000,
+        action: {
+          label: 'Add anyway',
+          onClick: () => add(picked, { ...opts, allowDuplicate: true }),
+        },
+      })
       return dupe.productId
         ? { productId: dupe.productId, added: false, itemId: dupe.id }
         : undefined
@@ -116,4 +130,5 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
     })
     return { productId, added: true, itemId }
   }
+  return add
 }
