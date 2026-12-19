@@ -10,6 +10,7 @@ import (
 
 // User statuses, system roles and household roles.
 const (
+	// StatusPending is from the old approval queue; no new user gets it.
 	StatusPending  = "pending"
 	StatusActive   = "active"
 	StatusDisabled = "disabled"
@@ -25,7 +26,7 @@ const (
 // operation when it satisfies any one of them.
 const (
 	RolePublic         = "public"          // anyone
-	RoleSignedIn       = "signed_in"       // any session, including pending users
+	RoleSignedIn       = "signed_in"       // any session, including disabled-in-flight and legacy pending users
 	RoleUser           = "user"            // an active (approved) user
 	RoleHouseholdOwner = "household_owner" // active user who owns their active household
 	RoleAdmin          = "admin"           // active system admin

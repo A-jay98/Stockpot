@@ -1,110 +1,74 @@
 // Package identity owns users, households, memberships, invites, sessions
-// and the authorization policy. Credentials are verified by pluggable
-// Providers (passkeys today; OIDC or LDAP later), each turning a ceremony
-// into a verified (provider, subject) that identity_link maps to a user.
+// and the authorization policy. Sign-in is delegated to a Provider (Pocket
+// ID over OIDC today), which turns a redirect round trip into a verified
+// (provider, subject) that identity_link maps to a user.
 package identity
 
 import (
 	"context"
-	"encoding/json"
 	"time"
-
-	"github.com/a-jay98/stockpot/internal/db/dbq"
 )
 
-// Kind is how a provider talks to the client.
-type Kind string
-
-// Provider kinds.
-const (
-	// KindInteractive runs a challenge/response in the client (WebAuthn).
-	KindInteractive Kind = "interactive"
-	// KindRedirect sends the browser to an external IdP (OIDC).
-	KindRedirect Kind = "redirect"
-	// KindPassword checks a username and password (LDAP).
-	KindPassword Kind = "password"
-)
-
-// Provider verifies credentials. Providers are stateless between Begin and
-// Finish: the core keeps Challenge.State server-side (auth_ceremony) and
-// hands it back exactly once.
+// Provider verifies a sign-in at an external identity provider. Providers
+// are stateless between Begin and Finish: the core keeps Challenge.State
+// server-side (auth_ceremony) and hands it back exactly once.
 type Provider interface {
-	ID() string // "passkey"; later "oidc:<name>", "ldap"
-	Kind() Kind
+	ID() string // "pocketid"
+	// BeginLogin returns where to send the browser. in.State goes back to
+	// the callback unchanged (it names the ceremony).
 	BeginLogin(ctx context.Context, in LoginStart) (Challenge, error)
+	// FinishLogin redeems the callback's code. It returns ErrCredentialInvalid
+	// for anything the provider or its tokens reject, ErrProviderUnavailable
+	// when the provider can't be reached.
 	FinishLogin(ctx context.Context, in LoginFinish) (Identity, error)
-	// BeginEnroll starts adding a credential to an existing subject, or to a
-	// new one when EnrollStart.Subject is empty.
-	BeginEnroll(ctx context.Context, in EnrollStart) (Challenge, error)
-	FinishEnroll(ctx context.Context, in EnrollFinish) (Identity, error)
 }
 
-// LoginStart parameterises a login. Passkey login is discoverable, so it
-// needs nothing; password and redirect providers will add fields.
-type LoginStart struct{}
-
-// EnrollStart parameterises an enrolment.
-type EnrollStart struct {
-	// Subject to add a credential to; empty mints a new subject.
-	Subject string
-	// Name and DisplayName label the credential on the authenticator.
-	Name        string
-	DisplayName string
+// LoginStart parameterises a sign-in.
+type LoginStart struct {
+	// State is echoed back to the callback.
+	State string
 }
 
-// Challenge is a started ceremony.
+// Challenge is a started sign-in.
 type Challenge struct {
-	// Options go to the client (for passkeys, PublicKeyCredential*Options).
-	Options json.RawMessage
-	// RedirectURL is where a KindRedirect provider sends the browser.
+	// RedirectURL is where the browser goes to sign in.
 	RedirectURL string
-	// State stays on the server until Finish.
+	// State stays on the server until Finish (PKCE verifier, nonce).
 	State []byte
-	// TTL bounds how long the ceremony may take.
+	// TTL bounds how long the sign-in may take.
 	TTL time.Duration
 }
 
-// LoginFinish carries the client's answer to a login challenge.
+// LoginFinish carries the provider's answer from the callback.
 type LoginFinish struct {
-	State    []byte
-	Response json.RawMessage
+	State []byte
+	Code  string
 }
 
-// EnrollFinish carries the client's answer to an enrolment challenge.
-type EnrollFinish struct {
-	State    []byte
-	Response json.RawMessage
-	// Label names the new credential for the user ("iPhone").
-	Label string
-	// Tx is the transaction the core enrols in, so a provider that stores
-	// credentials commits them together with the user and link.
-	Tx dbq.DBTX
-}
-
-// Identity is a verified (provider, subject).
+// Identity is a verified (provider, subject) with the profile the provider
+// vouches for.
 type Identity struct {
 	Provider string
 	Subject  string
+	// Name is the person's display name at the provider.
+	Name string
+	// Groups are the provider's group names for the person.
+	Groups []string
 }
 
-// Credential is one stored credential, as the user's security page lists it.
-type Credential struct {
-	ID         string // provider-scoped, URL-safe
-	Name       string
-	CreatedAt  time.Time
-	LastUsedAt *time.Time
-	// Synced reports a credential backed up to a cloud keychain.
-	Synced bool
+// SignupTokens mints one-use signup links at the identity provider, so an
+// invitee without an account can make one (Pocket ID's signup tokens).
+type SignupTokens interface {
+	// CreateSignupToken returns a one-use token valid for ttl that puts the
+	// new account in groupIDs, and the link that redeems it.
+	CreateSignupToken(ctx context.Context, ttl time.Duration, groupIDs []string) (SignupToken, error)
+	// DeleteSignupToken removes a token; an unknown id is not an error.
+	DeleteSignupToken(ctx context.Context, id string) error
 }
 
-// CredentialManager is implemented by providers that store credentials the
-// user can list and remove (passkeys; not OIDC).
-type CredentialManager interface {
-	ListCredentials(ctx context.Context, subject string) ([]Credential, error)
-	// RemoveCredential deletes one credential of subject; ErrNotFound if it
-	// isn't theirs.
-	RemoveCredential(ctx context.Context, tx dbq.DBTX, subject, id string) error
-	// RenameCredential relabels one credential of subject; ErrNotFound if it
-	// isn't theirs.
-	RenameCredential(ctx context.Context, tx dbq.DBTX, subject, id, name string) error
+// SignupToken is a minted signup link.
+type SignupToken struct {
+	ID        string
+	URL       string
+	ExpiresAt time.Time
 }

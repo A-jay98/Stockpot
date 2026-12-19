@@ -18,6 +18,8 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/go-chi/chi/v5"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
+
+	"github.com/a-jay98/stockpot/internal/identity"
 )
 
 // maxBodyBytes caps every request body.
@@ -75,7 +77,7 @@ func NewHandler(si StrictServerInterface, opts Options) (http.Handler, error) {
 		},
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			if status, code, detail, ok := identityProblem(err); ok {
-				if status >= http.StatusInternalServerError || code == "passkey_rejected" {
+				if status >= http.StatusInternalServerError || code == identity.ErrCredentialInvalid.Code {
 					slog.WarnContext(r.Context(), "request failed", "code", code, "err", err)
 				}
 				writeProblem(w, r, status, code, detail)

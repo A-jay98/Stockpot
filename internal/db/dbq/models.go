@@ -350,18 +350,19 @@ type Ingredient struct {
 }
 
 type Invite struct {
-	ID          uuid.UUID
-	CodeHash    []byte
-	HouseholdID *uuid.UUID
-	Role        string
-	Note        string
-	CreatedBy   uuid.UUID
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	AcceptedAt  *time.Time
-	AcceptedBy  *uuid.UUID
-	RevokedAt   *time.Time
-	Kind        string
+	ID            uuid.UUID
+	CodeHash      []byte
+	HouseholdID   *uuid.UUID
+	Role          string
+	Note          string
+	CreatedBy     uuid.UUID
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	AcceptedAt    *time.Time
+	AcceptedBy    *uuid.UUID
+	RevokedAt     *time.Time
+	Kind          string
+	SignupTokenID *string
 }
 
 type LlmCache struct {

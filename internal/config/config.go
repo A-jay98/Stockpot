@@ -28,18 +28,40 @@ type Config struct {
 	// of quietly binding a port.
 	Listen string
 	// PublicURL is the origin users reach the app at, e.g.
-	// https://stockpot.jamadi.me. CSRF checks and passkeys are bound to it.
+	// https://stockpot.jamadi.me. CSRF checks and the sign-in callback are bound to it.
 	PublicURL *url.URL
 	// SecretKey encrypts secret runtime settings. Required.
 	SecretKey []byte
-	// AdminSetupToken claims the first admin account. Optional: once an admin
-	// exists it is never read.
-	AdminSetupToken string
+	// OIDC is the Pocket ID client. Zero (no issuer): sign-in shows "not
+	// configured" instead of failing.
+	OIDC OIDC
 	// LogLevel is the level used until the runtime setting log.level loads.
 	LogLevel slog.Level
 	// BlobDir holds uploaded files (receipt photos, …).
 	BlobDir string
 }
+
+// OIDC configures sign-in with Pocket ID.
+type OIDC struct {
+	// Issuer is Pocket ID's origin, e.g. https://id.jamadi.me.
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	// APIKey (only the "signup links" permission) lets invites mint signup
+	// links for people without an account. Optional.
+	APIKey string
+	// UsersGroup and AdminsGroup are the group names checked in the ID
+	// token. UsersGroupID is the users group's id, given to signup links.
+	UsersGroup   string
+	AdminsGroup  string
+	UsersGroupID string
+}
+
+// Default Pocket ID group names.
+const (
+	DefaultUsersGroup  = "stockpot_users"
+	DefaultAdminsGroup = "stockpot_admins"
+)
 
 // Load reads the configuration from the process environment.
 func Load() (Config, error) { return LoadFrom(os.LookupEnv) }
@@ -86,11 +108,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.SecretKey = key
 
-	token, err := secret(lookup, "STOCKPOT_ADMIN_SETUP_TOKEN")
-	if err != nil {
-		errs = append(errs, err)
-	}
-	cfg.AdminSetupToken = string(token)
+	cfg.OIDC, errs = loadOIDC(lookup, env, errs)
 
 	if lvl := env("STOCKPOT_LOG_LEVEL"); lvl != "" {
 		if err := cfg.LogLevel.UnmarshalText([]byte(lvl)); err != nil {
@@ -104,6 +122,60 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	return cfg, nil
+}
+
+// loadOIDC reads STOCKPOT_OIDC_* and STOCKPOT_POCKETID_*. With no issuer
+// sign-in is simply off; with one, the client id and secret must be set,
+// and an API key needs the users group's id.
+func loadOIDC(lookup func(string) (string, bool), env func(string) string, errs []error) (OIDC, []error) {
+	o := OIDC{
+		Issuer:       env("STOCKPOT_OIDC_ISSUER"),
+		ClientID:     env("STOCKPOT_OIDC_CLIENT_ID"),
+		UsersGroup:   env("STOCKPOT_OIDC_USERS_GROUP"),
+		AdminsGroup:  env("STOCKPOT_OIDC_ADMINS_GROUP"),
+		UsersGroupID: env("STOCKPOT_POCKETID_USERS_GROUP_ID"),
+	}
+	if o.UsersGroup == "" {
+		o.UsersGroup = DefaultUsersGroup
+	}
+	if o.AdminsGroup == "" {
+		o.AdminsGroup = DefaultAdminsGroup
+	}
+	secretVal, err := secret(lookup, "STOCKPOT_OIDC_CLIENT_SECRET")
+	if err != nil {
+		errs = append(errs, err)
+	}
+	o.ClientSecret = string(secretVal)
+	key, err := secret(lookup, "STOCKPOT_POCKETID_API_KEY")
+	if err != nil {
+		errs = append(errs, err)
+	}
+	o.APIKey = string(key)
+
+	if o.Issuer == "" {
+		if o.ClientID != "" || o.ClientSecret != "" || o.APIKey != "" {
+			errs = append(errs, errors.New("STOCKPOT_OIDC_ISSUER is required with the other STOCKPOT_OIDC_*/STOCKPOT_POCKETID_* settings (e.g. https://id.jamadi.me)"))
+		}
+		return o, errs
+	}
+	if u, err := parseOrigin(o.Issuer); err != nil {
+		errs = append(errs, fmt.Errorf("STOCKPOT_OIDC_ISSUER: %w", err))
+	} else {
+		o.Issuer = u.String()
+	}
+	if o.ClientID == "" {
+		errs = append(errs, errors.New("STOCKPOT_OIDC_CLIENT_ID is required with STOCKPOT_OIDC_ISSUER"))
+	}
+	if o.ClientSecret == "" {
+		errs = append(errs, errors.New("STOCKPOT_OIDC_CLIENT_SECRET_FILE is required with STOCKPOT_OIDC_ISSUER"))
+	}
+	if o.APIKey != "" && o.UsersGroupID == "" {
+		errs = append(errs, errors.New("STOCKPOT_POCKETID_USERS_GROUP_ID is required with STOCKPOT_POCKETID_API_KEY_FILE (the id of the users group, from its page in Pocket ID)"))
+	}
+	if o.UsersGroup == o.AdminsGroup {
+		errs = append(errs, errors.New("STOCKPOT_OIDC_USERS_GROUP and STOCKPOT_OIDC_ADMINS_GROUP must differ"))
+	}
+	return o, errs
 }
 
 // parseOrigin accepts an absolute http(s) URL with no path beyond "/".

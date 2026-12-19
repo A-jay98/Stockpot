@@ -10,11 +10,6 @@ var (
 		Validate:    settings.Between(1, 365),
 		Description: "Days a session stays signed in without use; each use extends it.",
 	})
-	InviteRequiresApproval = settings.Define(settings.Def[bool]{
-		Key:         "auth.invite_requires_approval",
-		Default:     true,
-		Description: "New users who accept an invite wait for an admin to approve them.",
-	})
 	InviteDays = settings.Define(settings.Def[int]{
 		Key:         "auth.invite_days",
 		Default:     7,
