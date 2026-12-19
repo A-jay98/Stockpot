@@ -27,9 +27,7 @@ export function SettingsPage() {
           asChild
           leading={<UserRound />}
           title="Profile"
-          subtitle={
-            me ? `${me.user.displayName} · name, passkeys, devices` : 'Name, passkeys, devices'
-          }
+          subtitle={me ? `${me.user.displayName} · account, devices` : 'Account, devices'}
         >
           <Link to="/settings/profile" />
         </ListItem>

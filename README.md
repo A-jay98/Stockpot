@@ -79,7 +79,12 @@ Bootstrap environment (set by nixConfig):
 | `STOCKPOT_PUBLIC_URL` | public origin, e.g. `https://stockpot.jamadi.me` |
 | `STOCKPOT_LISTEN` | TCP address when no socket is passed (dev only; `make serve` sets it) |
 | `STOCKPOT_SECRET_KEY_FILE` | systemd credential (≥ 32 bytes), encrypts secret settings; required (`make migrate` creates a dev one) |
-| `STOCKPOT_ADMIN_SETUP_TOKEN_FILE` | systemd credential, claims the first admin |
+| `STOCKPOT_OIDC_ISSUER` | Pocket ID origin, e.g. `https://id.jamadi.me`; unset turns sign-in off |
+| `STOCKPOT_OIDC_CLIENT_ID` | the Stockpot OIDC client in Pocket ID |
+| `STOCKPOT_OIDC_CLIENT_SECRET_FILE` | systemd credential, that client's secret |
+| `STOCKPOT_POCKETID_API_KEY_FILE` | systemd credential, a Pocket ID API key with only the "signup links" permission (optional: lets invites make signup links) |
+| `STOCKPOT_POCKETID_USERS_GROUP_ID` | id of the `stockpot_users` group, given to signup links (required with the API key) |
+| `STOCKPOT_OIDC_USERS_GROUP`, `STOCKPOT_OIDC_ADMINS_GROUP` | group names checked at sign-in (default `stockpot_users`, `stockpot_admins`) |
 | `STOCKPOT_LOG_LEVEL` | log level until the `log.level` setting loads (default `info`) |
 | `STATE_DIRECTORY` | set by systemd; blobs go to `$STATE_DIRECTORY/blobs` (dev: `.data/blobs`) |
 

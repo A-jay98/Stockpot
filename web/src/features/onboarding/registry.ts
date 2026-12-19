@@ -127,6 +127,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-20-pocket-id',
+    title: 'Sign in with Pocket ID',
+    body: 'Stockpot now signs you in through Pocket ID, the same account as the other home apps. Your name and passkeys live there; Settings → Profile has a link to change them.',
+    link: { to: '/settings/profile', label: 'Open Profile' },
+  },
+  {
     id: '2026-12-13-families',
     title: 'Invite your people',
     body: 'Owners can invite the people they live with from More → Invite someone, and see how much room the family has left. Each family keeps its own List, Kitchen and recipes.',

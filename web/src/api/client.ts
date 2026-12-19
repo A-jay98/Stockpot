@@ -18,12 +18,12 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler) {
 }
 
 /** Pages a signed-out visitor may be on; a 401 there is expected, not a redirect. */
-const publicPages = ['/login', '/setup', '/invite', '/pending', '/r']
+const publicPages = ['/login', '/invite', '/r']
 export const isPublicPage = (pathname: string) =>
   publicPages.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 
 // Only a missing or expired session (code "unauthenticated") sends the user to
-// sign-in. Public endpoints never answer with that code, so a rejected passkey
+// sign-in. Public endpoints never answer with that code, so a rejected sign-in
 // or a bad invite stays on its page and shows its own error.
 // GET /v1/me is the session probe: its callers (the route guard) handle a 401 themselves.
 const authRedirect: Middleware = {

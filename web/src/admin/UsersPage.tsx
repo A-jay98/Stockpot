@@ -1,4 +1,4 @@
-import { Check, Copy, Plus, RotateCcw, UserCheck, UserX, X } from 'lucide-react'
+import { Check, Copy, Plus, RotateCcw, UserMinus, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { useMe } from '../features/auth/session'
@@ -21,11 +21,10 @@ import {
   type Invite,
   type InviteKind,
   type UserStatus,
-  useApproveUser,
   useCreateInvite,
   useHouseholds,
   useInvites,
-  useRejectUser,
+  useRemoveUser,
   useResetOnboarding,
   useRevokeInvite,
   useRevokeSession,
@@ -56,26 +55,30 @@ const failed = (title: string) => (e: unknown) =>
 export function UsersPage() {
   const users = useUsers()
   const all = users.data ?? []
-  const pending = all.filter((u) => u.status === 'pending')
-  const others = all.filter((u) => u.status !== 'pending')
+  const legacy = all.filter((u) => !u.pocketId && u.households.length > 0)
 
   return (
     <AdminPage
       title="Users"
-      intro="Approve sign-ups, invite people, change roles and end sessions. Every change is in the audit log."
+      intro="Invite people, disable accounts and end sessions. People sign in with Pocket ID; admin rights come from its stockpot_admins group. Every change is in the audit log."
     >
       {users.error && <ErrorNote error={users.error} />}
-      {pending.length > 0 && (
-        <Section title={`Waiting for approval (${pending.length})`}>
+      {legacy.length > 0 && (
+        <Section title={`Not on Pocket ID yet (${legacy.length})`}>
+          <p className="t-body-sm m-0 text-ink-muted">
+            These accounts are from before Pocket ID and can't sign in any more. Remove them to free
+            their seat in the family, then send them a new invite. Their family's List, Kitchen and
+            recipes stay.
+          </p>
           <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
-            {pending.map((u) => (
-              <PendingCard key={u.id} user={u} />
+            {legacy.map((u) => (
+              <LegacyCard key={u.id} user={u} />
             ))}
           </ul>
         </Section>
       )}
       <Section title="Users">
-        <UsersTable users={others} loading={users.isPending} />
+        <UsersTable users={all} loading={users.isPending} />
       </Section>
       <InvitesSection />
     </AdminPage>
@@ -102,50 +105,36 @@ function Section({
   )
 }
 
-function PendingCard({ user }: { user: AdminUser }) {
-  const approve = useApproveUser()
-  const reject = useRejectUser()
-  const busy = approve.isPending || reject.isPending
+function LegacyCard({ user }: { user: AdminUser }) {
+  const remove = useRemoveUser()
   return (
     <li className="flex flex-col gap-3 rounded-lg bg-surface p-3.5 shadow-card">
       <div className="flex flex-col gap-0.5">
         <span className="font-semibold">{user.displayName}</span>
-        <span className="text-xs text-ink-muted">Signed up {formatTime(user.createdAt)}</span>
+        <span className="text-xs text-ink-muted">
+          {user.households.map((h) => h.name).join(', ')} · joined {formatTime(user.createdAt)}
+        </span>
       </div>
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          disabled={busy}
-          aria-label={`Approve ${user.displayName}`}
-          onClick={() =>
-            approve.mutate(user.id, {
-              onSuccess: () => toast({ title: `Approved ${user.displayName}`, tone: 'success' }),
-              onError: failed(`Could not approve ${user.displayName}`),
-            })
-          }
-        >
-          <UserCheck aria-hidden />
-          Approve
-        </Button>
+      <div>
         <Confirm
-          title={`Reject ${user.displayName}?`}
-          description="They will not be able to sign in. You can enable the account later from the users list."
-          confirm="Reject"
+          title={`Remove ${user.displayName}?`}
+          description="They leave every family and their old account is disabled. The family's data stays. Invite them again to join with Pocket ID."
+          confirm="Remove"
           onConfirm={() =>
-            reject.mutate(user.id, {
-              onSuccess: () => toast({ title: `Rejected ${user.displayName}`, tone: 'success' }),
-              onError: failed(`Could not reject ${user.displayName}`),
+            remove.mutate(user.id, {
+              onSuccess: () => toast({ title: `Removed ${user.displayName}`, tone: 'success' }),
+              onError: failed(`Could not remove ${user.displayName}`),
             })
           }
         >
           <Button
             size="sm"
-            variant="ghost"
-            disabled={busy}
-            aria-label={`Reject ${user.displayName}`}
+            variant="danger"
+            disabled={remove.isPending}
+            aria-label={`Remove ${user.displayName}`}
           >
-            <UserX aria-hidden />
-            Reject
+            <UserMinus aria-hidden />
+            Remove
           </Button>
         </Confirm>
       </div>
@@ -223,6 +212,11 @@ function UsersTable({ users, loading }: { users: AdminUser[]; loading: boolean }
               <td className="font-semibold">
                 {u.displayName}
                 {u.id === me?.user.id && <span className="font-normal text-ink-muted"> (you)</span>}
+                {!u.pocketId && (
+                  <Badge className="ml-2" tone="soon">
+                    not on Pocket ID
+                  </Badge>
+                )}
               </td>
               <td>
                 <Badge tone={u.systemRole === 'admin' ? 'brand' : 'neutral'}>{u.systemRole}</Badge>
@@ -265,7 +259,7 @@ function ManageUser({ user, self }: { user: AdminUser; self: boolean }) {
   const revoke = useRevokeSession()
   const resetOnboarding = useResetOnboarding()
   const [error, setError] = useState<string>()
-  const change = (patch: { status?: 'active' | 'disabled'; systemRole?: 'admin' | 'user' }) => {
+  const change = (patch: { status: 'active' | 'disabled' }) => {
     setError(undefined)
     update.mutate(
       { userId: user.id, ...patch },
@@ -280,7 +274,7 @@ function ManageUser({ user, self }: { user: AdminUser; self: boolean }) {
   return (
     <DialogContent
       title={user.displayName}
-      description={`Joined ${formatTime(user.createdAt)}${user.approvedAt ? ` · approved ${formatTime(user.approvedAt)}` : ''}`}
+      description={`Joined ${formatTime(user.createdAt)}`}
       className="max-w-[560px]"
     >
       {error && (
@@ -288,23 +282,10 @@ function ManageUser({ user, self }: { user: AdminUser; self: boolean }) {
           {error}
         </p>
       )}
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-semibold text-ink-muted">System role</span>
-        <Segmented
-          aria-label="System role"
-          className="sm:w-64"
-          disabled={self || update.isPending}
-          value={user.systemRole}
-          onValueChange={(systemRole) => change({ systemRole })}
-          options={[
-            { value: 'user', label: 'User' },
-            { value: 'admin', label: 'Admin' },
-          ]}
-        />
-        {self && (
-          <span className="text-xs text-ink-muted">Ask another admin to change your own role.</span>
-        )}
-      </div>
+      <p className="m-0 text-[14px] text-ink-muted">
+        {user.systemRole === 'admin' ? 'Admin' : 'User'}. Admin rights follow the stockpot_admins
+        group in Pocket ID, from their next sign-in.
+      </p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex-1 text-[14px] text-ink-muted">
           {disabled
@@ -534,7 +515,7 @@ export function CreateInvite({ initialKind = 'join' }: { initialKind?: InviteKin
       title="Create invite"
       description={
         family
-          ? 'They name their family when they join and can invite their own people. They are approved right away.'
+          ? 'They name their family when they join and can invite their own people.'
           : 'People who join with it still need approval unless that is turned off under Settings, Sign-in.'
       }
     >

@@ -62,7 +62,7 @@ export function useHouseholds() {
 
 /**
  * Every user mutation refreshes users, invites, sessions and the audit views, plus the
- * signed-in account (an admin may have changed their own role or status).
+ * signed-in account (an admin may have changed their own status).
  */
 function useUserMutation<V, R>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient()
@@ -81,14 +81,10 @@ function useUserMutation<V, R>(fn: (v: V) => Promise<R>) {
   })
 }
 
-export const useApproveUser = () =>
+/** Takes an account from before Pocket ID out of its families (and disables it). */
+export const useRemoveUser = () =>
   useUserMutation((userId: string) =>
-    unwrap(api.POST('/v1/admin/users/{userId}/approve', { params: { path: { userId } } })),
-  )
-
-export const useRejectUser = () =>
-  useUserMutation((userId: string) =>
-    unwrap(api.POST('/v1/admin/users/{userId}/reject', { params: { path: { userId } } })),
+    unwrap(api.POST('/v1/admin/users/{userId}/remove', { params: { path: { userId } } })),
   )
 
 export const useUpdateUser = () =>
