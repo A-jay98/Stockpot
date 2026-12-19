@@ -305,6 +305,58 @@ test('a picked suggestion keeps its own name, shows the match and its icon', asy
   expect(row.querySelector('svg[data-icon]')?.getAttribute('data-icon')).toBe('cheese-wedge')
 })
 
+async function seedBasmati(onList: boolean) {
+  await db.ingredient.put(ingredient('rice', 'Rice', { categoryId: 'cat-fruit' }))
+  await db.product.put({
+    ...((await db.product.get('p-milk')) as Product),
+    id: 'p-basmati',
+    name: 'Basmati',
+    ingredientId: 'rice',
+  })
+  if (!onList) return
+  await db.shopping_item.put({
+    ...base,
+    id: 'item-basmati',
+    listId: 'list-1',
+    productId: 'p-basmati',
+    text: 'Basmati',
+    qty: null,
+    unit: null,
+    categoryId: null,
+    storeIds: [],
+    note: null,
+    sort: 0,
+    checkedAt: null,
+    checkedBy: null,
+    stockItemId: null,
+  })
+}
+
+test('picking an ingredient adds it by its name, not as another product matched to it', async () => {
+  const user = userEvent.setup()
+  await openList()
+  await seedBasmati(false)
+  await user.type(await screen.findByLabelText('Item name'), 'rice')
+  await user.click(await screen.findByRole('button', { name: /^Rice/ }))
+  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(1))
+  const [add] = (await sent('shopping.item.add')) as { productId: string }[]
+  expect(add).toMatchObject({ text: 'Rice', ingredientId: 'rice' })
+  expect(add?.productId).not.toBe('p-basmati')
+})
+
+test('the same ingredient already on the list asks first, and Add anyway adds it', async () => {
+  const user = userEvent.setup()
+  await openList()
+  await seedBasmati(true)
+  await user.type(await screen.findByLabelText('Item name'), 'rice')
+  await user.click(await screen.findByRole('button', { name: /^Rice/ }))
+  expect(await screen.findByText('Basmati is already on the list for Rice')).toBeInTheDocument()
+  expect(await sent('shopping.item.add')).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Add anyway' }))
+  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(1))
+  expect((await sent('shopping.item.add'))[0]).toMatchObject({ text: 'Rice', ingredientId: 'rice' })
+})
+
 test('a partial word picks the suggestion by its name', async () => {
   const user = userEvent.setup()
   await openList()

@@ -58,9 +58,9 @@ export function OneItem({ target, added, onAdded, onPaste, onLeave }: Props) {
     [target, products, stats, listItems],
   )
 
-  const add = (picked: PickedItem, opts?: { scanned?: boolean }): string | undefined => {
+  const add = (picked: PickedItem): string | undefined => {
     if (target === 'list') {
-      const r = addToList(picked, opts)
+      const r = addToList(picked)
       if (r?.added) onAdded(picked.name)
       return r?.productId
     }
@@ -171,12 +171,7 @@ export function OneItem({ target, added, onAdded, onPaste, onLeave }: Props) {
         ))}
       </div>
       {target === 'list' && (
-        <ScanToAdd
-          open={scanning}
-          onOpenChange={setScanning}
-          rows={rows}
-          onAdd={(p) => add(p, { scanned: true })}
-        />
+        <ScanToAdd open={scanning} onOpenChange={setScanning} rows={rows} onAdd={(p) => add(p)} />
       )}
     </>
   )
