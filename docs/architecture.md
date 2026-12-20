@@ -127,6 +127,7 @@ Inside the same SPA under `/admin`, admin-only. Pages: Overview (version/tag, up
 - Writes are **commands** (`POST /api/v1/commands` batch): `{id: uuidv7, type: "inventory.consume", payload, client_time}`. The server applies each idempotently (command id stored in `applied_command`), so retries are safe. Quantity changes are deltas (commutative), other fields last-writer-wins by server apply order; conflicts that can't apply (item deleted) come back as rejected and the UI surfaces them.
 - Reads: `GET /api/v1/sync?since=<rev>` returns changed rows and tombstones across household tables ordered by `rev`, plus the new cursor. Initial load = `since=0`.
 - Service worker (Workbox via vite-plugin-pwa) precaches the shell; API calls are not cached by the SW, they go through the replica. Background Sync where supported, otherwise flush on `online`/focus.
+- A new release waits for the user to accept the update prompt, so the previous shell keeps running until then. When a release removes endpoints, keep them answering `410 app_outdated` with a reload hint for a release or two (`internal/httpapi/retired.go`); the old shell shows that detail instead of a bare `not_found`.
 - M0 delivers only: installable PWA, offline shell, the `rev`/tombstone conventions, Dexie wiring. No domain sync yet.
 
 ## 11. Data model sketch (M1–M4)

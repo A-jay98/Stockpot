@@ -40,7 +40,7 @@ type Options struct {
 }
 
 // NewHandler serves si under the spec's server URL (/api). Middleware, outermost first:
-// request id → recover → real IP → access log → session → CSRF origin check
+// request id → recover → real IP → access log → session → retired endpoints → CSRF origin check
 // → authorization (x-roles) → body cap → OpenAPI validation → handler.
 func NewHandler(si StrictServerInterface, opts Options) (http.Handler, error) {
 	if opts.PublicURL == nil {
@@ -106,6 +106,7 @@ func NewHandler(si StrictServerInterface, opts Options) (http.Handler, error) {
 		r.Use(opts.Session)
 	}
 	r.Use(
+		answerRetired,
 		sameOrigin(opts.PublicURL),
 		authz,
 		limitBody(limits),

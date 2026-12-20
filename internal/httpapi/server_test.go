@@ -118,6 +118,15 @@ func TestProblems(t *testing.T) {
 		{"wrong method", http.MethodPost, "/api/v1/meta", map[string]string{"Origin": "https://stockpot.test"}, http.StatusMethodNotAllowed, CodeMethodNotAllowed},
 		{"cross origin", http.MethodPost, "/api/v1/meta", map[string]string{"Origin": "https://evil.test"}, http.StatusForbidden, CodeCrossOrigin},
 		{"cross site fetch", http.MethodDelete, "/api/v1/meta", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden, CodeCrossOrigin},
+		{"old invite sign-up", http.MethodPost, "/api/v1/invites/accept/begin", nil, http.StatusGone, CodeAppOutdated},
+		{"old passkey login", http.MethodPost, "/api/v1/auth/login/begin", nil, http.StatusGone, CodeAppOutdated},
+		{"old setup", http.MethodGet, "/api/v1/setup", nil, http.StatusGone, CodeAppOutdated},
+		{"old passkey list", http.MethodGet, "/api/v1/me/passkeys", nil, http.StatusGone, CodeAppOutdated},
+		{"old passkey delete", http.MethodDelete, "/api/v1/me/passkeys/abc", nil, http.StatusGone, CodeAppOutdated},
+		{"old name edit", http.MethodPatch, "/api/v1/me", nil, http.StatusGone, CodeAppOutdated},
+		{"old approval", http.MethodPost, "/api/v1/admin/users/abc/approve", nil, http.StatusGone, CodeAppOutdated},
+		{"current admin route", http.MethodPost, "/api/v1/admin/users/abc/remove", map[string]string{"Origin": "https://stockpot.test"}, http.StatusUnauthorized, CodeUnauthenticated},
+		{"similar path", http.MethodGet, "/api/v1/setupx", nil, http.StatusNotFound, CodeNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
