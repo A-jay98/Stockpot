@@ -23,7 +23,7 @@ type Deps struct {
 	Checks map[string]Pinger
 	// Admin serves /api/v1/admin/*.
 	Admin *admin.Service
-	// Identity serves setup, sign-in, the account, invites and admin users.
+	// Identity serves sign-in, the account, invites and admin users.
 	Identity *identity.Service
 	// LLM is the LLM gateway (/api/v1/admin/llm/*); nil answers its
 	// endpoints with 503 llm_unavailable.
@@ -137,11 +137,20 @@ func (s *Server) GetMeta(context.Context, GetMetaRequestObject) (GetMetaResponse
 	if err != nil {
 		return nil, err
 	}
+	signIn := SignInInfo{}
+	if s.identity != nil {
+		signIn.Configured = s.identity.SignInConfigured()
+		signIn.SignupConfigured = s.identity.SignupConfigured()
+		if u := s.identity.AccountURL(); u != "" {
+			signIn.AccountUrl = &u
+		}
+	}
 	return GetMeta200JSONResponse(Meta{
 		Version:    version,
 		Tag:        bi.Version,
 		Commit:     bi.Commit,
 		ServerTime: s.now().UTC(),
+		SignIn:     signIn,
 	}), nil
 }
 

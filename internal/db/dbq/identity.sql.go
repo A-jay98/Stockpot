@@ -43,17 +43,6 @@ func (q *Queries) AddMembership(ctx context.Context, arg AddMembershipParams) er
 	return err
 }
 
-const adminExists = `-- name: AdminExists :one
-SELECT EXISTS (SELECT 1 FROM app_user WHERE system_role = 'admin')
-`
-
-func (q *Queries) AdminExists(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, adminExists)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const countActiveAdmins = `-- name: CountActiveAdmins :one
 SELECT count(*) FROM app_user WHERE system_role = 'admin' AND status = 'active'
 `
@@ -88,17 +77,6 @@ func (q *Queries) CountHouseholdSeats(ctx context.Context, householdID uuid.UUID
 	var seats int32
 	err := row.Scan(&seats)
 	return seats, err
-}
-
-const countWebauthnCredentials = `-- name: CountWebauthnCredentials :one
-SELECT count(*) FROM webauthn_credential WHERE user_handle = $1
-`
-
-func (q *Queries) CountWebauthnCredentials(ctx context.Context, userHandle []byte) (int64, error) {
-	row := q.db.QueryRow(ctx, countWebauthnCredentials, userHandle)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const createHousehold = `-- name: CreateHousehold :one
@@ -159,7 +137,7 @@ const createInvite = `-- name: CreateInvite :one
 
 INSERT INTO invite (id, code_hash, kind, household_id, role, note, created_by, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind
+RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind, signup_token_id
 `
 
 type CreateInviteParams struct {
@@ -199,6 +177,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		&i.AcceptedBy,
 		&i.RevokedAt,
 		&i.Kind,
+		&i.SignupTokenID,
 	)
 	return i, err
 }
@@ -237,8 +216,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 
 const createUser = `-- name: CreateUser :one
 
-INSERT INTO app_user (id, display_name, status, system_role, approved_at, approved_by)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO app_user (id, display_name, status, system_role)
+VALUES ($1, $2, $3, $4)
 RETURNING id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at
 `
 
@@ -247,8 +226,6 @@ type CreateUserParams struct {
 	DisplayName string
 	Status      string
 	SystemRole  string
-	ApprovedAt  *time.Time
-	ApprovedBy  *uuid.UUID
 }
 
 // Users -----------------------------------------------------------------
@@ -258,8 +235,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (AppUser
 		arg.DisplayName,
 		arg.Status,
 		arg.SystemRole,
-		arg.ApprovedAt,
-		arg.ApprovedBy,
 	)
 	var i AppUser
 	err := row.Scan(
@@ -299,6 +274,31 @@ func (q *Queries) DeleteInvitesBefore(ctx context.Context, arg DeleteInvitesBefo
 	return result.RowsAffected(), nil
 }
 
+const deleteMembershipsForUser = `-- name: DeleteMembershipsForUser :many
+DELETE FROM membership WHERE user_id = $1
+RETURNING household_id
+`
+
+func (q *Queries) DeleteMembershipsForUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteMembershipsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var household_id uuid.UUID
+		if err := rows.Scan(&household_id); err != nil {
+			return nil, err
+		}
+		items = append(items, household_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSessionsBefore = `-- name: DeleteSessionsBefore :execrows
 DELETE FROM session
 WHERE id IN (
@@ -317,23 +317,6 @@ type DeleteSessionsBeforeParams struct {
 // Expired or revoked before the cutoff.
 func (q *Queries) DeleteSessionsBefore(ctx context.Context, arg DeleteSessionsBeforeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteSessionsBefore, arg.Before, arg.BatchSize)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteWebauthnCredential = `-- name: DeleteWebauthnCredential :execrows
-DELETE FROM webauthn_credential WHERE id = $1 AND user_handle = $2
-`
-
-type DeleteWebauthnCredentialParams struct {
-	ID         []byte
-	UserHandle []byte
-}
-
-func (q *Queries) DeleteWebauthnCredential(ctx context.Context, arg DeleteWebauthnCredentialParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteWebauthnCredential, arg.ID, arg.UserHandle)
 	if err != nil {
 		return 0, err
 	}
@@ -384,7 +367,7 @@ func (q *Queries) GetIdentityLink(ctx context.Context, arg GetIdentityLinkParams
 }
 
 const getInvite = `-- name: GetInvite :one
-SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind FROM invite WHERE id = $1
+SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind, signup_token_id FROM invite WHERE id = $1
 `
 
 func (q *Queries) GetInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
@@ -403,12 +386,13 @@ func (q *Queries) GetInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
 		&i.AcceptedBy,
 		&i.RevokedAt,
 		&i.Kind,
+		&i.SignupTokenID,
 	)
 	return i, err
 }
 
 const getInviteByCodeHash = `-- name: GetInviteByCodeHash :one
-SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, i.kind, coalesce(h.name, '')::text AS household_name, u.system_role AS created_by_role
+SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, i.kind, i.signup_token_id, coalesce(h.name, '')::text AS household_name, u.system_role AS created_by_role
 FROM invite i
 LEFT JOIN household h ON h.id = i.household_id
 JOIN app_user u ON u.id = i.created_by
@@ -428,6 +412,7 @@ type GetInviteByCodeHashRow struct {
 	AcceptedBy    *uuid.UUID
 	RevokedAt     *time.Time
 	Kind          string
+	SignupTokenID *string
 	HouseholdName string
 	CreatedByRole string
 }
@@ -448,6 +433,7 @@ func (q *Queries) GetInviteByCodeHash(ctx context.Context, codeHash []byte) (Get
 		&i.AcceptedBy,
 		&i.RevokedAt,
 		&i.Kind,
+		&i.SignupTokenID,
 		&i.HouseholdName,
 		&i.CreatedByRole,
 	)
@@ -632,48 +618,6 @@ func (q *Queries) InsertCeremony(ctx context.Context, arg InsertCeremonyParams) 
 	return err
 }
 
-const insertWebauthnCredential = `-- name: InsertWebauthnCredential :exec
-
-INSERT INTO webauthn_credential (
-    id, user_handle, name, public_key, attestation_type, aaguid, sign_count,
-    transports, user_present, user_verified, backup_eligible, backup_state
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-`
-
-type InsertWebauthnCredentialParams struct {
-	ID              []byte
-	UserHandle      []byte
-	Name            string
-	PublicKey       []byte
-	AttestationType string
-	Aaguid          *uuid.UUID
-	SignCount       int64
-	Transports      []string
-	UserPresent     bool
-	UserVerified    bool
-	BackupEligible  bool
-	BackupState     bool
-}
-
-// Passkey provider ----------------------------------------------------------
-func (q *Queries) InsertWebauthnCredential(ctx context.Context, arg InsertWebauthnCredentialParams) error {
-	_, err := q.db.Exec(ctx, insertWebauthnCredential,
-		arg.ID,
-		arg.UserHandle,
-		arg.Name,
-		arg.PublicKey,
-		arg.AttestationType,
-		arg.Aaguid,
-		arg.SignCount,
-		arg.Transports,
-		arg.UserPresent,
-		arg.UserVerified,
-		arg.BackupEligible,
-		arg.BackupState,
-	)
-	return err
-}
-
 const listActiveSessionsForUser = `-- name: ListActiveSessionsForUser :many
 SELECT id, token_hash, user_id, household_id, provider, created_at, last_seen_at, expires_at, revoked_at, ip, user_agent FROM session
 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
@@ -791,7 +735,7 @@ func (q *Queries) ListIdentityLinks(ctx context.Context, userID uuid.UUID) ([]Id
 }
 
 const listInvites = `-- name: ListInvites :many
-SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, i.kind, coalesce(h.name, '')::text AS household_name, u.display_name AS created_by_name
+SELECT i.id, i.code_hash, i.household_id, i.role, i.note, i.created_by, i.created_at, i.expires_at, i.accepted_at, i.accepted_by, i.revoked_at, i.kind, i.signup_token_id, coalesce(h.name, '')::text AS household_name, u.display_name AS created_by_name
 FROM invite i
 LEFT JOIN household h ON h.id = i.household_id
 JOIN app_user u ON u.id = i.created_by
@@ -813,6 +757,7 @@ type ListInvitesRow struct {
 	AcceptedBy    *uuid.UUID
 	RevokedAt     *time.Time
 	Kind          string
+	SignupTokenID *string
 	HouseholdName string
 	CreatedByName string
 }
@@ -840,12 +785,44 @@ func (q *Queries) ListInvites(ctx context.Context, householdID *uuid.UUID) ([]Li
 			&i.AcceptedBy,
 			&i.RevokedAt,
 			&i.Kind,
+			&i.SignupTokenID,
 			&i.HouseholdName,
 			&i.CreatedByName,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLinkedUserIDs = `-- name: ListLinkedUserIDs :many
+SELECT DISTINCT user_id FROM identity_link
+WHERE provider = $1 AND user_id = ANY($2::uuid[])
+`
+
+type ListLinkedUserIDsParams struct {
+	Provider string
+	UserIds  []uuid.UUID
+}
+
+// Of the given users, those linked to the provider.
+func (q *Queries) ListLinkedUserIDs(ctx context.Context, arg ListLinkedUserIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLinkedUserIDs, arg.Provider, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -934,6 +911,46 @@ func (q *Queries) ListMembershipsForUsers(ctx context.Context, userIds []uuid.UU
 	return items, nil
 }
 
+const listUnlinkedAdmins = `-- name: ListUnlinkedAdmins :many
+SELECT u.id, u.display_name, u.status, u.system_role, u.created_at, u.updated_at, u.approved_at, u.approved_by, u.last_login_at FROM app_user u
+WHERE u.system_role = 'admin' AND u.status = 'active'
+  AND NOT EXISTS (SELECT 1 FROM identity_link l WHERE l.user_id = u.id AND l.provider = $1)
+ORDER BY u.created_at
+FOR UPDATE
+`
+
+// Active admins with no link to the provider: the accounts from before
+// Pocket ID, which the first sign-in from the admins group may claim.
+func (q *Queries) ListUnlinkedAdmins(ctx context.Context, provider string) ([]AppUser, error) {
+	rows, err := q.db.Query(ctx, listUnlinkedAdmins, provider)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppUser
+	for rows.Next() {
+		var i AppUser
+		if err := rows.Scan(
+			&i.ID,
+			&i.DisplayName,
+			&i.Status,
+			&i.SystemRole,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ApprovedAt,
+			&i.ApprovedBy,
+			&i.LastLoginAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at FROM app_user
 WHERE $1::text IS NULL OR status = $1::text
@@ -971,47 +988,8 @@ func (q *Queries) ListUsers(ctx context.Context, status *string) ([]AppUser, err
 	return items, nil
 }
 
-const listWebauthnCredentials = `-- name: ListWebauthnCredentials :many
-SELECT id, user_handle, name, public_key, attestation_type, aaguid, sign_count, transports, user_present, user_verified, backup_eligible, backup_state, created_at, last_used_at FROM webauthn_credential WHERE user_handle = $1 ORDER BY created_at
-`
-
-func (q *Queries) ListWebauthnCredentials(ctx context.Context, userHandle []byte) ([]WebauthnCredential, error) {
-	rows, err := q.db.Query(ctx, listWebauthnCredentials, userHandle)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []WebauthnCredential
-	for rows.Next() {
-		var i WebauthnCredential
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserHandle,
-			&i.Name,
-			&i.PublicKey,
-			&i.AttestationType,
-			&i.Aaguid,
-			&i.SignCount,
-			&i.Transports,
-			&i.UserPresent,
-			&i.UserVerified,
-			&i.BackupEligible,
-			&i.BackupState,
-			&i.CreatedAt,
-			&i.LastUsedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockInvite = `-- name: LockInvite :one
-SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind FROM invite WHERE id = $1 FOR UPDATE
+SELECT id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind, signup_token_id FROM invite WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
@@ -1030,6 +1008,7 @@ func (q *Queries) LockInvite(ctx context.Context, id uuid.UUID) (Invite, error) 
 		&i.AcceptedBy,
 		&i.RevokedAt,
 		&i.Kind,
+		&i.SignupTokenID,
 	)
 	return i, err
 }
@@ -1053,28 +1032,10 @@ func (q *Queries) PruneExpiredCeremonies(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const renameWebauthnCredential = `-- name: RenameWebauthnCredential :execrows
-UPDATE webauthn_credential SET name = $3 WHERE id = $1 AND user_handle = $2
-`
-
-type RenameWebauthnCredentialParams struct {
-	ID         []byte
-	UserHandle []byte
-	Name       string
-}
-
-func (q *Queries) RenameWebauthnCredential(ctx context.Context, arg RenameWebauthnCredentialParams) (int64, error) {
-	result, err := q.db.Exec(ctx, renameWebauthnCredential, arg.ID, arg.UserHandle, arg.Name)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const revokeInvite = `-- name: RevokeInvite :one
 UPDATE invite SET revoked_at = now()
 WHERE id = $1 AND revoked_at IS NULL AND accepted_at IS NULL
-RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind
+RETURNING id, code_hash, household_id, role, note, created_by, created_at, expires_at, accepted_at, accepted_by, revoked_at, kind, signup_token_id
 `
 
 func (q *Queries) RevokeInvite(ctx context.Context, id uuid.UUID) (Invite, error) {
@@ -1093,6 +1054,7 @@ func (q *Queries) RevokeInvite(ctx context.Context, id uuid.UUID) (Invite, error
 		&i.AcceptedBy,
 		&i.RevokedAt,
 		&i.Kind,
+		&i.SignupTokenID,
 	)
 	return i, err
 }
@@ -1162,6 +1124,20 @@ func (q *Queries) SetHouseholdDisabled(ctx context.Context, arg SetHouseholdDisa
 	return i, err
 }
 
+const setInviteSignupToken = `-- name: SetInviteSignupToken :exec
+UPDATE invite SET signup_token_id = $2 WHERE id = $1
+`
+
+type SetInviteSignupTokenParams struct {
+	ID            uuid.UUID
+	SignupTokenID *string
+}
+
+func (q *Queries) SetInviteSignupToken(ctx context.Context, arg SetInviteSignupTokenParams) error {
+	_, err := q.db.Exec(ctx, setInviteSignupToken, arg.ID, arg.SignupTokenID)
+	return err
+}
+
 const setSessionHousehold = `-- name: SetSessionHousehold :exec
 UPDATE session SET household_id = $2 WHERE id = $1
 `
@@ -1205,29 +1181,18 @@ func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayName
 }
 
 const setUserStatus = `-- name: SetUserStatus :one
-UPDATE app_user
-SET status = $2,
-    approved_at = COALESCE($3::timestamptz, approved_at),
-    approved_by = COALESCE($4::uuid, approved_by),
-    updated_at = now()
+UPDATE app_user SET status = $2, updated_at = now()
 WHERE id = $1
 RETURNING id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at
 `
 
 type SetUserStatusParams struct {
-	ID         uuid.UUID
-	Status     string
-	ApprovedAt *time.Time
-	ApprovedBy *uuid.UUID
+	ID     uuid.UUID
+	Status string
 }
 
 func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (AppUser, error) {
-	row := q.db.QueryRow(ctx, setUserStatus,
-		arg.ID,
-		arg.Status,
-		arg.ApprovedAt,
-		arg.ApprovedBy,
-	)
+	row := q.db.QueryRow(ctx, setUserStatus, arg.ID, arg.Status)
 	var i AppUser
 	err := row.Scan(
 		&i.ID,
@@ -1337,25 +1302,18 @@ func (q *Queries) TouchUserLogin(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const updateWebauthnCredentialUse = `-- name: UpdateWebauthnCredentialUse :exec
-UPDATE webauthn_credential
-SET sign_count = $2, backup_state = $3, user_verified = $4, last_used_at = now()
-WHERE id = $1
+const userLinked = `-- name: UserLinked :one
+SELECT EXISTS (SELECT 1 FROM identity_link WHERE user_id = $1 AND provider = $2)
 `
 
-type UpdateWebauthnCredentialUseParams struct {
-	ID           []byte
-	SignCount    int64
-	BackupState  bool
-	UserVerified bool
+type UserLinkedParams struct {
+	UserID   uuid.UUID
+	Provider string
 }
 
-func (q *Queries) UpdateWebauthnCredentialUse(ctx context.Context, arg UpdateWebauthnCredentialUseParams) error {
-	_, err := q.db.Exec(ctx, updateWebauthnCredentialUse,
-		arg.ID,
-		arg.SignCount,
-		arg.BackupState,
-		arg.UserVerified,
-	)
-	return err
+func (q *Queries) UserLinked(ctx context.Context, arg UserLinkedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userLinked, arg.UserID, arg.Provider)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

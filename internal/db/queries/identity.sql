@@ -1,8 +1,8 @@
 -- Users -----------------------------------------------------------------
 
 -- name: CreateUser :one
-INSERT INTO app_user (id, display_name, status, system_role, approved_at, approved_by)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO app_user (id, display_name, status, system_role)
+VALUES ($1, $2, $3, $4)
 RETURNING *;
 
 -- name: GetUser :one
@@ -18,11 +18,7 @@ WHERE sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text
 ORDER BY created_at DESC, id DESC;
 
 -- name: SetUserStatus :one
-UPDATE app_user
-SET status = $2,
-    approved_at = COALESCE(sqlc.narg(approved_at)::timestamptz, approved_at),
-    approved_by = COALESCE(sqlc.narg(approved_by)::uuid, approved_by),
-    updated_at = now()
+UPDATE app_user SET status = $2, updated_at = now()
 WHERE id = $1
 RETURNING *;
 
@@ -38,9 +34,6 @@ RETURNING *;
 
 -- name: TouchUserLogin :exec
 UPDATE app_user SET last_login_at = now() WHERE id = $1;
-
--- name: AdminExists :one
-SELECT EXISTS (SELECT 1 FROM app_user WHERE system_role = 'admin');
 
 -- name: CountActiveAdmins :one
 SELECT count(*) FROM app_user WHERE system_role = 'admin' AND status = 'active';
@@ -60,30 +53,22 @@ SELECT * FROM identity_link WHERE user_id = $1 ORDER BY created_at;
 -- name: TouchIdentityLink :exec
 UPDATE identity_link SET last_used_at = now() WHERE id = $1;
 
--- Passkey provider ----------------------------------------------------------
+-- name: ListUnlinkedAdmins :many
+-- Active admins with no link to the provider: the accounts from before
+-- Pocket ID, which the first sign-in from the admins group may claim.
+SELECT u.* FROM app_user u
+WHERE u.system_role = 'admin' AND u.status = 'active'
+  AND NOT EXISTS (SELECT 1 FROM identity_link l WHERE l.user_id = u.id AND l.provider = $1)
+ORDER BY u.created_at
+FOR UPDATE;
 
--- name: InsertWebauthnCredential :exec
-INSERT INTO webauthn_credential (
-    id, user_handle, name, public_key, attestation_type, aaguid, sign_count,
-    transports, user_present, user_verified, backup_eligible, backup_state
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
+-- name: ListLinkedUserIDs :many
+-- Of the given users, those linked to the provider.
+SELECT DISTINCT user_id FROM identity_link
+WHERE provider = $1 AND user_id = ANY(sqlc.arg(user_ids)::uuid[]);
 
--- name: ListWebauthnCredentials :many
-SELECT * FROM webauthn_credential WHERE user_handle = $1 ORDER BY created_at;
-
--- name: UpdateWebauthnCredentialUse :exec
-UPDATE webauthn_credential
-SET sign_count = $2, backup_state = $3, user_verified = $4, last_used_at = now()
-WHERE id = $1;
-
--- name: DeleteWebauthnCredential :execrows
-DELETE FROM webauthn_credential WHERE id = $1 AND user_handle = $2;
-
--- name: RenameWebauthnCredential :execrows
-UPDATE webauthn_credential SET name = $3 WHERE id = $1 AND user_handle = $2;
-
--- name: CountWebauthnCredentials :one
-SELECT count(*) FROM webauthn_credential WHERE user_handle = $1;
+-- name: UserLinked :one
+SELECT EXISTS (SELECT 1 FROM identity_link WHERE user_id = $1 AND provider = $2);
 
 -- Ceremonies ---------------------------------------------------------------
 
@@ -153,6 +138,10 @@ SELECT count(*)::int FROM membership WHERE household_id = $1;
 UPDATE household SET disabled_at = sqlc.narg(disabled_at), disabled_by = sqlc.narg(disabled_by), updated_at = now()
 WHERE id = $1
 RETURNING *;
+
+-- name: DeleteMembershipsForUser :many
+DELETE FROM membership WHERE user_id = $1
+RETURNING household_id;
 
 -- name: ListMembershipsForUsers :many
 SELECT m.user_id, m.household_id, m.role, h.name AS household_name, h.disabled_at
@@ -224,6 +213,9 @@ SELECT * FROM invite WHERE id = $1 FOR UPDATE;
 
 -- name: GetInvite :one
 SELECT * FROM invite WHERE id = $1;
+
+-- name: SetInviteSignupToken :exec
+UPDATE invite SET signup_token_id = $2 WHERE id = $1;
 
 -- name: AcceptInvite :exec
 UPDATE invite SET accepted_at = now(), accepted_by = $2 WHERE id = $1;

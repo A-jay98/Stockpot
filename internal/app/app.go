@@ -37,7 +37,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/db"
 	"github.com/a-jay98/stockpot/internal/httpapi"
 	"github.com/a-jay98/stockpot/internal/identity"
-	"github.com/a-jay98/stockpot/internal/identity/passkey"
+	"github.com/a-jay98/stockpot/internal/identity/pocketid"
 	"github.com/a-jay98/stockpot/internal/inventory"
 	"github.com/a-jay98/stockpot/internal/jobs"
 	"github.com/a-jay98/stockpot/internal/listener"
@@ -142,14 +142,28 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		},
 	})
 
-	passkeys, err := passkey.New(pool, cfg.PublicURL)
-	if err != nil {
-		return err
+	identDeps := identity.Deps{
+		Pool: pool, Settings: store, PublicURL: cfg.PublicURL,
+		Groups: identity.Groups{Users: cfg.OIDC.UsersGroup, Admins: cfg.OIDC.AdminsGroup, UsersID: cfg.OIDC.UsersGroupID},
 	}
-	ident, err := identity.NewService(identity.Deps{
-		Pool: pool, Settings: store, Enroller: passkeys,
-		SetupToken: cfg.AdminSetupToken, PublicURL: cfg.PublicURL,
-	})
+	if cfg.OIDC.Issuer != "" {
+		pid, err := pocketid.New(pocketid.Config{
+			Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
+			RedirectURL: cfg.PublicURL.JoinPath("api/v1/auth/callback").String(),
+		})
+		if err != nil {
+			return err
+		}
+		identDeps.Provider, identDeps.AccountURL = pid, cfg.OIDC.Issuer+"/settings/account"
+		if cfg.OIDC.APIKey != "" {
+			if identDeps.Signups, err = pocketid.NewSignupClient(cfg.OIDC.Issuer, cfg.OIDC.APIKey, nil); err != nil {
+				return err
+			}
+		}
+	} else {
+		slog.WarnContext(ctx, "sign-in is not configured: set STOCKPOT_OIDC_ISSUER, STOCKPOT_OIDC_CLIENT_ID and STOCKPOT_OIDC_CLIENT_SECRET_FILE")
+	}
+	ident, err := identity.NewService(identDeps)
 	if err != nil {
 		return err
 	}

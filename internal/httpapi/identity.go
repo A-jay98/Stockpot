@@ -1,13 +1,14 @@
 package httpapi
 
-// Handlers for setup, sign-in, the account, invites and admin user
-// management. The logic lives in internal/identity; these map types.
+// Handlers for sign-in, the account, invites and admin user management.
+// The logic lives in internal/identity; these map types.
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,25 +92,25 @@ func (IdentityAuthorizer) Authorize(r *http.Request, roles []string) error {
 // --- error mapping ---------------------------------------------------------------
 
 var identityStatus = map[*identity.Error]int{
-	identity.ErrUnauthenticated:   http.StatusUnauthorized,
-	identity.ErrForbidden:         http.StatusForbidden,
-	identity.ErrNotFound:          http.StatusNotFound,
-	identity.ErrSetupUnavailable:  http.StatusConflict,
-	identity.ErrSetupNotEnabled:   http.StatusServiceUnavailable,
-	identity.ErrSetupToken:        http.StatusForbidden,
-	identity.ErrCeremonyInvalid:   http.StatusBadRequest,
-	identity.ErrCredentialInvalid: http.StatusUnauthorized,
-	identity.ErrAccountDisabled:   http.StatusForbidden,
-	identity.ErrInviteInvalid:     http.StatusGone,
-	identity.ErrLastCredential:    http.StatusConflict,
-	identity.ErrLastAdmin:         http.StatusConflict,
-	identity.ErrNotPending:        http.StatusConflict,
-	identity.ErrUserPending:       http.StatusConflict,
-	identity.ErrNoHousehold:       http.StatusConflict,
-	identity.ErrAlreadyMember:     http.StatusConflict,
-	identity.ErrHouseholdFull:     http.StatusConflict,
-	identity.ErrHouseholdDisabled: http.StatusForbidden,
-	identity.ErrOwnHousehold:      http.StatusConflict,
+	identity.ErrUnauthenticated:     http.StatusUnauthorized,
+	identity.ErrForbidden:           http.StatusForbidden,
+	identity.ErrNotFound:            http.StatusNotFound,
+	identity.ErrSignInNotConfigured: http.StatusServiceUnavailable,
+	identity.ErrProviderUnavailable: http.StatusBadGateway,
+	identity.ErrCeremonyInvalid:     http.StatusBadRequest,
+	identity.ErrCredentialInvalid:   http.StatusUnauthorized,
+	identity.ErrNotInGroup:          http.StatusForbidden,
+	identity.ErrAccountDisabled:     http.StatusForbidden,
+	identity.ErrInviteInvalid:       http.StatusGone,
+	identity.ErrSignupNotConfigured: http.StatusServiceUnavailable,
+	identity.ErrLastAdmin:           http.StatusConflict,
+	identity.ErrUserLinked:          http.StatusConflict,
+	identity.ErrNoHousehold:         http.StatusConflict,
+	identity.ErrHasFamily:           http.StatusConflict,
+	identity.ErrAlreadyMember:       http.StatusConflict,
+	identity.ErrHouseholdFull:       http.StatusConflict,
+	identity.ErrHouseholdDisabled:   http.StatusForbidden,
+	identity.ErrOwnHousehold:        http.StatusConflict,
 }
 
 // identityProblem maps an identity error to a problem, or reports false
@@ -150,7 +151,7 @@ func toAdminUser(u identity.UserDetail) AdminUser {
 	return AdminUser{
 		Id: u.ID, DisplayName: u.DisplayName, Status: UserStatus(u.Status),
 		SystemRole: SystemRole(u.SystemRole), CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
-		ApprovedAt: u.ApprovedAt, ApprovedBy: u.ApprovedBy, Households: toMemberships(u.Households),
+		Households: toMemberships(u.Households), PocketId: u.Linked,
 	}
 }
 
@@ -190,97 +191,61 @@ func toInvite(i identity.Invite) Invite {
 	return out
 }
 
-func toCeremony(c identity.CeremonyStart) (CeremonyStart, error) {
-	var opts map[string]any
-	if err := json.Unmarshal(c.Options, &opts); err != nil {
-		return CeremonyStart{}, err
+// --- sign-in --------------------------------------------------------------------------
+
+// loginError is the sign-in page showing code, with a retry back to next.
+func loginError(code, next string) *string {
+	q := url.Values{"error": {code}}
+	if next = identity.SafeReturnTo(next); next != "/" {
+		q.Set("next", next)
 	}
-	return CeremonyStart{CeremonyId: c.ID, Options: opts, ExpiresAt: c.ExpiresAt}, nil
+	loc := "/login?" + q.Encode()
+	return &loc
 }
 
-func credentialJSON(f *CeremonyFinish) (json.RawMessage, string, error) {
-	raw, err := json.Marshal(f.Credential)
-	if err != nil {
-		return nil, "", err
+// browserErrorCode is the code a sign-in failure shows on /login. An
+// unexpected error is logged and shown as "internal".
+func browserErrorCode(ctx context.Context, err error) string {
+	var ie *identity.Error
+	if errors.As(err, &ie) {
+		if _, known := identityStatus[ie]; known {
+			if errors.Is(err, identity.ErrProviderUnavailable) || errors.Is(err, identity.ErrCredentialInvalid) {
+				slog.WarnContext(ctx, "sign-in failed", "err", err)
+			}
+			return ie.Code
+		}
 	}
-	name := ""
-	if f.Name != nil {
-		name = *f.Name
-	}
-	return raw, name, nil
+	slog.ErrorContext(ctx, "sign-in failed", "err", err)
+	return CodeInternal
 }
 
-// signedIn loads the new session into ctx and returns the account.
-func (s *Server) signedIn(ctx context.Context, tok identity.SessionToken) (SignedInJSONResponse, error) {
-	p, _, err := s.identity.Authenticate(ctx, tok.Token)
+// Login serves login: a browser navigation to Pocket ID.
+func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
+	returnTo := deref(req.Params.ReturnTo)
+	loc, err := s.identity.BeginLogin(ctx, returnTo)
 	if err != nil {
-		return SignedInJSONResponse{}, err
+		return Login302Response{Headers: Login302ResponseHeaders{Location: loginError(browserErrorCode(ctx, err), returnTo)}}, nil
 	}
-	me, err := s.identity.Me(identity.WithPrincipal(ctx, p))
+	return Login302Response{Headers: Login302ResponseHeaders{Location: &loc}}, nil
+}
+
+// AuthCallback serves authCallback: Pocket ID's redirect back.
+func (s *Server) AuthCallback(ctx context.Context, req AuthCallbackRequestObject) (AuthCallbackResponseObject, error) {
+	if e := deref(req.Params.Error); e != "" {
+		code := identity.ErrCredentialInvalid.Code
+		if e == "access_denied" {
+			code = "access_denied"
+		} else {
+			slog.WarnContext(ctx, "sign-in refused by the identity provider", "error", e)
+		}
+		return AuthCallback302Response{Headers: AuthCallback302ResponseHeaders{Location: loginError(code, "")}}, nil
+	}
+	tok, returnTo, err := s.identity.FinishLogin(ctx, deref(req.Params.State), deref(req.Params.Code))
 	if err != nil {
-		return SignedInJSONResponse{}, err
+		return AuthCallback302Response{Headers: AuthCallback302ResponseHeaders{Location: loginError(browserErrorCode(ctx, err), returnTo)}}, nil
 	}
 	cookie := sessionCookie(tok)
-	return SignedInJSONResponse{Body: toMe(me), Headers: SignedInResponseHeaders{SetCookie: &cookie}}, nil
-}
-
-// --- setup and sign-in --------------------------------------------------------------
-
-// GetSetupStatus serves getSetupStatus.
-func (s *Server) GetSetupStatus(ctx context.Context, _ GetSetupStatusRequestObject) (GetSetupStatusResponseObject, error) {
-	needed, configured, err := s.identity.SetupStatus(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return GetSetupStatus200JSONResponse{Needed: needed, TokenConfigured: configured}, nil
-}
-
-// BeginSetup serves beginSetup.
-func (s *Server) BeginSetup(ctx context.Context, req BeginSetupRequestObject) (BeginSetupResponseObject, error) {
-	c, err := s.identity.BeginSetup(ctx, req.Body.Token, req.Body.DisplayName, req.Body.HouseholdName)
-	if err != nil {
-		return nil, err
-	}
-	out, err := toCeremony(c)
-	return BeginSetup200JSONResponse(out), err
-}
-
-// FinishSetup serves finishSetup.
-func (s *Server) FinishSetup(ctx context.Context, req FinishSetupRequestObject) (FinishSetupResponseObject, error) {
-	cred, name, err := credentialJSON(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	tok, err := s.identity.FinishSetup(ctx, req.Body.CeremonyId, cred, name)
-	if err != nil {
-		return nil, err
-	}
-	out, err := s.signedIn(ctx, tok)
-	return FinishSetup201JSONResponse{out}, err
-}
-
-// BeginLogin serves beginLogin.
-func (s *Server) BeginLogin(ctx context.Context, _ BeginLoginRequestObject) (BeginLoginResponseObject, error) {
-	c, err := s.identity.BeginLogin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out, err := toCeremony(c)
-	return BeginLogin200JSONResponse(out), err
-}
-
-// FinishLogin serves finishLogin.
-func (s *Server) FinishLogin(ctx context.Context, req FinishLoginRequestObject) (FinishLoginResponseObject, error) {
-	cred, _, err := credentialJSON(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	tok, err := s.identity.FinishLogin(ctx, req.Body.CeremonyId, cred)
-	if err != nil {
-		return nil, err
-	}
-	out, err := s.signedIn(ctx, tok)
-	return FinishLogin200JSONResponse{out}, err
+	return AuthCallback302Response{Headers: AuthCallback302ResponseHeaders{Location: &returnTo, SetCookie: &cookie}}, nil
 }
 
 // Logout serves logout.
@@ -303,13 +268,14 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	return GetMe200JSONResponse(toMe(me)), nil
 }
 
-// UpdateMe serves updateMe.
-func (s *Server) UpdateMe(ctx context.Context, req UpdateMeRequestObject) (UpdateMeResponseObject, error) {
-	me, err := s.identity.UpdateMe(ctx, req.Body.DisplayName)
+// StartFamily serves startFamily.
+func (s *Server) StartFamily(ctx context.Context, req StartFamilyRequestObject) (StartFamilyResponseObject, error) {
+	me, err := s.identity.StartFamily(ctx, req.Body.Name)
 	if err != nil {
 		return nil, err
 	}
-	return UpdateMe200JSONResponse(toMe(me)), nil
+	markRequest(ctx, identity.PrincipalFrom(ctx))
+	return StartFamily201JSONResponse(toMe(me)), nil
 }
 
 // SwitchHousehold serves switchHousehold.
@@ -337,57 +303,6 @@ func (s *Server) RevokeMySession(ctx context.Context, req RevokeMySessionRequest
 		return nil, err
 	}
 	return RevokeMySession204Response{}, nil
-}
-
-// ListMyPasskeys serves listMyPasskeys.
-func (s *Server) ListMyPasskeys(ctx context.Context, _ ListMyPasskeysRequestObject) (ListMyPasskeysResponseObject, error) {
-	cs, err := s.identity.ListMyPasskeys(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make(ListMyPasskeys200JSONResponse, len(cs))
-	for i, c := range cs {
-		out[i] = Passkey{Id: c.ID, Name: c.Name, CreatedAt: c.CreatedAt, LastUsedAt: c.LastUsedAt, Synced: c.Synced}
-	}
-	return out, nil
-}
-
-// BeginAddPasskey serves beginAddPasskey.
-func (s *Server) BeginAddPasskey(ctx context.Context, _ BeginAddPasskeyRequestObject) (BeginAddPasskeyResponseObject, error) {
-	c, err := s.identity.BeginAddPasskey(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out, err := toCeremony(c)
-	return BeginAddPasskey200JSONResponse(out), err
-}
-
-// FinishAddPasskey serves finishAddPasskey.
-func (s *Server) FinishAddPasskey(ctx context.Context, req FinishAddPasskeyRequestObject) (FinishAddPasskeyResponseObject, error) {
-	cred, name, err := credentialJSON(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.identity.FinishAddPasskey(ctx, req.Body.CeremonyId, cred, name); err != nil {
-		return nil, err
-	}
-	return FinishAddPasskey204Response{}, nil
-}
-
-// RenameMyPasskey serves renameMyPasskey.
-func (s *Server) RenameMyPasskey(ctx context.Context, req RenameMyPasskeyRequestObject) (RenameMyPasskeyResponseObject, error) {
-	if err := s.identity.RenameMyPasskey(ctx, req.PasskeyId, req.Body.Name); err != nil {
-		return nil, err
-	}
-	return RenameMyPasskey204Response{}, nil
-}
-
-// RemoveMyPasskey serves removeMyPasskey.
-func (s *Server) RemoveMyPasskey(ctx context.Context, req RemoveMyPasskeyRequestObject) (RemoveMyPasskeyResponseObject, error) {
-	if err := s.identity.RemoveMyPasskey(ctx, req.PasskeyId); err != nil {
-		return nil, err
-	}
-	return RemoveMyPasskey204Response{}, nil
 }
 
 // --- invites ------------------------------------------------------------------------------
@@ -453,28 +368,13 @@ func (s *Server) InspectInvite(ctx context.Context, req InspectInviteRequestObje
 	return InspectInvite200JSONResponse{Kind: InviteKind(info.Kind), HouseholdName: info.HouseholdName, Role: HouseholdRole(info.Role), ExpiresAt: info.ExpiresAt}, nil
 }
 
-// BeginAcceptInvite serves beginAcceptInvite.
-func (s *Server) BeginAcceptInvite(ctx context.Context, req BeginAcceptInviteRequestObject) (BeginAcceptInviteResponseObject, error) {
-	c, err := s.identity.BeginAcceptInvite(ctx, req.Body.Code, req.Body.DisplayName, deref(req.Body.FamilyName))
+// InviteSignup serves inviteSignup.
+func (s *Server) InviteSignup(ctx context.Context, req InviteSignupRequestObject) (InviteSignupResponseObject, error) {
+	tok, err := s.identity.InviteSignup(ctx, req.Body.Code)
 	if err != nil {
 		return nil, err
 	}
-	out, err := toCeremony(c)
-	return BeginAcceptInvite200JSONResponse(out), err
-}
-
-// FinishAcceptInvite serves finishAcceptInvite.
-func (s *Server) FinishAcceptInvite(ctx context.Context, req FinishAcceptInviteRequestObject) (FinishAcceptInviteResponseObject, error) {
-	cred, name, err := credentialJSON(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	tok, err := s.identity.FinishAcceptInvite(ctx, req.Body.CeremonyId, cred, name)
-	if err != nil {
-		return nil, err
-	}
-	out, err := s.signedIn(ctx, tok)
-	return FinishAcceptInvite201JSONResponse{out}, err
+	return InviteSignup200JSONResponse{Url: tok.URL, ExpiresAt: tok.ExpiresAt}, nil
 }
 
 // JoinWithInvite serves joinWithInvite.
@@ -512,10 +412,6 @@ func (s *Server) AdminUpdateUser(ctx context.Context, req AdminUpdateUserRequest
 		st := string(*req.Body.Status)
 		up.Status = &st
 	}
-	if req.Body.SystemRole != nil {
-		r := string(*req.Body.SystemRole)
-		up.SystemRole = &r
-	}
 	u, err := s.identity.AdminUpdateUser(ctx, req.UserId, up)
 	if err != nil {
 		return nil, err
@@ -523,22 +419,13 @@ func (s *Server) AdminUpdateUser(ctx context.Context, req AdminUpdateUserRequest
 	return AdminUpdateUser200JSONResponse(toAdminUser(u)), nil
 }
 
-// AdminApproveUser serves adminApproveUser.
-func (s *Server) AdminApproveUser(ctx context.Context, req AdminApproveUserRequestObject) (AdminApproveUserResponseObject, error) {
-	u, err := s.identity.ApproveUser(ctx, req.UserId)
+// AdminRemoveUser serves adminRemoveUser.
+func (s *Server) AdminRemoveUser(ctx context.Context, req AdminRemoveUserRequestObject) (AdminRemoveUserResponseObject, error) {
+	u, err := s.identity.AdminRemoveUser(ctx, req.UserId)
 	if err != nil {
 		return nil, err
 	}
-	return AdminApproveUser200JSONResponse(toAdminUser(u)), nil
-}
-
-// AdminRejectUser serves adminRejectUser.
-func (s *Server) AdminRejectUser(ctx context.Context, req AdminRejectUserRequestObject) (AdminRejectUserResponseObject, error) {
-	u, err := s.identity.RejectUser(ctx, req.UserId)
-	if err != nil {
-		return nil, err
-	}
-	return AdminRejectUser200JSONResponse(toAdminUser(u)), nil
+	return AdminRemoveUser200JSONResponse(toAdminUser(u)), nil
 }
 
 // AdminListUserSessions serves adminListUserSessions.

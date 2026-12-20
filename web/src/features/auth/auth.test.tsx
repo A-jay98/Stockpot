@@ -2,23 +2,42 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { adminMe, jsonResponse, renderApp } from '../../test-utils'
-import { fetchMe, isSafeNext, lastMe } from './session'
-import { base64urlToBuffer, bufferToBase64url, creationOptions } from './webauthn'
+import { inviteCodeFrom } from './NoFamily'
+import { browser, fetchMe, isSafeNext, lastMe, loginURL, type Me, pendingInvite } from './session'
 
 type Route = (url: URL, init: Request) => Response | Promise<Response>
 let routes: Record<string, Route>
+let calls: { key: string; body: unknown }[]
+
+const meta = (signIn: Record<string, unknown> = {}) =>
+  jsonResponse({
+    version: '0.1.0',
+    tag: 'r7',
+    commit: 'abc',
+    serverTime: '2026-12-19T00:00:00Z',
+    signIn: {
+      configured: true,
+      signupConfigured: true,
+      accountUrl: 'https://id.test/settings/account',
+      ...signIn,
+    },
+  })
 
 beforeEach(() => {
+  calls = []
   routes = {
     'GET /api/health': () =>
       jsonResponse({ status: 'ok', version: 'r7', commit: 'abc', builtAt: '', checks: {} }),
-    'GET /api/v1/setup': () => jsonResponse({ needed: false, tokenConfigured: true }),
+    'GET /api/v1/meta': () => meta(),
   }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
-      const route = routes[`${req.method} ${url.pathname}`]
+      const key = `${req.method} ${url.pathname}`
+      const text = req.method === 'GET' ? '' : await req.clone().text()
+      calls.push({ key, body: text ? JSON.parse(text) : undefined })
+      const route = routes[key]
       if (!route) return jsonResponse({ title: 'Not Found', status: 404, code: 'not_found' }, 404)
       return route(url, req)
     }),
@@ -26,8 +45,25 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   lastMe.set(null)
+  pendingInvite.set(null)
 })
+
+const newcomer: Me = {
+  ...adminMe,
+  user: { ...adminMe.user, displayName: 'Sam', systemRole: 'user' },
+  households: [],
+  activeHouseholdId: undefined,
+}
+
+const inviteInfo = () =>
+  jsonResponse({
+    kind: 'join',
+    householdName: 'Home',
+    role: 'member',
+    expiresAt: '2026-12-20T00:00:00Z',
+  })
 
 test('signed out: app screens send you to sign-in and remember where you were', async () => {
   const { router } = renderApp('/', { me: null })
@@ -36,68 +72,118 @@ test('signed out: app screens send you to sign-in and remember where you were', 
   expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/')
 })
 
-test('signed out before setup: app screens go to first-run setup', async () => {
-  routes['GET /api/v1/setup'] = () => jsonResponse({ needed: true, tokenConfigured: true })
-  const { router } = renderApp('/', { me: null })
-  expect(await screen.findByRole('heading', { name: 'Set up Stockpot' })).toBeInTheDocument()
-  expect(router.state.location.pathname).toBe('/setup')
-})
-
-test('pending users only see the waiting room', async () => {
-  const pending = { ...adminMe, user: { ...adminMe.user, status: 'pending' as const } }
-  routes['GET /api/v1/me'] = () => jsonResponse(pending)
-  const { router } = renderApp('/', { me: pending })
-  expect(await screen.findByRole('heading', { name: 'Waiting for approval' })).toBeInTheDocument()
-  expect(router.state.location.pathname).toBe('/pending')
-})
-
 test('signed out: the admin panel asks for sign-in too', async () => {
   const { router } = renderApp('/admin/users', { me: null })
   await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
 })
 
-test('a rejected passkey shows an error on the sign-in page', async () => {
+test('the sign-in button goes to Pocket ID and back to where you were', async () => {
+  renderApp('/login?next=%2Fkitchen', { me: null })
+  const link = await screen.findByRole('link', { name: 'Sign in with Pocket ID' })
+  expect(link).toHaveAttribute('href', '/api/v1/auth/login?returnTo=%2Fkitchen')
+  expect(loginURL('/')).toBe('/api/v1/auth/login')
+  expect(loginURL('//evil.test')).toBe('/api/v1/auth/login')
+})
+
+test('a failed sign-in comes back with an explanation', async () => {
+  renderApp('/login?error=not_in_group', { me: null })
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Ask your Stockpot admin to add you to Stockpot in Pocket ID',
+  )
+})
+
+test('without a Pocket ID client the sign-in button is off', async () => {
+  routes['GET /api/v1/meta'] = () => meta({ configured: false, accountUrl: undefined })
+  renderApp('/login', { me: null })
+  expect(await screen.findByRole('alert')).toHaveTextContent("Sign-in isn't set up")
+  expect(screen.getByRole('button', { name: 'Sign in with Pocket ID' })).toBeDisabled()
+})
+
+test('signed in with no family: start one', async () => {
   const user = userEvent.setup()
-  vi.stubGlobal('PublicKeyCredential', class {})
-  Object.defineProperty(navigator, 'credentials', {
-    configurable: true,
-    value: {
-      get: async () => ({
-        id: 'abc',
-        rawId: new Uint8Array([1]).buffer,
-        type: 'public-key',
-        authenticatorAttachment: 'platform',
-        getClientExtensionResults: () => ({}),
-        response: {
-          clientDataJSON: new Uint8Array([2]).buffer,
-          authenticatorData: new Uint8Array([3]).buffer,
-          signature: new Uint8Array([4]).buffer,
-          userHandle: new Uint8Array([5]).buffer,
-        },
-      }),
-    },
-  })
-  routes['POST /api/v1/auth/login/begin'] = () =>
-    jsonResponse({
-      ceremonyId: '0190a1b2-0000-7000-8000-00000000c001',
-      expiresAt: '2026-11-23T00:05:00Z',
-      options: { challenge: 'AAEC', rpId: 'localhost', userVerification: 'required' },
-    })
-  routes['POST /api/v1/auth/login/finish'] = () =>
+  routes['GET /api/v1/me'] = () => jsonResponse(newcomer)
+  routes['POST /api/v1/households'] = () => jsonResponse(adminMe, 201)
+  renderApp('/', { me: newcomer })
+  expect(await screen.findByRole('heading', { name: 'Welcome, Sam' })).toBeInTheDocument()
+  await user.type(screen.getByLabelText(/Family name/), 'The Parks')
+  await user.click(screen.getByRole('button', { name: 'Start family' }))
+  await waitFor(() =>
+    expect(calls.find((c) => c.key === 'POST /api/v1/households')?.body).toEqual({
+      name: 'The Parks',
+    }),
+  )
+})
+
+test('signed in with no family: paste an invite link', async () => {
+  const user = userEvent.setup()
+  routes['GET /api/v1/me'] = () => jsonResponse(newcomer)
+  routes['POST /api/v1/invites/inspect'] = inviteInfo
+  const { router } = renderApp('/', { me: newcomer })
+  await user.type(
+    await screen.findByLabelText(/Invite link/),
+    'https://stockpot.jamadi.me/invite#code123',
+  )
+  await user.click(screen.getByRole('button', { name: 'Open invite' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/invite'))
+  expect(router.state.location.hash).toBe('#code123')
+  expect(inviteCodeFrom('  plain  ')).toBe('plain')
+})
+
+test('invited and new to Pocket ID: a signup link, and the invite is kept for later', async () => {
+  const user = userEvent.setup()
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => undefined)
+  routes['POST /api/v1/invites/inspect'] = inviteInfo
+  routes['POST /api/v1/invites/signup'] = () =>
+    jsonResponse({ url: 'https://id.test/st/tok', expiresAt: '2026-12-20T00:00:00Z' })
+  renderApp('/invite#abc', { me: null })
+  expect(await screen.findByRole('heading', { name: 'Join Home' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Create an account' }))
+  await waitFor(() => expect(go).toHaveBeenCalledWith('https://id.test/st/tok'))
+  expect(calls.find((c) => c.key === 'POST /api/v1/invites/signup')?.body).toEqual({ code: 'abc' })
+  expect(pendingInvite.get()).toBe('abc')
+})
+
+test('invited with a Pocket ID account: sign in and come back to the invite', async () => {
+  const user = userEvent.setup()
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => undefined)
+  routes['POST /api/v1/invites/inspect'] = inviteInfo
+  renderApp('/invite#abc', { me: null })
+  await user.click(await screen.findByRole('button', { name: 'I have a Pocket ID account' }))
+  expect(go).toHaveBeenCalledWith('/api/v1/auth/login?returnTo=%2Finvite')
+  expect(pendingInvite.get()).toBe('abc')
+})
+
+test('back from Pocket ID with an invite to finish: join it', async () => {
+  const user = userEvent.setup()
+  pendingInvite.set('abc')
+  routes['GET /api/v1/me'] = () => jsonResponse(newcomer)
+  routes['POST /api/v1/invites/inspect'] = inviteInfo
+  routes['POST /api/v1/invites/join'] = () => jsonResponse(adminMe)
+  const { router } = renderApp('/', { me: newcomer })
+  await user.click(await screen.findByRole('button', { name: 'Join as Sam' }))
+  await waitFor(() =>
+    expect(calls.find((c) => c.key === 'POST /api/v1/invites/join')?.body).toEqual({ code: 'abc' }),
+  )
+  await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  expect(pendingInvite.get()).toBeNull()
+})
+
+test('a used invite is forgotten', async () => {
+  pendingInvite.set('old')
+  routes['POST /api/v1/invites/inspect'] = () =>
     jsonResponse(
       {
-        title: 'Unauthorized',
-        status: 401,
-        code: 'passkey_rejected',
-        detail: "That passkey wasn't accepted.",
+        title: 'Gone',
+        status: 410,
+        code: 'invite_invalid',
+        detail: 'This invite is invalid, used or expired.',
       },
-      401,
+      410,
       'application/problem+json',
     )
-  const { router } = renderApp('/login', { me: null })
-  await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent("That passkey wasn't accepted.")
-  expect(router.state.location.pathname).toBe('/login')
+  renderApp('/invite', { me: newcomer })
+  expect(await screen.findByRole('alert')).toHaveTextContent('invalid, used or expired')
+  await waitFor(() => expect(pendingInvite.get()).toBeNull())
 })
 
 test('switching household from the account sheet', async () => {
@@ -116,21 +202,6 @@ test('switching household from the account sheet', async () => {
     'aria-checked',
     'true',
   )
-})
-
-test('base64url helpers round-trip and decode creation options', () => {
-  const bytes = new Uint8Array([0, 250, 251, 252, 253, 254, 255])
-  expect(new Uint8Array(base64urlToBuffer(bufferToBase64url(bytes)))).toEqual(bytes)
-  const opts = creationOptions({
-    challenge: 'AAEC',
-    rp: { id: 'stockpot.test', name: 'Stockpot' },
-    user: { id: '-_8', name: 'AJ', displayName: 'AJ' },
-    pubKeyCredParams: [],
-    excludeCredentials: [{ id: 'AQ', type: 'public-key' }],
-  })
-  expect(new Uint8Array(opts.challenge as ArrayBuffer)).toEqual(new Uint8Array([0, 1, 2]))
-  expect(new Uint8Array(opts.user.id as ArrayBuffer)).toEqual(new Uint8Array([251, 255]))
-  expect(opts.excludeCredentials?.[0]?.id).toBeInstanceOf(ArrayBuffer)
 })
 
 test('sign-in only returns to same-origin paths', () => {

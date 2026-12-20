@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -272,7 +271,7 @@ func (s *Service) RevokeInvite(ctx context.Context, id uuid.UUID) error {
 		}
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := s.q.WithTx(tx).RevokeInvite(ctx, id); errors.Is(err, pgx.ErrNoRows) {
 			return ErrInviteInvalid
 		} else if err != nil {
@@ -280,6 +279,10 @@ func (s *Service) RevokeInvite(ctx context.Context, id uuid.UUID) error {
 		}
 		return audit.Record(ctx, tx, "invite.revoke", audit.InviteTarget(id), map[string]any{"status": InvitePending}, map[string]any{"status": InviteRevoked})
 	})
+	if err == nil {
+		s.dropSignupToken(ctx, inv.SignupTokenID)
+	}
+	return err
 }
 
 // validInvite finds a usable invite by code.
@@ -310,40 +313,12 @@ func (s *Service) InspectInvite(ctx context.Context, code string) (InviteInfo, e
 	return InviteInfo{Kind: inv.Kind, HouseholdName: inv.HouseholdName, Role: inv.Role, ExpiresAt: inv.ExpiresAt}, nil
 }
 
-type inviteContext struct {
-	InviteID    uuid.UUID `json:"inviteId"`
-	DisplayName string    `json:"displayName"`
-	FamilyName  string    `json:"familyName,omitempty"`
-}
-
 // familyNameFor checks the new household's name a family invite needs.
 func familyNameFor(kind, name string) (string, error) {
 	if kind != InviteFamily {
 		return "", nil
 	}
 	return cleanName("familyName", name)
-}
-
-// BeginAcceptInvite starts enrolling a new user's passkey for an invite.
-// familyName names the new household of a family invite.
-func (s *Service) BeginAcceptInvite(ctx context.Context, code, displayName, familyName string) (CeremonyStart, error) {
-	inv, err := s.validInvite(ctx, s.q, code)
-	if err != nil {
-		return CeremonyStart{}, err
-	}
-	displayName, err = cleanName("displayName", displayName)
-	if err != nil {
-		return CeremonyStart{}, err
-	}
-	familyName, err = familyNameFor(inv.Kind, familyName)
-	if err != nil {
-		return CeremonyStart{}, err
-	}
-	ch, err := s.enroller.BeginEnroll(ctx, EnrollStart{Name: displayName, DisplayName: displayName})
-	if err != nil {
-		return CeremonyStart{}, err
-	}
-	return s.startCeremony(ctx, purposeInvite, s.enroller, ch, inviteContext{InviteID: inv.ID, DisplayName: displayName, FamilyName: familyName})
 }
 
 // admit joins user to an invite's household, or for a family invite creates
@@ -420,60 +395,6 @@ func (s *Service) lockPendingInvite(ctx context.Context, q *dbq.Queries, id uuid
 	return inv, nil
 }
 
-// FinishAcceptInvite creates the invited user, joins them to the household
-// (or creates the one a family invite gives them) and signs them in. Users
-// from a family invite an admin made are active at once; others wait for
-// approval unless auth.invite_requires_approval is off.
-func (s *Service) FinishAcceptInvite(ctx context.Context, ceremony uuid.UUID, response json.RawMessage, label string) (SessionToken, error) {
-	var ic inviteContext
-	row, p, err := s.takeCeremony(ctx, ceremony, purposeInvite, &ic)
-	if err != nil {
-		return SessionToken{}, err
-	}
-	var tok SessionToken
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		inv, err := s.lockPendingInvite(ctx, q, ic.InviteID)
-		if err != nil {
-			return err
-		}
-		ident, err := p.FinishEnroll(ctx, EnrollFinish{State: row.State, Response: response, Label: label, Tx: tx})
-		if err != nil {
-			return err
-		}
-		params := dbq.CreateUserParams{
-			ID: uuid.Must(uuid.NewV7()), DisplayName: ic.DisplayName, Status: StatusPending, SystemRole: SystemUser,
-		}
-		if inv.Kind == InviteFamily || !InviteRequiresApproval.Get(s.settings) {
-			// The inviter vouched for them (family invites come from an admin).
-			now := s.now()
-			params.Status, params.ApprovedAt, params.ApprovedBy = StatusActive, &now, &inv.CreatedBy
-		}
-		user, err := q.CreateUser(ctx, params)
-		if err != nil {
-			return err
-		}
-		if err := s.link(ctx, q, user.ID, ident); err != nil {
-			return err
-		}
-		household, role, err := s.admit(ctx, tx, inv, user.ID, ic.FamilyName)
-		if err != nil {
-			return err
-		}
-		actx := audit.WithActor(ctx, user.ID, household)
-		if err := audit.Record(actx, tx, "invite.accept", audit.InviteTarget(inv.ID), nil,
-			map[string]any{"user": userAudit(user), "householdId": household, "role": role, "kind": inv.Kind}); err != nil {
-			return err
-		}
-		if err := audit.Record(actx, tx, "auth.passkey.add", audit.UserTarget(user.ID), nil, map[string]any{"provider": ident.Provider}); err != nil {
-			return err
-		}
-		tok, err = s.createSession(actx, q, user, household, ident.Provider)
-		return err
-	})
-	return tok, err
-}
-
 // JoinWithInvite adds the signed-in caller to an invite's household (or
 // gives them the new household of a family invite, named familyName) and
 // makes it their active one.
@@ -491,12 +412,14 @@ func (s *Service) JoinWithInvite(ctx context.Context, code, familyName string) (
 	}
 	var household uuid.UUID
 	var role string
+	var token *string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		inv, err := s.lockPendingInvite(ctx, q, found.ID)
 		if err != nil {
 			return err
 		}
+		token = inv.SignupTokenID
 		if household, role, err = s.admit(ctx, tx, inv, p.UserID, familyName); err != nil {
 			return err
 		}
@@ -509,8 +432,65 @@ func (s *Service) JoinWithInvite(ctx context.Context, code, familyName string) (
 	if err != nil {
 		return Me{}, err
 	}
+	s.dropSignupToken(ctx, token)
 	p.HouseholdID, p.HouseholdRole = household, role
 	return s.Me(ctx)
+}
+
+// InviteSignup is a signup link at the identity provider for an invitee
+// without an account: one use, valid until the invite expires (at most a
+// day), and it puts the new account in the users group. Each call replaces
+// the invite's previous link. The invitee signs up, comes back, signs in
+// and joins with the invite as usual.
+func (s *Service) InviteSignup(ctx context.Context, code string) (SignupToken, error) {
+	if s.signups == nil {
+		return SignupToken{}, ErrSignupNotConfigured
+	}
+	inv, err := s.validInvite(ctx, s.q, code)
+	if err != nil {
+		return SignupToken{}, err
+	}
+	ttl := min(inv.ExpiresAt.Sub(s.now()), maxSignupTTL)
+	if ttl < time.Minute {
+		return SignupToken{}, ErrInviteInvalid
+	}
+	tok, err := s.signups.CreateSignupToken(ctx, ttl, []string{s.groups.UsersID})
+	if err != nil {
+		return SignupToken{}, err
+	}
+	var old *string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		locked, err := s.lockPendingInvite(ctx, q, inv.ID)
+		if err != nil {
+			return err
+		}
+		old = locked.SignupTokenID
+		if err := q.SetInviteSignupToken(ctx, dbq.SetInviteSignupTokenParams{ID: inv.ID, SignupTokenID: &tok.ID}); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, "invite.signup_link", audit.InviteTarget(inv.ID), nil, map[string]any{"expiresAt": tok.ExpiresAt})
+	})
+	if err != nil {
+		s.dropSignupToken(ctx, &tok.ID)
+		return SignupToken{}, err
+	}
+	s.dropSignupToken(ctx, old)
+	return tok, nil
+}
+
+// maxSignupTTL bounds a signup link's life, so a leaked one goes stale.
+const maxSignupTTL = 24 * time.Hour
+
+// dropSignupToken deletes a used or replaced signup link at the provider.
+// Best effort: the provider expires it anyway.
+func (s *Service) dropSignupToken(ctx context.Context, id *string) {
+	if id == nil || *id == "" || s.signups == nil {
+		return
+	}
+	if err := s.signups.DeleteSignupToken(context.WithoutCancel(ctx), *id); err != nil {
+		logBackground(ctx, "delete signup token", err, "token_id", *id)
+	}
 }
 
 func deref[T any](p *T) T {

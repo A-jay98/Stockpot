@@ -4,31 +4,33 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/a-jay98/stockpot/internal/catalog"
-	"github.com/a-jay98/stockpot/internal/catalog/resolve"
-	"github.com/a-jay98/stockpot/internal/commands"
-	"github.com/a-jay98/stockpot/internal/syncdb"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/a-jay98/stockpot/internal/catalog"
+	"github.com/a-jay98/stockpot/internal/catalog/resolve"
+	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
-	"github.com/a-jay98/stockpot/internal/identity/passkey"
-	"github.com/a-jay98/stockpot/internal/identity/passkey/passkeytest"
+	"github.com/a-jay98/stockpot/internal/identity/pocketid"
+	"github.com/a-jay98/stockpot/internal/identity/pocketid/pocketidtest"
 	"github.com/a-jay98/stockpot/internal/settings"
+	"github.com/a-jay98/stockpot/internal/syncdb"
 	"github.com/a-jay98/stockpot/internal/testdb"
 )
 
 const (
 	identityOrigin = "https://stockpot.test"
-	setupToken     = "let-me-in-0123456789"
+	usersGroup     = "stockpot_users"
+	adminsGroup    = "stockpot_admins"
 )
 
 type env struct {
@@ -37,9 +39,18 @@ type env struct {
 	pool  *pgxpool.Pool
 	store *settings.Store
 	svc   *identity.Service
+	idp   *pocketidtest.Server
 }
 
-func newEnv(t *testing.T) *env {
+// envOptions change newEnv's setup.
+type envOptions struct {
+	noSignIn  bool // no Pocket ID client
+	noSignups bool // no API key for signup links
+}
+
+func newEnv(t *testing.T) *env { return newEnvWith(t, envOptions{}) }
+
+func newEnvWith(t *testing.T, o envOptions) *env {
 	t.Helper()
 	pool := testdb.New(t)
 	store, err := settings.NewStore(pool, []byte("0123456789abcdef0123456789abcdef"))
@@ -47,11 +58,27 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	origin, _ := url.Parse(identityOrigin)
-	pk, err := passkey.New(pool, origin)
-	if err != nil {
-		t.Fatal(err)
+	idp := pocketidtest.New(t)
+	deps := identity.Deps{
+		Pool: pool, Settings: store, PublicURL: origin,
+		Groups: identity.Groups{Users: usersGroup, Admins: adminsGroup, UsersID: pocketidtest.UsersGroupID},
 	}
-	svc, err := identity.NewService(identity.Deps{Pool: pool, Settings: store, Enroller: pk, SetupToken: setupToken, PublicURL: origin})
+	if !o.noSignIn {
+		pid, err := pocketid.New(pocketid.Config{
+			Issuer: idp.Issuer, ClientID: pocketidtest.ClientID, ClientSecret: pocketidtest.ClientSecret,
+			RedirectURL: identityOrigin + "/api/v1/auth/callback",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deps.Provider, deps.AccountURL = pid, idp.Issuer+"/settings/account"
+		if !o.noSignups {
+			if deps.Signups, err = pocketid.NewSignupClient(idp.Issuer, pocketidtest.APIKey, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	svc, err := identity.NewService(deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,18 +91,25 @@ func newEnv(t *testing.T) *env {
 	h := newHandler(t, NewServer(Deps{Identity: svc, Commands: commands.NewService(pool, reg), Sync: syncStore}), Options{
 		PublicURL: origin, Session: SessionLoader(svc), Authorizer: IdentityAuthorizer{},
 	})
-	return &env{t: t, h: h, pool: pool, store: store, svc: svc}
+	return &env{t: t, h: h, pool: pool, store: store, svc: svc, idp: idp}
 }
 
-// client is one browser: a cookie and a passkey authenticator.
+// client is one browser: a session cookie.
 type client struct {
 	e      *env
 	cookie string
-	auth   *passkeytest.Authenticator
 }
 
-func (e *env) client() *client { return &client{e: e, auth: passkeytest.New(identityOrigin)} }
+func (e *env) client() *client { return &client{e: e} }
 
+var subjects atomic.Int64
+
+// person is a new Pocket ID account in groups.
+func person(name string, groups ...string) pocketidtest.User {
+	return pocketidtest.User{Subject: fmt.Sprintf("sub-%d", subjects.Add(1)), Name: name, Groups: groups}
+}
+
+// do sends a request to /api+path (path may carry a query).
 func (c *client) do(method, path string, body any) *httptest.ResponseRecorder {
 	c.e.t.Helper()
 	var r *http.Request
@@ -132,42 +166,78 @@ func (c *client) fail(method, path string, body any, status int, code string) {
 	}
 }
 
-func (c *client) enroll(beginPath string, beginBody any, finishPath string) Me {
+// redirect GETs path and returns the 302's Location.
+func (c *client) redirect(path string) string {
 	c.e.t.Helper()
-	var start CeremonyStart
-	c.ok(http.MethodPost, beginPath, beginBody, &start)
-	cred := c.create(start)
+	rec := c.do(http.MethodGet, path, nil)
+	if rec.Code != http.StatusFound {
+		c.e.t.Fatalf("GET %s = %d, want 302: %s", path, rec.Code, rec.Body)
+	}
+	return rec.Header().Get("Location")
+}
+
+// startLogin begins a sign-in and returns Pocket ID's authorize URL.
+func (c *client) startLogin(returnTo string) string {
+	c.e.t.Helper()
+	path := "/v1/auth/login"
+	if returnTo != "" {
+		path += "?returnTo=" + url.QueryEscape(returnTo)
+	}
+	return c.redirect(path)
+}
+
+// callback follows Pocket ID's redirect back and returns where Stockpot
+// sends the browser next.
+func (c *client) callback(cbURL string) string {
+	c.e.t.Helper()
+	if !strings.HasPrefix(cbURL, identityOrigin+"/api/") {
+		c.e.t.Fatalf("callback %q is not Stockpot's", cbURL)
+	}
+	return c.redirect(strings.TrimPrefix(cbURL, identityOrigin+"/api"))
+}
+
+// signIn runs a whole sign-in as u and returns where it ended.
+func (c *client) signIn(u pocketidtest.User) string {
+	c.e.t.Helper()
+	return c.callback(c.e.idp.Authorize(c.startLogin(""), u))
+}
+
+func (c *client) me() Me {
+	c.e.t.Helper()
 	var me Me
-	c.ok(http.MethodPost, finishPath, map[string]any{"ceremonyId": start.CeremonyId, "credential": cred, "name": "Test key"}, &me)
+	c.ok(http.MethodGet, "/v1/me", nil, &me)
 	return me
 }
 
-func (c *client) create(start CeremonyStart) json.RawMessage {
-	c.e.t.Helper()
-	opts, _ := json.Marshal(start.Options)
-	cred, err := c.auth.Create(opts)
-	if err != nil {
-		c.e.t.Fatal(err)
-	}
-	return cred
-}
-
-func (c *client) login() *httptest.ResponseRecorder {
-	c.e.t.Helper()
-	var start CeremonyStart
-	c.ok(http.MethodPost, "/v1/auth/login/begin", nil, &start)
-	opts, _ := json.Marshal(start.Options)
-	cred, err := c.auth.Get(opts)
-	if err != nil {
-		c.e.t.Fatal(err)
-	}
-	return c.do(http.MethodPost, "/v1/auth/login/finish", map[string]any{"ceremonyId": start.CeremonyId, "credential": cred})
-}
-
+// setupAdmin signs in an admin who starts the family "Home".
 func (e *env) setupAdmin() (*client, Me) {
+	e.t.Helper()
 	admin := e.client()
-	me := admin.enroll("/v1/setup/begin", map[string]any{"token": setupToken, "displayName": "AJ", "householdName": "Home"}, "/v1/setup/finish")
+	if loc := admin.signIn(person("AJ", adminsGroup)); loc != "/" {
+		e.t.Fatalf("admin sign-in ended at %q", loc)
+	}
+	var me Me
+	admin.ok(http.MethodPost, "/v1/households", map[string]any{"name": "Home"}, &me)
 	return admin, me
+}
+
+// user signs in a new member of the users group (no family yet).
+func (e *env) user(name string) *client {
+	e.t.Helper()
+	c := e.client()
+	if loc := c.signIn(person(name, usersGroup)); loc != "/" {
+		e.t.Fatalf("sign-in ended at %q", loc)
+	}
+	return c
+}
+
+// joined signs in a new user and joins them with an invite code.
+func (e *env) joined(name, code string) (*client, Me) {
+	e.t.Helper()
+	c := e.user(name)
+	var me Me
+	c.ok(http.MethodPost, "/v1/invites/join", map[string]any{"code": code}, &me)
+	return c, me
 }
 
 func (e *env) auditCount(action string) int {
@@ -186,86 +256,193 @@ func (e *env) invite(c *client, role string) InviteCreated {
 	return inv
 }
 
-func TestSetupLoginAndLogout(t *testing.T) {
+func loginErrorOf(t *testing.T, loc string) string {
+	t.Helper()
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != "/login" {
+		t.Fatalf("redirect %q is not /login", loc)
+	}
+	return u.Query().Get("error")
+}
+
+func TestSignInAndLogout(t *testing.T) {
 	e := newEnv(t)
 	anon := e.client()
 
-	var st SetupStatus
-	anon.ok(http.MethodGet, "/v1/setup", nil, &st)
-	if !st.Needed || !st.TokenConfigured {
-		t.Fatalf("setup status %+v", st)
-	}
-	anon.fail(http.MethodPost, "/v1/setup/begin", map[string]any{"token": "wrong", "displayName": "AJ", "householdName": "Home"}, http.StatusForbidden, "setup_token_invalid")
-	if e.auditCount("auth.setup.token_rejected") != 1 {
-		t.Fatal("rejected setup token not audited")
+	var meta Meta
+	anon.ok(http.MethodGet, "/v1/meta", nil, &meta)
+	if !meta.SignIn.Configured || !meta.SignIn.SignupConfigured || meta.SignIn.AccountUrl == nil || *meta.SignIn.AccountUrl != e.idp.Issuer+"/settings/account" {
+		t.Fatalf("meta sign-in %+v", meta.SignIn)
 	}
 
-	admin, me := e.setupAdmin()
-	if me.User.Status != UserStatusActive || me.User.SystemRole != SystemRoleAdmin || len(me.Households) != 1 ||
-		me.Households[0].Role != HouseholdRoleOwner || me.ActiveHouseholdId == nil || *me.ActiveHouseholdId != me.Households[0].HouseholdId {
-		t.Fatalf("after setup: %+v", me)
+	// Not in a Stockpot group: no account, no session.
+	outsider := e.client()
+	if code := loginErrorOf(t, outsider.signIn(person("Out", "other"))); code != "not_in_group" || outsider.cookie != "" {
+		t.Fatalf("outsider: %q, cookie %q", code, outsider.cookie)
 	}
-	if admin.cookie == "" {
-		t.Fatal("setup set no session cookie")
+	if e.auditCount("auth.login.denied") != 1 {
+		t.Fatal("denied sign-in not audited")
 	}
-	anon.ok(http.MethodGet, "/v1/setup", nil, &st)
-	if st.Needed {
-		t.Fatal("setup still needed")
-	}
-	// Setup is one-shot, even with the right token.
-	e.client().fail(http.MethodPost, "/v1/setup/begin", map[string]any{"token": setupToken, "displayName": "X", "householdName": "Y"}, http.StatusConflict, "setup_unavailable")
 
-	// The session works, then logout ends it.
-	admin.ok(http.MethodGet, "/v1/me", nil, &me)
+	// The admins group makes an admin, with no family yet.
+	ajID := person("AJ", adminsGroup)
+	admin := e.client()
+	if loc := admin.signIn(ajID); loc != "/" {
+		t.Fatalf("ended at %q", loc)
+	}
+	me := admin.me()
+	if me.User.Status != UserStatusActive || me.User.SystemRole != SystemRoleAdmin || me.User.DisplayName != "AJ" ||
+		len(me.Households) != 0 || me.ActiveHouseholdId != nil {
+		t.Fatalf("after first sign-in: %+v", me)
+	}
+
+	// Logout ends the session.
 	admin.ok(http.MethodPost, "/v1/auth/logout", nil, nil)
 	if admin.cookie != "" {
 		t.Fatal("logout did not clear the cookie")
 	}
 	admin.fail(http.MethodGet, "/v1/me", nil, http.StatusUnauthorized, "unauthenticated")
 
-	// Signing back in with the passkey.
-	if rec := admin.login(); rec.Code != http.StatusOK {
-		t.Fatalf("login = %d: %s", rec.Code, rec.Body)
+	// Signing back in finds the same user; the name follows Pocket ID, and
+	// returnTo is kept when it's a same-origin path.
+	ajID.Name = "AJ Amadi"
+	if loc := admin.callback(e.idp.Authorize(admin.startLogin("/invite?x=1"), ajID)); loc != "/invite?x=1" {
+		t.Fatalf("returnTo: ended at %q", loc)
 	}
-	admin.ok(http.MethodGet, "/v1/me", nil, &me)
-	for action, want := range map[string]int{"auth.setup.complete": 1, "auth.passkey.add": 1, "auth.login": 1, "auth.logout": 1} {
+	again := admin.me()
+	if again.User.Id != me.User.Id || again.User.DisplayName != "AJ Amadi" {
+		t.Fatalf("second sign-in: %+v", again.User)
+	}
+	for _, bad := range []string{"https://evil.test/", "//evil.test", "/\\evil.test", "invite"} {
+		c := e.client()
+		if loc := c.callback(e.idp.Authorize(c.startLogin(bad), person("X", usersGroup))); loc != "/" {
+			t.Errorf("returnTo %q ended at %q", bad, loc)
+		}
+	}
+	for action, want := range map[string]int{"user.create": 5, "auth.login": 6, "auth.logout": 1, "user.update": 1} {
 		if got := e.auditCount(action); got != want {
 			t.Errorf("audit %s: %d rows, want %d", action, got, want)
 		}
 	}
 }
 
-func TestLoginRejections(t *testing.T) {
+func TestSignInFailures(t *testing.T) {
 	e := newEnv(t)
-	admin, _ := e.setupAdmin()
+	c := e.client()
 
-	// A ceremony is single use.
-	var start CeremonyStart
-	admin.ok(http.MethodPost, "/v1/auth/login/begin", nil, &start)
-	opts, _ := json.Marshal(start.Options)
-	cred, _ := admin.auth.Get(opts)
-	body := map[string]any{"ceremonyId": start.CeremonyId, "credential": cred}
-	admin.ok(http.MethodPost, "/v1/auth/login/finish", body, nil)
-	admin.fail(http.MethodPost, "/v1/auth/login/finish", body, http.StatusBadRequest, "ceremony_expired")
-
-	// A passkey this server never saw.
-	stranger := e.client()
-	_, _ = stranger.auth.Create(mustJSON(t, map[string]any{"challenge": "AAAA", "rp": map[string]any{"id": "stockpot.test"}, "user": map[string]any{"id": "c3RyYW5nZXI"}}))
-	if rec := stranger.login(); rec.Code != http.StatusUnauthorized || decodeProblem(t, rec).Code != "passkey_rejected" {
-		t.Fatalf("unknown passkey: %d %s", rec.Code, rec.Body)
+	// A callback is single use, and an unknown state is refused.
+	cb := e.idp.Authorize(c.startLogin(""), person("Sam", usersGroup))
+	c.callback(cb)
+	if code := loginErrorOf(t, e.client().callback(cb)); code != "ceremony_expired" {
+		t.Fatalf("replayed callback: %q", code)
+	}
+	if code := loginErrorOf(t, c.redirect("/v1/auth/callback?code=x&state="+uuid.NewString())); code != "ceremony_expired" {
+		t.Fatalf("unknown state: %q", code)
+	}
+	// Pocket ID says no.
+	if code := loginErrorOf(t, c.redirect("/v1/auth/callback?error=access_denied&state=x")); code != "access_denied" {
+		t.Fatalf("access_denied: %q", code)
+	}
+	// A code Pocket ID won't redeem, and Pocket ID failing.
+	u, _ := url.Parse(e.idp.Authorize(c.startLogin(""), person("Kim", usersGroup)))
+	q := u.Query()
+	q.Set("code", "forged")
+	if code := loginErrorOf(t, c.redirect("/v1/auth/callback?"+q.Encode())); code != "signin_rejected" {
+		t.Fatalf("forged code: %q", code)
+	}
+	e.idp.FailToken = http.StatusInternalServerError
+	loc := c.callback(e.idp.Authorize(c.startLogin("/kitchen"), person("Lee", usersGroup)))
+	if code := loginErrorOf(t, loc); code != "idp_unavailable" || !strings.Contains(loc, "next=%2Fkitchen") {
+		t.Fatalf("Pocket ID down: %q", loc)
+	}
+	if e.auditCount("auth.login.failed") != 1 {
+		t.Fatalf("failed sign-ins audited %d times", e.auditCount("auth.login.failed"))
 	}
 
-	// No user verification.
-	admin.auth.SkipUV = true
-	if rec := admin.login(); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("login without UV = %d", rec.Code)
+	// Without a configured client the sign-in page explains.
+	off := newEnvWith(t, envOptions{noSignIn: true})
+	if code := loginErrorOf(t, off.client().redirect("/v1/auth/login")); code != "signin_not_configured" {
+		t.Fatalf("not configured: %q", code)
 	}
-	if e.auditCount("auth.login.failed") != 2 {
-		t.Fatalf("failed logins audited %d times", e.auditCount("auth.login.failed"))
+	var meta Meta
+	off.client().ok(http.MethodGet, "/v1/meta", nil, &meta)
+	if meta.SignIn.Configured || meta.SignIn.AccountUrl != nil {
+		t.Fatalf("meta %+v", meta.SignIn)
 	}
 }
 
-func TestInviteApprovalFlow(t *testing.T) {
+func TestOldAdminIsClaimed(t *testing.T) {
+	e := newEnv(t)
+	// An admin and their family from the passkey days.
+	var oldAdmin, home uuid.UUID
+	err := e.pool.QueryRow(t.Context(), `WITH u AS (
+			INSERT INTO app_user (id, display_name, status, system_role) VALUES (gen_random_uuid(), 'Old AJ', 'active', 'admin') RETURNING id),
+		h AS (INSERT INTO household (id, name, created_by) SELECT gen_random_uuid(), 'Home', id FROM u RETURNING id, created_by)
+		INSERT INTO membership (user_id, household_id, role) SELECT created_by, id, 'owner' FROM h RETURNING user_id, household_id`).Scan(&oldAdmin, &home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A plain user doesn't claim it.
+	if me := e.user("Sam").me(); me.User.Id == oldAdmin {
+		t.Fatal("a user claimed the old admin")
+	}
+	admin := e.client()
+	admin.signIn(person("AJ", adminsGroup, usersGroup))
+	me := admin.me()
+	if me.User.Id != oldAdmin || me.User.DisplayName != "AJ" || me.ActiveHouseholdId == nil || *me.ActiveHouseholdId != home ||
+		me.Households[0].Role != HouseholdRoleOwner {
+		t.Fatalf("claimed admin %+v", me)
+	}
+	if e.auditCount("auth.link.claim_admin") != 1 {
+		t.Fatal("claim not audited")
+	}
+	// A second admin is someone new.
+	other := e.client()
+	other.signIn(person("Co-admin", adminsGroup))
+	if other.me().User.Id == oldAdmin {
+		t.Fatal("second admin got the old account too")
+	}
+}
+
+func TestGroupsSetTheRole(t *testing.T) {
+	e := newEnv(t)
+	who := person("Robin", usersGroup, adminsGroup)
+	c := e.client()
+	c.signIn(who)
+	if c.me().User.SystemRole != SystemRoleAdmin {
+		t.Fatal("admins group did not make an admin")
+	}
+	c.ok(http.MethodGet, "/v1/admin/users", nil, nil)
+	who.Groups = []string{usersGroup}
+	c.signIn(who)
+	if c.me().User.SystemRole != SystemRoleUser {
+		t.Fatal("leaving the admins group kept admin")
+	}
+	c.fail(http.MethodGet, "/v1/admin/users", nil, http.StatusForbidden, "forbidden")
+	if e.auditCount("user.role.change") != 1 {
+		t.Fatal("role change not audited")
+	}
+}
+
+func TestStartFamily(t *testing.T) {
+	e := newEnv(t)
+	c := e.user("Ana")
+	c.fail(http.MethodGet, "/v1/household/members", nil, http.StatusConflict, "no_household")
+	c.fail(http.MethodPost, "/v1/households", map[string]any{"name": "  "}, http.StatusUnprocessableEntity, "invalid_value")
+	var me Me
+	c.ok(http.MethodPost, "/v1/households", map[string]any{"name": " The   Parks "}, &me)
+	if len(me.Households) != 1 || me.Households[0].Name != "The Parks" || me.Households[0].Role != HouseholdRoleOwner ||
+		me.ActiveHouseholdId == nil || *me.ActiveHouseholdId != me.Households[0].HouseholdId {
+		t.Fatalf("after start %+v", me)
+	}
+	if got := c.me(); got.ActiveHouseholdId == nil {
+		t.Fatal("new family not active for the session")
+	}
+	c.fail(http.MethodPost, "/v1/households", map[string]any{"name": "Second"}, http.StatusConflict, "has_family")
+	e.client().fail(http.MethodPost, "/v1/households", map[string]any{"name": "X"}, http.StatusUnauthorized, "unauthenticated")
+}
+
+func TestInviteJoinAndSignupLinks(t *testing.T) {
 	e := newEnv(t)
 	admin, adminMe := e.setupAdmin()
 	inv := e.invite(admin, "member")
@@ -273,85 +450,72 @@ func TestInviteApprovalFlow(t *testing.T) {
 		t.Fatalf("invite %+v", inv)
 	}
 
-	guest := e.client()
+	anon := e.client()
 	var info InviteInfo
-	guest.ok(http.MethodPost, "/v1/invites/inspect", map[string]any{"code": inv.Code}, &info)
+	anon.ok(http.MethodPost, "/v1/invites/inspect", map[string]any{"code": inv.Code}, &info)
 	if info.HouseholdName != "Home" || info.Role != HouseholdRoleMember {
 		t.Fatalf("invite info %+v", info)
 	}
-	me := guest.enroll("/v1/invites/accept/begin", map[string]any{"code": inv.Code, "displayName": "Sam"}, "/v1/invites/accept/finish")
-	if me.User.Status != UserStatusPending {
-		t.Fatalf("invited user status %s", me.User.Status)
+
+	// New to Pocket ID: a one-use signup link into the users group, valid
+	// at most a day. Asking again replaces the link.
+	var link SignupLink
+	anon.ok(http.MethodPost, "/v1/invites/signup", map[string]any{"code": inv.Code}, &link)
+	if !strings.HasPrefix(link.Url, e.idp.Issuer+"/st/tok-") || time.Until(link.ExpiresAt) > 24*time.Hour+time.Minute {
+		t.Fatalf("signup link %+v", link)
 	}
-	// Single use.
+	anon.ok(http.MethodPost, "/v1/invites/signup", map[string]any{"code": inv.Code}, &link)
+	toks := e.idp.SignupTokens()
+	if len(toks) != 2 || !toks[0].Deleted || toks[1].Deleted || toks[1].UseLimit != 1 ||
+		len(toks[1].Groups) != 1 || toks[1].Groups[0] != pocketidtest.UsersGroupID || toks[1].TTL > 24*time.Hour {
+		t.Fatalf("signup tokens %+v", toks)
+	}
+	anon.fail(http.MethodPost, "/v1/invites/signup", map[string]any{"code": "nope"}, http.StatusGone, "invite_invalid")
+
+	// They sign up, sign in and join; the link is deleted and the invite used.
+	guest, me := e.joined("Sam", inv.Code)
+	if me.User.Status != UserStatusActive || len(me.Households) != 1 || *me.ActiveHouseholdId != *adminMe.ActiveHouseholdId ||
+		me.Households[0].Role != HouseholdRoleMember {
+		t.Fatalf("joined %+v", me)
+	}
+	if toks := e.idp.SignupTokens(); !toks[1].Deleted {
+		t.Fatal("used invite's signup link not deleted")
+	}
 	e.client().fail(http.MethodPost, "/v1/invites/inspect", map[string]any{"code": inv.Code}, http.StatusGone, "invite_invalid")
-
-	// Pending: may see their account and sign out, nothing else.
-	guest.ok(http.MethodGet, "/v1/me", nil, nil)
-	guest.ok(http.MethodGet, "/v1/me/sessions", nil, nil)
-	guest.fail(http.MethodGet, "/v1/me/passkeys", nil, http.StatusForbidden, "forbidden")
+	guest.fail(http.MethodPost, "/v1/invites/join", map[string]any{"code": inv.Code}, http.StatusGone, "invite_invalid")
+	// Members can't invite.
 	guest.fail(http.MethodPost, "/v1/invites", map[string]any{"role": "member"}, http.StatusForbidden, "forbidden")
 
-	var pending []AdminUser
-	admin.ok(http.MethodGet, "/v1/admin/users?status=pending", nil, &pending)
-	if len(pending) != 1 || pending[0].DisplayName != "Sam" || len(pending[0].Households) != 1 {
-		t.Fatalf("pending users %+v", pending)
+	// Revoking deletes the invite's link too.
+	inv2 := e.invite(admin, "owner")
+	anon.ok(http.MethodPost, "/v1/invites/signup", map[string]any{"code": inv2.Code}, &link)
+	admin.ok(http.MethodDelete, "/v1/invites/"+inv2.Invite.Id.String(), nil, nil)
+	if toks := e.idp.SignupTokens(); !toks[len(toks)-1].Deleted {
+		t.Fatal("revoked invite's signup link not deleted")
 	}
-	var approved AdminUser
-	admin.ok(http.MethodPost, "/v1/admin/users/"+me.User.Id.String()+"/approve", nil, &approved)
-	if approved.Status != UserStatusActive || approved.ApprovedBy == nil || *approved.ApprovedBy != adminMe.User.Id {
-		t.Fatalf("approved %+v", approved)
-	}
-	admin.fail(http.MethodPost, "/v1/admin/users/"+me.User.Id.String()+"/approve", nil, http.StatusConflict, "not_pending")
+	admin.fail(http.MethodDelete, "/v1/invites/"+inv2.Invite.Id.String(), nil, http.StatusGone, "invite_invalid")
 
-	// Approved: the same session now works as a user.
-	guest.ok(http.MethodGet, "/v1/me/passkeys", nil, nil)
-	// Members can't invite; owners can.
-	guest.fail(http.MethodPost, "/v1/invites", map[string]any{"role": "member"}, http.StatusForbidden, "forbidden")
-
-	// Disabling signs them out everywhere.
-	admin.ok(http.MethodPatch, "/v1/admin/users/"+me.User.Id.String(), map[string]any{"status": "disabled"}, nil)
-	guest.fail(http.MethodGet, "/v1/me", nil, http.StatusUnauthorized, "unauthenticated")
-	if rec := guest.login(); rec.Code != http.StatusForbidden || decodeProblem(t, rec).Code != "account_disabled" {
-		t.Fatalf("disabled login: %d %s", rec.Code, rec.Body)
-	}
-	for _, a := range []string{"invite.create", "invite.accept", "user.approve", "user.disable", "auth.login.denied"} {
-		if e.auditCount(a) != 1 {
-			t.Errorf("audit %s: %d rows", a, e.auditCount(a))
-		}
-	}
-}
-
-func TestInviteWithoutApprovalAndReject(t *testing.T) {
-	e := newEnv(t)
-	admin, _ := e.setupAdmin()
-
-	// Rejected users are disabled and signed out.
-	inv := e.invite(admin, "member")
-	guest := e.client()
-	me := guest.enroll("/v1/invites/accept/begin", map[string]any{"code": inv.Code, "displayName": "Pat"}, "/v1/invites/accept/finish")
-	admin.ok(http.MethodPost, "/v1/admin/users/"+me.User.Id.String()+"/reject", nil, nil)
-	guest.fail(http.MethodGet, "/v1/me", nil, http.StatusUnauthorized, "unauthenticated")
-
-	if err := settings.SetValue(e.t.Context(), e.store, identity.InviteRequiresApproval, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	inv = e.invite(admin, "owner")
-	owner := e.client()
-	me = owner.enroll("/v1/invites/accept/begin", map[string]any{"code": inv.Code, "displayName": "Kim"}, "/v1/invites/accept/finish")
-	if me.User.Status != UserStatusActive || me.Households[0].Role != HouseholdRoleOwner {
-		t.Fatalf("auto-approved owner %+v", me)
-	}
 	// Owners invite to their household and see its invites.
+	inv3 := e.invite(admin, "owner")
+	owner, _ := e.joined("Kim", inv3.Code)
 	e.invite(owner, "member")
 	var invs []Invite
 	owner.ok(http.MethodGet, "/v1/invites", nil, &invs)
-	if len(invs) != 3 {
-		t.Fatalf("owner sees %d invites, want 3", len(invs))
+	if len(invs) != 4 {
+		t.Fatalf("owner sees %d invites, want 4", len(invs))
 	}
 	owner.fail(http.MethodGet, "/v1/invites?all=true", nil, http.StatusForbidden, "forbidden")
-	owner.ok(http.MethodDelete, "/v1/invites/"+invs[0].Id.String(), nil, nil)
-	owner.fail(http.MethodDelete, "/v1/invites/"+invs[0].Id.String(), nil, http.StatusGone, "invite_invalid")
+	for _, a := range []string{"invite.create", "invite.accept", "invite.signup_link", "invite.revoke"} {
+		if e.auditCount(a) == 0 {
+			t.Errorf("audit %s missing", a)
+		}
+	}
+
+	// Without an API key, invites can't make signup links.
+	off := newEnvWith(t, envOptions{noSignups: true})
+	offAdmin, _ := off.setupAdmin()
+	offInv := off.invite(offAdmin, "member")
+	off.client().fail(http.MethodPost, "/v1/invites/signup", map[string]any{"code": offInv.Code}, http.StatusServiceUnavailable, "signup_not_configured")
 }
 
 func TestHouseholdsAndJoin(t *testing.T) {
@@ -359,12 +523,8 @@ func TestHouseholdsAndJoin(t *testing.T) {
 	admin, adminMe := e.setupAdmin()
 	home := *adminMe.ActiveHouseholdId
 
-	// A second household, owned by a new user.
-	if err := settings.SetValue(e.t.Context(), e.store, identity.InviteRequiresApproval, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	other := e.client()
-	other.enroll("/v1/invites/accept/begin", map[string]any{"code": e.invite(admin, "member").Code, "displayName": "Lee"}, "/v1/invites/accept/finish")
+	// A second household; someone already in one joins it too.
+	other, _ := e.joined("Lee", e.invite(admin, "member").Code)
 	cabinID := e.createHousehold(t, "Cabin")
 
 	// Admins may invite to any household.
@@ -379,8 +539,7 @@ func TestHouseholdsAndJoin(t *testing.T) {
 	if *me.ActiveHouseholdId != home {
 		t.Fatal("switch did not stick")
 	}
-	other.ok(http.MethodGet, "/v1/me", nil, &me)
-	if *me.ActiveHouseholdId != home {
+	if me = other.me(); *me.ActiveHouseholdId != home {
 		t.Fatal("active household not kept by the session")
 	}
 	// Not a member: 404.
@@ -402,47 +561,70 @@ func (e *env) createHousehold(t *testing.T, name string) uuid.UUID {
 	return id
 }
 
-func TestPasskeysAndSessions(t *testing.T) {
+func TestDisablingAndRemovingUsers(t *testing.T) {
 	e := newEnv(t)
-	admin, _ := e.setupAdmin()
+	admin, adminMe := e.setupAdmin()
+	samID := person("Sam", usersGroup)
+	sam := e.client()
+	sam.signIn(samID)
+	sam.ok(http.MethodPost, "/v1/invites/join", map[string]any{"code": e.invite(admin, "member").Code}, nil)
+	samMe := sam.me()
 
-	var keys []Passkey
-	admin.ok(http.MethodGet, "/v1/me/passkeys", nil, &keys)
-	if len(keys) != 1 || !keys[0].Synced {
-		t.Fatalf("passkeys %+v", keys)
+	// Disabling signs them out everywhere, and Pocket ID can't sign them back in.
+	admin.ok(http.MethodPatch, "/v1/admin/users/"+samMe.User.Id.String(), map[string]any{"status": "disabled"}, nil)
+	sam.fail(http.MethodGet, "/v1/me", nil, http.StatusUnauthorized, "unauthenticated")
+	if code := loginErrorOf(t, sam.signIn(samID)); code != "account_disabled" {
+		t.Fatalf("disabled sign-in: %q", code)
 	}
-	admin.fail(http.MethodDelete, "/v1/me/passkeys/"+keys[0].Id, nil, http.StatusConflict, "last_passkey")
+	admin.ok(http.MethodPatch, "/v1/admin/users/"+samMe.User.Id.String(), map[string]any{"status": "active"}, nil)
+	sam.signIn(samID)
 
-	// Add a second passkey, then remove the first.
-	var start CeremonyStart
-	admin.ok(http.MethodPost, "/v1/me/passkeys/begin", nil, &start)
-	if ex, _ := start.Options["excludeCredentials"].([]any); len(ex) != 1 {
-		t.Fatalf("existing passkey not excluded: %v", start.Options["excludeCredentials"])
+	// An account from before Pocket ID shows as such and can be removed from
+	// its family; its seat frees up.
+	var oldID uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `WITH u AS (
+			INSERT INTO app_user (id, display_name, status, system_role) VALUES (gen_random_uuid(), 'Old Pat', 'active', 'user') RETURNING id)
+		INSERT INTO membership (user_id, household_id, role) SELECT id, $1, 'member' FROM u RETURNING user_id`, *adminMe.ActiveHouseholdId).Scan(&oldID); err != nil {
+		t.Fatal(err)
 	}
-	admin.ok(http.MethodPost, "/v1/me/passkeys/finish", map[string]any{"ceremonyId": start.CeremonyId, "credential": admin.create(start), "name": "Laptop"}, nil)
-	admin.ok(http.MethodGet, "/v1/me/passkeys", nil, &keys)
-	if len(keys) != 2 || keys[1].Name != "Laptop" {
-		t.Fatalf("passkeys %+v", keys)
+	var users []AdminUser
+	admin.ok(http.MethodGet, "/v1/admin/users", nil, &users)
+	linked := map[string]bool{}
+	for _, u := range users {
+		linked[u.DisplayName] = u.PocketId
 	}
-	// Rename: trimmed, validated, only the caller's own keys.
-	admin.ok(http.MethodPatch, "/v1/me/passkeys/"+keys[1].Id, map[string]any{"name": "  Work   laptop "}, nil)
-	admin.fail(http.MethodPatch, "/v1/me/passkeys/"+keys[1].Id, map[string]any{"name": " "}, http.StatusUnprocessableEntity, "invalid_value")
-	admin.fail(http.MethodPatch, "/v1/me/passkeys/nope", map[string]any{"name": "X"}, http.StatusNotFound, "not_found")
-	admin.ok(http.MethodGet, "/v1/me/passkeys", nil, &keys)
-	if keys[1].Name != "Work laptop" {
-		t.Fatalf("renamed passkey %+v", keys[1])
+	if !linked["AJ"] || !linked["Sam"] || linked["Old Pat"] {
+		t.Fatalf("pocketId flags %v", linked)
 	}
-	admin.ok(http.MethodDelete, "/v1/me/passkeys/"+keys[0].Id, nil, nil)
-	if rec := admin.login(); rec.Code != http.StatusOK { // signs in with the newest (kept) key
-		t.Fatalf("login with remaining key = %d", rec.Code)
+	var removed AdminUser
+	admin.ok(http.MethodPost, "/v1/admin/users/"+oldID.String()+"/remove", nil, &removed)
+	if removed.Status != UserStatusDisabled || len(removed.Households) != 0 {
+		t.Fatalf("removed %+v", removed)
 	}
+	var members []HouseholdMember
+	admin.ok(http.MethodGet, "/v1/household/members", nil, &members)
+	if len(members) != 2 {
+		t.Fatalf("members after removal %+v", members)
+	}
+	admin.fail(http.MethodPost, "/v1/admin/users/"+samMe.User.Id.String()+"/remove", nil, http.StatusConflict, "user_linked")
+	admin.fail(http.MethodPost, "/v1/admin/users/"+uuid.NewString()+"/remove", nil, http.StatusNotFound, "not_found")
+	sam.fail(http.MethodPost, "/v1/admin/users/"+oldID.String()+"/remove", nil, http.StatusForbidden, "forbidden")
+	for _, a := range []string{"user.disable", "user.enable", "user.remove", "auth.login.denied"} {
+		if e.auditCount(a) != 1 {
+			t.Errorf("audit %s: %d rows", a, e.auditCount(a))
+		}
+	}
+}
+
+func TestSessions(t *testing.T) {
+	e := newEnv(t)
+	ajID := person("AJ", adminsGroup)
+	admin := e.client()
+	admin.signIn(ajID)
 
 	// Two sessions; revoke the other one.
 	phone := e.client()
-	phone.auth = admin.auth
-	if rec := phone.login(); rec.Code != http.StatusOK {
-		t.Fatal(rec.Body)
-	}
+	phone.signIn(ajID)
 	var sessions []Session
 	admin.ok(http.MethodGet, "/v1/me/sessions", nil, &sessions)
 	var other Session
@@ -454,13 +636,12 @@ func TestPasskeysAndSessions(t *testing.T) {
 			other = s
 		}
 	}
-	if current != 1 || len(sessions) < 2 {
+	if current != 1 || len(sessions) != 2 {
 		t.Fatalf("sessions %+v", sessions)
 	}
-	// Someone else's session id is not found.
-	stranger := e.client()
-	stranger.fail(http.MethodDelete, "/v1/me/sessions/"+other.Id.String(), nil, http.StatusUnauthorized, "unauthenticated")
+	e.client().fail(http.MethodDelete, "/v1/me/sessions/"+other.Id.String(), nil, http.StatusUnauthorized, "unauthenticated")
 	admin.ok(http.MethodDelete, "/v1/me/sessions/"+other.Id.String(), nil, nil)
+	phone.fail(http.MethodGet, "/v1/me", nil, http.StatusUnauthorized, "unauthenticated")
 	if e.auditCount("auth.session.revoke") != 1 {
 		t.Fatal("revoke not audited")
 	}
@@ -489,7 +670,6 @@ func TestSessionExpiry(t *testing.T) {
 func TestLastAdminStays(t *testing.T) {
 	e := newEnv(t)
 	admin, me := e.setupAdmin()
-	admin.fail(http.MethodPatch, "/v1/admin/users/"+me.User.Id.String(), map[string]any{"systemRole": "user"}, http.StatusConflict, "last_admin")
 	admin.fail(http.MethodPatch, "/v1/admin/users/"+me.User.Id.String(), map[string]any{"status": "disabled"}, http.StatusConflict, "last_admin")
 }
 
@@ -498,35 +678,25 @@ func TestLastAdminStays(t *testing.T) {
 func TestAuthzMatrix(t *testing.T) {
 	e := newEnv(t)
 	admin, _ := e.setupAdmin()
-	if err := settings.SetValue(e.t.Context(), e.store, identity.InviteRequiresApproval, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	member := e.client()
-	member.enroll("/v1/invites/accept/begin", map[string]any{"code": e.invite(admin, "member").Code, "displayName": "M"}, "/v1/invites/accept/finish")
-	owner := e.client()
-	owner.enroll("/v1/invites/accept/begin", map[string]any{"code": e.invite(admin, "owner").Code, "displayName": "O"}, "/v1/invites/accept/finish")
-	if err := settings.SetValue(e.t.Context(), e.store, identity.InviteRequiresApproval, true, nil); err != nil {
-		t.Fatal(err)
-	}
-	pending := e.client()
-	pending.enroll("/v1/invites/accept/begin", map[string]any{"code": e.invite(admin, "member").Code, "displayName": "P"}, "/v1/invites/accept/finish")
+	member, _ := e.joined("M", e.invite(admin, "member").Code)
+	owner, _ := e.joined("O", e.invite(admin, "owner").Code)
+	homeless := e.user("H")
 	anon := e.client()
 
 	ops := []struct {
 		method, path string
-		roles        string // callers allowed, of a(dmin) o(wner) m(ember) p(ending) n(obody signed in)
+		roles        string // callers allowed, of a(dmin) o(wner) m(ember) h(no family) n(obody signed in)
 	}{
-		{http.MethodGet, "/v1/setup", "aompn"},
-		{http.MethodGet, "/v1/me", "aomp"},
-		{http.MethodGet, "/v1/me/sessions", "aomp"},
-		{http.MethodGet, "/v1/me/passkeys", "aom"},
-		{http.MethodGet, "/v1/me/onboarding", "aom"},
+		{http.MethodGet, "/v1/meta", "aomhn"},
+		{http.MethodGet, "/v1/me", "aomh"},
+		{http.MethodGet, "/v1/me/sessions", "aomh"},
+		{http.MethodGet, "/v1/me/onboarding", "aomh"},
 		{http.MethodGet, "/v1/invites", "ao"},
 		{http.MethodGet, "/v1/admin/users", "a"},
 		{http.MethodGet, "/v1/admin/households", "a"},
 		{http.MethodGet, "/v1/admin/families", "a"},
 	}
-	callers := map[byte]*client{'a': admin, 'o': owner, 'm': member, 'p': pending, 'n': anon}
+	callers := map[byte]*client{'a': admin, 'o': owner, 'm': member, 'h': homeless, 'n': anon}
 	for _, op := range ops {
 		for k, c := range callers {
 			rec := c.do(op.method, op.path, nil)
@@ -541,13 +711,4 @@ func TestAuthzMatrix(t *testing.T) {
 			}
 		}
 	}
-}
-
-func mustJSON(t *testing.T, v any) []byte {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
 }

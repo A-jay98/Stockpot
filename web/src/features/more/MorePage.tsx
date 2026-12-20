@@ -111,7 +111,7 @@ export function MorePage() {
           asChild
           leading={<UserRound />}
           title={me?.user.displayName ?? 'Profile'}
-          subtitle={isAdmin ? 'Admin · name, passkeys, devices' : 'Name, passkeys, devices'}
+          subtitle={isAdmin ? 'Admin · account, devices' : 'Account, devices'}
           trailing={chevron}
         >
           <Link to="/settings/profile" />

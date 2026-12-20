@@ -7,12 +7,13 @@ info:
     `make gen` to regenerate the Go server and TypeScript types.
 
     Every operation declares `x-roles`, the roles allowed to call it (any one
-    suffices): `public` (no session), `signed_in` (any session, including users
-    still waiting for approval), `user` (an approved user), `household_owner`
-    (an approved user who owns their active household), `admin` (system admin).
+    suffices): `public` (no session), `signed_in` (any session), `user` (an
+    active user), `household_owner` (an active user who owns their active
+    household), `admin` (system admin, from the `stockpot_admins` group).
     The server refuses to start if an operation lacks it.
 
-    Sessions are an opaque `__Host-stockpot_session` cookie. A request that
+    People sign in with Pocket ID (OIDC); Stockpot then keeps its own session,
+    an opaque `__Host-stockpot_session` cookie. A request that
     needs one and lacks it gets 401 with code `unauthenticated`; public
     operations never answer with that code, so clients redirect to sign-in on
     it alone.
@@ -27,13 +28,13 @@ tags:
   - name: admin
     description: Admin panel (system admins only).
   - name: auth
-    description: First-run setup, passkey sign-in and sessions.
+    description: Sign-in with Pocket ID and sessions.
   - name: account
-    description: The signed-in user, their households, sessions and passkeys.
+    description: The signed-in user, their households and sessions.
   - name: invites
     description: Household invites.
   - name: admin-users
-    description: User approval and management (admin).
+    description: User management (admin).
   - name: llm
     description: LLM gateway administration (providers, keys, quota, usage).
   - name: inventory
@@ -1161,7 +1162,7 @@ paths:
       operationId: listAdminAudit
       summary: Audit events, newest first
       description: |
-        Who changed what: sign-ins, approvals, setting and job changes, and
+        Who changed what: sign-ins, setting and job changes, and
         (from M1) every data change. Keyset-paginated with `cursor`.
       tags: [admin]
       x-roles: [admin]
@@ -1261,92 +1262,68 @@ paths:
           $ref: "#/components/responses/Problem"
   # --- end admin panel -------------------------------------------------------
   # --- identity (m0-2) ---
-  /v1/setup:
+  /v1/auth/login:
     get:
-      operationId: getSetupStatus
-      summary: Whether the first admin still has to be claimed
-      tags: [auth]
-      x-roles: [public]
-      responses:
-        "200":
-          description: Setup status
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SetupStatus"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/setup/begin:
-    post:
-      operationId: beginSetup
-      summary: Check the admin setup token and start enrolling the first admin's passkey
-      tags: [auth]
-      x-roles: [public]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetupBegin"
-      responses:
-        "200":
-          description: Passkey creation options
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CeremonyStart"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/setup/finish:
-    post:
-      operationId: finishSetup
-      summary: Create the first admin and household, and sign in
-      tags: [auth]
-      x-roles: [public]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CeremonyFinish"
-      responses:
-        "201":
-          $ref: "#/components/responses/SignedIn"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/auth/login/begin:
-    post:
-      operationId: beginLogin
-      summary: Start a passkey sign-in
-      tags: [auth]
-      x-roles: [public]
-      responses:
-        "200":
-          description: Passkey request options
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CeremonyStart"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/auth/login/finish:
-    post:
-      operationId: finishLogin
-      summary: Verify the passkey and sign in
+      operationId: login
+      summary: Start signing in with Pocket ID (a browser navigation)
       description: |
-        Users waiting for approval are signed in too; they can only read their
-        account (status `pending`) and sign out.
+        Redirects to Pocket ID. After the passkey there, Pocket ID sends the
+        browser to /v1/auth/callback, which ends at `returnTo`. Also Pocket
+        ID's launch URL for the Stockpot tile. Without a configured client it
+        redirects to /login with `error=signin_not_configured`.
       tags: [auth]
       x-roles: [public]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CeremonyFinish"
+      parameters:
+        - name: returnTo
+          in: query
+          description: Same-origin path to end at; anything else ends at /.
+          schema:
+            type: string
+            maxLength: 512
       responses:
-        "200":
-          $ref: "#/components/responses/SignedIn"
+        "302":
+          description: To Pocket ID, or to /login with an error
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/auth/callback:
+    get:
+      operationId: authCallback
+      summary: Pocket ID's redirect back; signs in and redirects into the app
+      description: |
+        Exchanges the code (PKCE), checks the ID token and its groups
+        (`stockpot_users` or `stockpot_admins`), and opens a session. Errors
+        redirect to /login with `error=<code>`: `ceremony_expired`,
+        `signin_rejected`, `not_in_group`, `account_disabled`,
+        `idp_unavailable`, `signin_not_configured`, `cancelled`.
+      tags: [auth]
+      x-roles: [public]
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+        - name: state
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: error
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        "302":
+          description: Into the app (signed in) or to /login with an error
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            Set-Cookie:
+              $ref: "#/components/headers/SetCookie"
         default:
           $ref: "#/components/responses/Problem"
   /v1/auth/logout:
@@ -1369,26 +1346,6 @@ paths:
       summary: The signed-in user, their households and the active one
       tags: [account]
       x-roles: [signed_in]
-      responses:
-        "200":
-          description: Account
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Me"
-        default:
-          $ref: "#/components/responses/Problem"
-    patch:
-      operationId: updateMe
-      summary: Change the display name
-      tags: [account]
-      x-roles: [user]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MeUpdate"
       responses:
         "200":
           description: Account
@@ -1471,6 +1428,28 @@ paths:
                   $ref: "#/components/schemas/HouseholdMember"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/households:
+    post:
+      operationId: startFamily
+      summary: Start a family (household) the caller owns
+      description: Only for someone who isn't in a family yet; it becomes their active household.
+      tags: [account]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FamilyCreate"
+      responses:
+        "201":
+          description: Account, with the new household active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/sessions:
     get:
       operationId: listMySessions
@@ -1499,96 +1478,6 @@ paths:
       responses:
         "204":
           description: Revoked
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/me/passkeys:
-    get:
-      operationId: listMyPasskeys
-      summary: The user's passkeys
-      tags: [account]
-      x-roles: [user]
-      responses:
-        "200":
-          description: Passkeys
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Passkey"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/me/passkeys/begin:
-    post:
-      operationId: beginAddPasskey
-      summary: Start adding a passkey
-      tags: [account]
-      x-roles: [user]
-      responses:
-        "200":
-          description: Passkey creation options
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CeremonyStart"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/me/passkeys/finish:
-    post:
-      operationId: finishAddPasskey
-      summary: Store the new passkey
-      tags: [account]
-      x-roles: [user]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CeremonyFinish"
-      responses:
-        "204":
-          description: Added
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/me/passkeys/{passkeyId}:
-    patch:
-      operationId: renameMyPasskey
-      summary: Rename a passkey
-      tags: [account]
-      x-roles: [user]
-      parameters:
-        - name: passkeyId
-          in: path
-          required: true
-          schema:
-            type: string
-            maxLength: 1400
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PasskeyUpdate"
-      responses:
-        "204":
-          description: Renamed
-        default:
-          $ref: "#/components/responses/Problem"
-    delete:
-      operationId: removeMyPasskey
-      summary: Remove a passkey (not the last one)
-      tags: [account]
-      x-roles: [user]
-      parameters:
-        - name: passkeyId
-          in: path
-          required: true
-          schema:
-            type: string
-            maxLength: 1400
-      responses:
-        "204":
-          description: Removed
         default:
           $ref: "#/components/responses/Problem"
   /v1/invites:
@@ -1685,10 +1574,15 @@ paths:
                 $ref: "#/components/schemas/InviteInfo"
         default:
           $ref: "#/components/responses/Problem"
-  /v1/invites/accept/begin:
+  /v1/invites/signup:
     post:
-      operationId: beginAcceptInvite
-      summary: Start creating an account from an invite (passkey enrolment)
+      operationId: inviteSignup
+      summary: A Pocket ID signup link for an invitee without an account
+      description: |
+        One use, valid until the invite expires (at most a day), and the new
+        account lands in `stockpot_users`. Each call replaces the invite's
+        previous link. After signing up the invitee signs in and joins with
+        the invite.
       tags: [invites]
       x-roles: [public]
       requestBody:
@@ -1696,31 +1590,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/InviteAcceptBegin"
+              $ref: "#/components/schemas/InviteCode"
       responses:
         "200":
-          description: Passkey creation options
+          description: The signup link
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CeremonyStart"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/invites/accept/finish:
-    post:
-      operationId: finishAcceptInvite
-      summary: Create the account (pending approval by default) and sign in
-      tags: [invites]
-      x-roles: [public]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CeremonyFinish"
-      responses:
-        "201":
-          $ref: "#/components/responses/SignedIn"
+                $ref: "#/components/schemas/SignupLink"
         default:
           $ref: "#/components/responses/Problem"
   /v1/invites/join:
@@ -1770,8 +1647,11 @@ paths:
   /v1/admin/users/{userId}:
     patch:
       operationId: adminUpdateUser
-      summary: Enable, disable or change the system role of an approved user
-      description: Disabling signs the user out everywhere. One active admin always remains.
+      summary: Enable or disable a user
+      description: |
+        Disabling signs the user out everywhere. One active admin always
+        remains. Admin rights come from the `stockpot_admins` group in Pocket
+        ID, so the system role isn't edited here.
       tags: [admin-users]
       x-roles: [admin]
       parameters:
@@ -1791,34 +1671,21 @@ paths:
                 $ref: "#/components/schemas/AdminUser"
         default:
           $ref: "#/components/responses/Problem"
-  /v1/admin/users/{userId}/approve:
+  /v1/admin/users/{userId}/remove:
     post:
-      operationId: adminApproveUser
-      summary: Approve a pending user
+      operationId: adminRemoveUser
+      summary: Take an account from before Pocket ID out of its families
+      description: |
+        Only for users who never signed in with Pocket ID. Removes their
+        memberships (their families keep the data), disables them and signs
+        them out, so their seat is free for a new invite.
       tags: [admin-users]
       x-roles: [admin]
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
         "200":
-          description: Approved user
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AdminUser"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/admin/users/{userId}/reject:
-    post:
-      operationId: adminRejectUser
-      summary: Reject a pending user (disables them and signs them out)
-      tags: [admin-users]
-      x-roles: [admin]
-      parameters:
-        - $ref: "#/components/parameters/UserId"
-      responses:
-        "200":
-          description: Rejected user
+          description: The removed user
           content:
             application/json:
               schema:
@@ -2422,6 +2289,10 @@ components:
       description: Sets or clears the `__Host-stockpot_session` cookie.
       schema:
         type: string
+    Location:
+      description: Where the browser goes next.
+      schema:
+        type: string
   parameters:
     UserId:
       name: userId
@@ -2475,15 +2346,6 @@ components:
         format: int64
         minimum: 1
   responses:
-    SignedIn:
-      description: Signed in; the session cookie is set
-      headers:
-        Set-Cookie:
-          $ref: "#/components/headers/SetCookie"
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/Me"
     Problem:
       description: Error (RFC 9457 problem document)
       content:
@@ -2514,7 +2376,7 @@ components:
             type: string
     Meta:
       type: object
-      required: [version, tag, commit, serverTime]
+      required: [version, tag, commit, serverTime, signIn]
       properties:
         version:
           type: string
@@ -2529,6 +2391,21 @@ components:
         serverTime:
           type: string
           format: date-time
+        signIn:
+          $ref: "#/components/schemas/SignInInfo"
+    SignInInfo:
+      type: object
+      required: [configured, signupConfigured]
+      properties:
+        configured:
+          type: boolean
+          description: A Pocket ID client is set up.
+        signupConfigured:
+          type: boolean
+          description: Invites can make Pocket ID signup links for people without an account.
+        accountUrl:
+          type: string
+          description: Pocket ID's account page (name, passkeys). Absent when sign-in isn't configured.
     Problem:
       type: object
       description: RFC 9457 problem details.
@@ -3966,67 +3843,14 @@ components:
         value:
           nullable: true
           description: New value, of the setting's kind (null is refused by the setting's validation).
-    SetupStatus:
-      type: object
-      required: [needed, tokenConfigured]
-      properties:
-        needed:
-          type: boolean
-          description: No admin exists yet.
-        tokenConfigured:
-          type: boolean
-          description: The server has an admin setup token to claim it with.
-    SetupBegin:
-      type: object
-      required: [token, displayName, householdName]
-      properties:
-        token:
-          type: string
-          minLength: 1
-          maxLength: 512
-        displayName:
-          $ref: "#/components/schemas/Name"
-        householdName:
-          $ref: "#/components/schemas/Name"
     Name:
       type: string
       minLength: 1
       maxLength: 80
-    CeremonyStart:
-      type: object
-      required: [ceremonyId, options, expiresAt]
-      properties:
-        ceremonyId:
-          type: string
-          format: uuid
-        options:
-          type: object
-          additionalProperties: true
-          description: |
-            WebAuthn `PublicKeyCredentialCreationOptions` (enrolment) or
-            `PublicKeyCredentialRequestOptions` (sign-in) in their JSON form
-            (binary fields base64url).
-        expiresAt:
-          type: string
-          format: date-time
-    CeremonyFinish:
-      type: object
-      required: [ceremonyId, credential]
-      properties:
-        ceremonyId:
-          type: string
-          format: uuid
-        credential:
-          type: object
-          additionalProperties: true
-          description: The `PublicKeyCredential` in its JSON form (`toJSON()`).
-        name:
-          type: string
-          maxLength: 60
-          description: Label for a new passkey, e.g. "iPhone".
     UserStatus:
       type: string
       enum: [pending, active, disabled]
+      description: pending only appears on accounts from the old approval queue.
     SystemRole:
       type: string
       enum: [admin, user]
@@ -4103,12 +3927,6 @@ components:
           type: string
           format: uuid
           description: Absent when the user belongs to no household.
-    MeUpdate:
-      type: object
-      required: [displayName]
-      properties:
-        displayName:
-          $ref: "#/components/schemas/Name"
     Onboarding:
       type: object
       required: [seen, whatsNewSeen, knownUntil, new]
@@ -4142,12 +3960,6 @@ components:
         resetTips:
           type: boolean
           description: Forget every seen tip (not the tour) first.
-    PasskeyUpdate:
-      type: object
-      required: [name]
-      properties:
-        name:
-          $ref: "#/components/schemas/Name"
     HouseholdSwitch:
       type: object
       required: [householdId]
@@ -4178,23 +3990,6 @@ components:
         current:
           type: boolean
           description: The session making this request.
-    Passkey:
-      type: object
-      required: [id, name, createdAt, synced]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        createdAt:
-          type: string
-          format: date-time
-        lastUsedAt:
-          type: string
-          format: date-time
-        synced:
-          type: boolean
-          description: Backed up to a cloud keychain (usable on the user's other devices).
     InviteStatus:
       type: string
       enum: [pending, accepted, revoked, expired]
@@ -4299,42 +4094,41 @@ components:
         expiresAt:
           type: string
           format: date-time
-    InviteAcceptBegin:
-      type: object
-      required: [code, displayName]
-      properties:
-        code:
-          type: string
-          minLength: 1
-          maxLength: 64
-        displayName:
-          $ref: "#/components/schemas/Name"
-        familyName:
-          $ref: "#/components/schemas/Name"
     AdminUser:
       allOf:
         - $ref: "#/components/schemas/User"
         - type: object
-          required: [households]
+          required: [households, pocketId]
           properties:
             households:
               type: array
               items:
                 $ref: "#/components/schemas/HouseholdMembership"
-            approvedAt:
-              type: string
-              format: date-time
-            approvedBy:
-              type: string
-              format: uuid
+            pocketId:
+              type: boolean
+              description: Has signed in with Pocket ID. False for accounts from before it, which can only be removed.
     AdminUserUpdate:
       type: object
       properties:
         status:
           type: string
           enum: [active, disabled]
-        systemRole:
-          $ref: "#/components/schemas/SystemRole"
+    FamilyCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+    SignupLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          description: Pocket ID's signup page for this token.
+        expiresAt:
+          type: string
+          format: date-time
     Household:
       type: object
       required: [id, name, createdAt, memberCount]

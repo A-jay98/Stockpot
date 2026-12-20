@@ -55,19 +55,19 @@ test('a 401 calls the unauthorized handler', async () => {
   expect(handler).toHaveBeenCalledOnce()
 })
 
-test('a 401 from a public endpoint (rejected passkey) does not redirect', async () => {
+test('a 401 from a public endpoint (rejected sign-in) does not redirect', async () => {
   const handler = vi.fn()
   setUnauthorizedHandler(handler)
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
       jsonResponse(
-        { title: 'Unauthorized', status: 401, code: 'passkey_rejected' },
+        { title: 'Unauthorized', status: 401, code: 'signin_rejected' },
         401,
         'application/problem+json',
       ),
     ),
   )
-  await expect(unwrap(api.GET('/health'))).rejects.toMatchObject({ code: 'passkey_rejected' })
+  await expect(unwrap(api.GET('/health'))).rejects.toMatchObject({ code: 'signin_rejected' })
   expect(handler).not.toHaveBeenCalled()
 })

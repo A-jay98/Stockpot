@@ -5,10 +5,9 @@ import { ApiError } from '../../api/problem'
 import type { components } from '../../api/schema'
 import { db } from '../../offline/db'
 import { resetReplica, syncNow } from '../../offline/sync'
-import { createPasskey, getPasskey } from './webauthn'
 
 export type Me = components['schemas']['Me']
-type CeremonyStart = components['schemas']['CeremonyStart']
+export type SignInInfo = components['schemas']['SignInInfo']
 
 export const meKey = ['me'] as const
 
@@ -72,32 +71,59 @@ export function useMe() {
   return useQuery({ queryKey: meKey, queryFn: fetchMe, staleTime: 30_000, networkMode: 'always' })
 }
 
-export function useSetupStatus() {
-  return useQuery({ queryKey: ['setup'], queryFn: () => unwrap(api.GET('/v1/setup')) })
+/** How sign-in is set up on the server (Pocket ID), from /v1/meta. */
+export function useSignInInfo() {
+  return useQuery({
+    queryKey: ['meta'],
+    queryFn: () => unwrap(api.GET('/v1/meta')),
+    select: (m) => m.signIn,
+    staleTime: 5 * 60_000,
+  })
 }
 
-/** Runs a passkey enrolment (begin → browser prompt → finish) and stores the new session. */
-export async function enroll(
-  begin: () => Promise<CeremonyStart>,
-  finish: (body: components['schemas']['CeremonyFinish']) => Promise<Me>,
-) {
-  const start = await begin()
-  const credential = await createPasskey(start.options)
-  return finish({ ceremonyId: start.ceremonyId, credential, name: deviceLabel() })
+/**
+ * Where the sign-in button goes: Stockpot's login endpoint, which redirects to Pocket ID and
+ * back to `next` (a same-origin path) once signed in.
+ */
+export function loginURL(next?: string | null) {
+  const n = isSafeNext(next) && next !== '/' ? `?returnTo=${encodeURIComponent(next)}` : ''
+  return `/api/v1/auth/login${n}`
 }
 
-export async function signInWithPasskey(): Promise<Me> {
-  const start = await unwrap(api.POST('/v1/auth/login/begin'))
-  const credential = await getPasskey(start.options)
-  return unwrap(
-    api.POST('/v1/auth/login/finish', { body: { ceremonyId: start.ceremonyId, credential } }),
-  )
+/** Full navigations out of the app (to Pocket ID); tests replace `go`. */
+export const browser = {
+  go(url: string) {
+    window.location.assign(url)
+  },
 }
 
-/** Where a freshly signed-in user goes. */
-export function homeFor(me: Me, next?: string | null) {
-  if (me.user.status === 'pending') return '/pending'
-  return isSafeNext(next) ? next : '/'
+/** Leaves the app for Pocket ID (a full navigation, not a router push). */
+export function goToSignIn(next?: string | null) {
+  browser.go(loginURL(next))
+}
+
+const PENDING_INVITE = 'stockpot.pendingInvite'
+
+/**
+ * An invite opened before signing in (or signing up at Pocket ID), kept so the invite page can
+ * finish it once they come back signed in. Its code never goes into a URL the server sees.
+ */
+export const pendingInvite = {
+  get(): string | null {
+    try {
+      return localStorage.getItem(PENDING_INVITE)
+    } catch {
+      return null
+    }
+  },
+  set(code: string | null) {
+    try {
+      if (code) localStorage.setItem(PENDING_INVITE, code)
+      else localStorage.removeItem(PENDING_INVITE)
+    } catch {
+      // storage unavailable (private mode): they open the link again instead
+    }
+  },
 }
 
 /** Only same-origin paths: rejects //host, /\\host and anything absolute. */
@@ -129,6 +155,7 @@ export function useSignOut() {
       if (error?.message === 'cancelled') return
       void resetReplica() // the replica is the previous user's data
       lastMe.set(null)
+      pendingInvite.set(null)
       qc.clear()
       void navigate('/login', { replace: true })
     },
@@ -148,20 +175,4 @@ export function useSwitchHousehold() {
       setMe(qc, me)
     },
   })
-}
-
-/** A default passkey label from the platform, e.g. "iPhone" or "Mac". */
-export function deviceLabel() {
-  const ua = navigator.userAgent
-  for (const [re, name] of [
-    [/iPhone/, 'iPhone'],
-    [/iPad/, 'iPad'],
-    [/Android/, 'Android'],
-    [/Mac OS X/, 'Mac'],
-    [/Windows/, 'Windows'],
-    [/Linux/, 'Linux'],
-  ] as const) {
-    if (re.test(ua)) return name
-  }
-  return 'Passkey'
 }

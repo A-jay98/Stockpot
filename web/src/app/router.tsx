@@ -3,9 +3,7 @@ import { adminRoutes } from '../admin/routes'
 import { isPublicPage, setUnauthorizedHandler } from '../api/client'
 import { InvitePage } from '../features/auth/InvitePage'
 import { LoginPage } from '../features/auth/LoginPage'
-import { PendingPage } from '../features/auth/PendingPage'
 import { RequireSession } from '../features/auth/RequireSession'
-import { SetupPage } from '../features/auth/SetupPage'
 import { AddPage, OpenAddSheet } from '../features/capture/AddPage'
 import { CapturePage } from '../features/capture/CapturePage'
 import { CapturesPage } from '../features/capture/CapturesPage'
@@ -51,9 +49,7 @@ export const routes: RouteObject[] = [
     children: [
       ...devRoutes,
       { path: 'login', Component: LoginPage },
-      { path: 'setup', Component: SetupPage },
       { path: 'invite', Component: InvitePage },
-      { path: 'pending', Component: PendingPage },
       // A shared recipe link: readable signed out, the recipe rides in the URL fragment.
       { path: 'r', Component: SharedRecipePage },
       ...legacyRedirects,

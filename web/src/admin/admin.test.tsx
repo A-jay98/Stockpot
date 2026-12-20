@@ -269,6 +269,7 @@ const user = (id: string, over: Partial<AdminUser> = {}): AdminUser => ({
   systemRole: 'user',
   createdAt: '2026-11-20T10:00:00Z',
   households: [],
+  pocketId: true,
   ...over,
 })
 
@@ -277,7 +278,11 @@ const usersBase = {
   'GET /v1/me': () => jsonResponse(adminMe),
   'GET /v1/admin/users': () =>
     jsonResponse([
-      user('u1', { displayName: 'Pat', status: 'pending' }),
+      user('u1', {
+        displayName: 'Pat',
+        pocketId: false,
+        households: [{ householdId: 'h1', name: 'Home', role: 'member', disabled: false }],
+      }),
       user('u2', {
         displayName: 'Sam',
         households: [{ householdId: 'h1', name: 'Home', role: 'owner', disabled: false }],
@@ -288,31 +293,27 @@ const usersBase = {
     jsonResponse([{ id: 'h1', name: 'Home', createdAt: '2026-11-20T10:00:00Z', memberCount: 2 }]),
 }
 
-test('users: approve at once, reject only after confirming', async () => {
+test('users: accounts from before Pocket ID are removed only after confirming', async () => {
   const ue = userEvent.setup()
   const calls = mockApi({
     ...usersBase,
-    'POST /v1/admin/users/u1/approve': () => jsonResponse(user('u1')),
-    'POST /v1/admin/users/u1/reject': () => jsonResponse(user('u1', { status: 'disabled' })),
+    'POST /v1/admin/users/u1/remove': () => jsonResponse(user('u1', { status: 'disabled' })),
   })
   renderApp('/admin/users')
-  const pending = await screen.findByRole('region', { name: 'Waiting for approval (1)' })
-  expect(within(pending).getByText('Pat')).toBeInTheDocument()
-  expect(
-    within(screen.getByRole('table', { name: 'Users' })).getByText('Home (owner)'),
-  ).toBeInTheDocument()
+  const legacy = await screen.findByRole('region', { name: 'Not on Pocket ID yet (1)' })
+  expect(within(legacy).getByText('Pat')).toBeInTheDocument()
+  const table = screen.getByRole('table', { name: 'Users' })
+  expect(within(table).getByText('Home (owner)')).toBeInTheDocument()
+  expect(within(table).getByText('not on Pocket ID')).toBeInTheDocument()
 
-  await ue.click(within(pending).getByRole('button', { name: 'Reject Pat' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Reject Pat?' })
-  expect(calls.some((r) => r.url.endsWith('/reject'))).toBe(false)
-  await ue.click(within(dialog).getByRole('button', { name: 'Reject' }))
-  await vi.waitFor(() => expect(calls.some((r) => r.url.endsWith('/u1/reject'))).toBe(true))
-
-  await ue.click(within(pending).getByRole('button', { name: 'Approve Pat' }))
-  await vi.waitFor(() => expect(calls.some((r) => r.url.endsWith('/u1/approve'))).toBe(true))
+  await ue.click(within(legacy).getByRole('button', { name: 'Remove Pat' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Remove Pat?' })
+  expect(calls.some((r) => r.url.endsWith('/remove'))).toBe(false)
+  await ue.click(within(dialog).getByRole('button', { name: 'Remove' }))
+  await vi.waitFor(() => expect(calls.some((r) => r.url.endsWith('/u1/remove'))).toBe(true))
 })
 
-test('users: manage dialog changes the role and revokes a session', async () => {
+test('users: manage dialog disables an account and revokes a session', async () => {
   const ue = userEvent.setup()
   const patches: unknown[] = []
   let revoked = false
@@ -332,7 +333,7 @@ test('users: manage dialog changes the role and revokes a session', async () => 
       ]),
     'PATCH /v1/admin/users/u2': async (req) => {
       patches.push(await req.json())
-      return jsonResponse(user('u2', { systemRole: 'admin' }))
+      return jsonResponse(user('u2', { status: 'disabled' }))
     },
     'DELETE /v1/admin/sessions/s1': () => {
       revoked = true
@@ -342,8 +343,10 @@ test('users: manage dialog changes the role and revokes a session', async () => 
   renderApp('/admin/users')
   await ue.click(await screen.findByRole('button', { name: 'Manage Sam' }))
   const dialog = await screen.findByRole('dialog', { name: 'Sam' })
-  await ue.click(within(dialog).getByRole('radio', { name: 'Admin' }))
-  await vi.waitFor(() => expect(patches).toEqual([{ systemRole: 'admin' }]))
+  expect(within(dialog).queryByRole('radio', { name: 'Admin' })).not.toBeInTheDocument()
+  await ue.click(within(dialog).getByRole('button', { name: 'Disable account' }))
+  await ue.click(await screen.findByRole('button', { name: 'Disable' }))
+  await vi.waitFor(() => expect(patches).toEqual([{ status: 'disabled' }]))
   await ue.click(await within(dialog).findByRole('button', { name: 'Revoke session s1' }))
   await vi.waitFor(() => expect(revoked).toBe(true))
 })
@@ -451,7 +454,7 @@ test('settings: history lists the changes to one setting', async () => {
   expect(q.get('targetId')).toBe('log.level')
 })
 
-test('users: your own role is locked and your current session has no Revoke', async () => {
+test('users: you cannot disable yourself and your current session has no Revoke', async () => {
   const ue = userEvent.setup()
   mockApi({
     ...usersBase,
@@ -472,7 +475,6 @@ test('users: your own role is locked and your current session has no Revoke', as
   renderApp('/admin/users')
   await ue.click(await screen.findByRole('button', { name: 'Manage AJ' }))
   const dialog = await screen.findByRole('dialog', { name: 'AJ' })
-  expect(within(dialog).getByRole('radio', { name: 'User' })).toBeDisabled()
   expect(await within(dialog).findByText('this session')).toBeInTheDocument()
   expect(
     within(dialog).queryByRole('button', { name: 'Revoke session mine' }),

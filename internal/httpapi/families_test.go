@@ -32,9 +32,11 @@ func TestFamilyAccounts(t *testing.T) {
 	if info.Kind != InviteKindFamily || info.Role != HouseholdRoleOwner {
 		t.Fatalf("info %+v", info)
 	}
-	ben.fail(http.MethodPost, "/v1/invites/accept/begin", map[string]any{"code": fam.Code, "displayName": "Ben"}, http.StatusUnprocessableEntity, "invalid_value")
-	// Active at once (the admin vouched), owner of a new household.
-	me := ben.enroll("/v1/invites/accept/begin", map[string]any{"code": fam.Code, "displayName": "Ben", "familyName": "Ben's place"}, "/v1/invites/accept/finish")
+	ben.signIn(person("Ben", usersGroup))
+	ben.fail(http.MethodPost, "/v1/invites/join", map[string]any{"code": fam.Code}, http.StatusUnprocessableEntity, "invalid_value")
+	// Owner of a new household.
+	var me Me
+	ben.ok(http.MethodPost, "/v1/invites/join", map[string]any{"code": fam.Code, "familyName": "Ben's place"}, &me)
 	if me.User.Status != UserStatusActive || len(me.Households) != 1 || me.Households[0].Name != "Ben's place" ||
 		me.Households[0].Role != HouseholdRoleOwner || *me.ActiveHouseholdId == home || me.MaxPeople != 5 {
 		t.Fatalf("family owner %+v", me)
@@ -51,12 +53,8 @@ func TestFamilyAccounts(t *testing.T) {
 	ben.fail(http.MethodPost, "/v1/invites", map[string]any{"role": "member"}, http.StatusConflict, "household_full")
 	ben.ok(http.MethodDelete, "/v1/invites/"+b.Invite.Id.String(), nil, nil)
 	b = e.invite(ben, "member")
-	ana := e.client()
-	anaMe := ana.enroll("/v1/invites/accept/begin", map[string]any{"code": a.Code, "displayName": "Ana"}, "/v1/invites/accept/finish")
-	if anaMe.User.Status != UserStatusPending {
-		t.Fatalf("member invite skipped approval: %+v", anaMe.User)
-	}
-	e.client().enroll("/v1/invites/accept/begin", map[string]any{"code": b.Code, "displayName": "Bo"}, "/v1/invites/accept/finish")
+	e.joined("Ana", a.Code)
+	e.joined("Bo", b.Code)
 	// Admins may go past it.
 	var extra InviteCreated
 	admin.ok(http.MethodPost, "/v1/invites", map[string]any{"role": "member", "householdId": bens}, &extra)
@@ -104,7 +102,7 @@ func TestFamilyAccounts(t *testing.T) {
 	if len(me.Households) != 2 || *me.ActiveHouseholdId == bens {
 		t.Fatalf("after family join %+v", me)
 	}
-	for action, want := range map[string]int{"household.create": 2, "household.disable": 1, "household.enable": 1} {
+	for action, want := range map[string]int{"household.create": 3, "household.disable": 1, "household.enable": 1} {
 		if got := e.auditCount(action); got != want {
 			t.Errorf("audit %s: %d rows, want %d", action, got, want)
 		}

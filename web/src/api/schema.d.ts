@@ -984,7 +984,7 @@ export interface paths {
         };
         /**
          * Audit events, newest first
-         * @description Who changed what: sign-ins, approvals, setting and job changes, and
+         * @description Who changed what: sign-ins, setting and job changes, and
          *     (from M1) every data change. Keyset-paginated with `cursor`.
          */
         get: operations["listAdminAudit"];
@@ -1013,15 +1013,21 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/setup": {
+    "/v1/auth/login": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Whether the first admin still has to be claimed */
-        get: operations["getSetupStatus"];
+        /**
+         * Start signing in with Pocket ID (a browser navigation)
+         * @description Redirects to Pocket ID. After the passkey there, Pocket ID sends the
+         *     browser to /v1/auth/callback, which ends at `returnTo`. Also Pocket
+         *     ID's launch URL for the Stockpot tile. Without a configured client it
+         *     redirects to /login with `error=signin_not_configured`.
+         */
+        get: operations["login"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1030,72 +1036,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/setup/begin": {
+    "/v1/auth/callback": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** Check the admin setup token and start enrolling the first admin's passkey */
-        post: operations["beginSetup"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/setup/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create the first admin and household, and sign in */
-        post: operations["finishSetup"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/login/begin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start a passkey sign-in */
-        post: operations["beginLogin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/login/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
         /**
-         * Verify the passkey and sign in
-         * @description Users waiting for approval are signed in too; they can only read their
-         *     account (status `pending`) and sign out.
+         * Pocket ID's redirect back; signs in and redirects into the app
+         * @description Exchanges the code (PKCE), checks the ID token and its groups
+         *     (`stockpot_users` or `stockpot_admins`), and opens a session. Errors
+         *     redirect to /login with `error=<code>`: `ceremony_expired`,
+         *     `signin_rejected`, `not_in_group`, `account_disabled`,
+         *     `idp_unavailable`, `signin_not_configured`, `cancelled`.
          */
-        post: operations["finishLogin"];
+        get: operations["authCallback"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1133,8 +1091,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change the display name */
-        patch: operations["updateMe"];
+        patch?: never;
         trace?: never;
     };
     "/v1/me/onboarding": {
@@ -1189,6 +1146,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/households": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a family (household) the caller owns
+         * @description Only for someone who isn't in a family yet; it becomes their active household.
+         */
+        post: operations["startFamily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/sessions": {
         parameters: {
             query?: never;
@@ -1221,75 +1198,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/v1/me/passkeys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The user's passkeys */
-        get: operations["listMyPasskeys"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/passkeys/begin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start adding a passkey */
-        post: operations["beginAddPasskey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/passkeys/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Store the new passkey */
-        post: operations["finishAddPasskey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/passkeys/{passkeyId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Remove a passkey (not the last one) */
-        delete: operations["removeMyPasskey"];
-        options?: never;
-        head?: never;
-        /** Rename a passkey */
-        patch: operations["renameMyPasskey"];
         trace?: never;
     };
     "/v1/invites": {
@@ -1356,7 +1264,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/invites/accept/begin": {
+    "/v1/invites/signup": {
         parameters: {
             query?: never;
             header?: never;
@@ -1365,25 +1273,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start creating an account from an invite (passkey enrolment) */
-        post: operations["beginAcceptInvite"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/invites/accept/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create the account (pending approval by default) and sign in */
-        post: operations["finishAcceptInvite"];
+        /**
+         * A Pocket ID signup link for an invitee without an account
+         * @description One use, valid until the invite expires (at most a day), and the new
+         *     account lands in `stockpot_users`. Each call replaces the invite's
+         *     previous link. After signing up the invitee signs in and joins with
+         *     the invite.
+         */
+        post: operations["inviteSignup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1441,13 +1338,15 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Enable, disable or change the system role of an approved user
-         * @description Disabling signs the user out everywhere. One active admin always remains.
+         * Enable or disable a user
+         * @description Disabling signs the user out everywhere. One active admin always
+         *     remains. Admin rights come from the `stockpot_admins` group in Pocket
+         *     ID, so the system role isn't edited here.
          */
         patch: operations["adminUpdateUser"];
         trace?: never;
     };
-    "/v1/admin/users/{userId}/approve": {
+    "/v1/admin/users/{userId}/remove": {
         parameters: {
             query?: never;
             header?: never;
@@ -1456,25 +1355,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a pending user */
-        post: operations["adminApproveUser"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/users/{userId}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reject a pending user (disables them and signs them out) */
-        post: operations["adminRejectUser"];
+        /**
+         * Take an account from before Pocket ID out of its families
+         * @description Only for users who never signed in with Pocket ID. Removes their
+         *     memberships (their families keep the data), disables them and signs
+         *     them out, so their seat is free for a new invite.
+         */
+        post: operations["adminRemoveUser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1999,6 +1886,15 @@ export interface components {
             commit: string;
             /** Format: date-time */
             serverTime: string;
+            signIn: components["schemas"]["SignInInfo"];
+        };
+        SignInInfo: {
+            /** @description A Pocket ID client is set up. */
+            configured: boolean;
+            /** @description Invites can make Pocket ID signup links for people without an account. */
+            signupConfigured: boolean;
+            /** @description Pocket ID's account page (name, passkeys). Absent when sign-in isn't configured. */
+            accountUrl?: string;
         };
         /** @description RFC 9457 problem details. */
         Problem: {
@@ -2812,43 +2708,11 @@ export interface components {
             /** @description New value, of the setting's kind (null is refused by the setting's validation). */
             value: unknown;
         };
-        SetupStatus: {
-            /** @description No admin exists yet. */
-            needed: boolean;
-            /** @description The server has an admin setup token to claim it with. */
-            tokenConfigured: boolean;
-        };
-        SetupBegin: {
-            token: string;
-            displayName: components["schemas"]["Name"];
-            householdName: components["schemas"]["Name"];
-        };
         Name: string;
-        CeremonyStart: {
-            /** Format: uuid */
-            ceremonyId: string;
-            /**
-             * @description WebAuthn `PublicKeyCredentialCreationOptions` (enrolment) or
-             *     `PublicKeyCredentialRequestOptions` (sign-in) in their JSON form
-             *     (binary fields base64url).
-             */
-            options: {
-                [key: string]: unknown;
-            };
-            /** Format: date-time */
-            expiresAt: string;
-        };
-        CeremonyFinish: {
-            /** Format: uuid */
-            ceremonyId: string;
-            /** @description The `PublicKeyCredential` in its JSON form (`toJSON()`). */
-            credential: {
-                [key: string]: unknown;
-            };
-            /** @description Label for a new passkey, e.g. "iPhone". */
-            name?: string;
-        };
-        /** @enum {string} */
+        /**
+         * @description pending only appears on accounts from the old approval queue.
+         * @enum {string}
+         */
         UserStatus: "pending" | "active" | "disabled";
         /** @enum {string} */
         SystemRole: "admin" | "user";
@@ -2897,9 +2761,6 @@ export interface components {
              */
             activeHouseholdId?: string;
         };
-        MeUpdate: {
-            displayName: components["schemas"]["Name"];
-        };
         Onboarding: {
             /** @description Tour or tip id to the version seen. */
             seen: {
@@ -2920,9 +2781,6 @@ export interface components {
             /** @description Forget every seen tip (not the tour) first. */
             resetTips?: boolean;
         };
-        PasskeyUpdate: {
-            name: components["schemas"]["Name"];
-        };
         HouseholdSwitch: {
             /** Format: uuid */
             householdId: string;
@@ -2940,16 +2798,6 @@ export interface components {
             userAgent: string;
             /** @description The session making this request. */
             current: boolean;
-        };
-        Passkey: {
-            id: string;
-            name: string;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            lastUsedAt?: string;
-            /** @description Backed up to a cloud keychain (usable on the user's other devices). */
-            synced: boolean;
         };
         /** @enum {string} */
         InviteStatus: "pending" | "accepted" | "revoked" | "expired";
@@ -3015,22 +2863,23 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
-        InviteAcceptBegin: {
-            code: string;
-            displayName: components["schemas"]["Name"];
-            familyName?: components["schemas"]["Name"];
-        };
         AdminUser: components["schemas"]["User"] & {
             households: components["schemas"]["HouseholdMembership"][];
-            /** Format: date-time */
-            approvedAt?: string;
-            /** Format: uuid */
-            approvedBy?: string;
+            /** @description Has signed in with Pocket ID. False for accounts from before it, which can only be removed. */
+            pocketId: boolean;
         };
         AdminUserUpdate: {
             /** @enum {string} */
             status?: "active" | "disabled";
-            systemRole?: components["schemas"]["SystemRole"];
+        };
+        FamilyCreate: {
+            name: components["schemas"]["Name"];
+        };
+        SignupLink: {
+            /** @description Pocket ID's signup page for this token. */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         Household: {
             /** Format: uuid */
@@ -5117,16 +4966,6 @@ export interface components {
         };
     };
     responses: {
-        /** @description Signed in; the session cookie is set */
-        SignedIn: {
-            headers: {
-                "Set-Cookie": components["headers"]["SetCookie"];
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Me"];
-            };
-        };
         /** @description Error (RFC 9457 problem document) */
         Problem: {
             headers: {
@@ -5151,6 +4990,8 @@ export interface components {
     headers: {
         /** @description Sets or clears the `__Host-stockpot_session` cookie. */
         SetCookie: string;
+        /** @description Where the browser goes next. */
+        Location: string;
     };
     pathItems: never;
 }
@@ -6389,104 +6230,51 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    getSetupStatus: {
+    login: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Same-origin path to end at; anything else ends at /. */
+                returnTo?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Setup status */
-            200: {
+            /** @description To Pocket ID, or to /login with an error */
+            302: {
                 headers: {
+                    Location: components["headers"]["Location"];
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["SetupStatus"];
-                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };
     };
-    beginSetup: {
+    authCallback: {
         parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetupBegin"];
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
             };
-        };
-        responses: {
-            /** @description Passkey creation options */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CeremonyStart"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    finishSetup: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CeremonyFinish"];
-            };
-        };
-        responses: {
-            201: components["responses"]["SignedIn"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    beginLogin: {
-        parameters: {
-            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Passkey request options */
-            200: {
+            /** @description Into the app (signed in) or to /login with an error */
+            302: {
                 headers: {
+                    Location: components["headers"]["Location"];
+                    "Set-Cookie": components["headers"]["SetCookie"];
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["CeremonyStart"];
-                };
+                content?: never;
             };
-            default: components["responses"]["Problem"];
-        };
-    };
-    finishLogin: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CeremonyFinish"];
-            };
-        };
-        responses: {
-            200: components["responses"]["SignedIn"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6518,31 +6306,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Account */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Me"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateMe: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MeUpdate"];
-            };
-        };
         responses: {
             /** @description Account */
             200: {
@@ -6648,6 +6411,31 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    startFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyCreate"];
+            };
+        };
+        responses: {
+            /** @description Account, with the new household active */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listMySessions: {
         parameters: {
             query?: never;
@@ -6681,117 +6469,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Revoked */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listMyPasskeys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Passkeys */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Passkey"][];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    beginAddPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Passkey creation options */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CeremonyStart"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    finishAddPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CeremonyFinish"];
-            };
-        };
-        responses: {
-            /** @description Added */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    removeMyPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                passkeyId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Removed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    renameMyPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                passkeyId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasskeyUpdate"];
-            };
-        };
-        responses: {
-            /** @description Renamed */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -6896,7 +6573,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    beginAcceptInvite: {
+    inviteSignup: {
         parameters: {
             query?: never;
             header?: never;
@@ -6905,36 +6582,19 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InviteAcceptBegin"];
+                "application/json": components["schemas"]["InviteCode"];
             };
         };
         responses: {
-            /** @description Passkey creation options */
+            /** @description The signup link */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CeremonyStart"];
+                    "application/json": components["schemas"]["SignupLink"];
                 };
             };
-            default: components["responses"]["Problem"];
-        };
-    };
-    finishAcceptInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CeremonyFinish"];
-            };
-        };
-        responses: {
-            201: components["responses"]["SignedIn"];
             default: components["responses"]["Problem"];
         };
     };
@@ -7013,7 +6673,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    adminApproveUser: {
+    adminRemoveUser: {
         parameters: {
             query?: never;
             header?: never;
@@ -7024,30 +6684,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Approved user */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminUser"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    adminRejectUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                userId: components["parameters"]["UserId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Rejected user */
+            /** @description The removed user */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -22,7 +22,7 @@ Caddy ── /api/* ──► stockpot serve (socket-activated, sandboxed, stati
 - Process: `run = "stockpot serve"`, `preStart = "stockpot migrate"`, `health = "/api/health"`. The unit is **socket-activated** (`/run/sandboxed/stockpot.sock` arrives as `LISTEN_FDS`); never bind in prod. Dev fallback: `STOCKPOT_LISTEN=:8080`.
 - `postgres = true` (DB `stockpot`, peer auth: `host=/run/postgresql user=stockpot dbname=stockpot`), `internet = true`, `webhook = true`, `sandbox.state = true` (blob storage under `$STATE_DIRECTORY`).
 - Extra binaries the app shells out to (later: `tesseract` for receipts) are added in nixConfig via `systemd.services.stockpot.path`, as Rally does for `pg_dump`.
-- Secrets: `secrets = [ "secret-key" "admin-setup-token" ]` → `$CREDENTIALS_DIRECTORY/<name>`, referenced by `STOCKPOT_SECRET_KEY_FILE=%d/secret-key`, `STOCKPOT_ADMIN_SETUP_TOKEN_FILE=%d/admin-setup-token`.
+- Secrets: `secrets = [ "secret-key" "oidc-client-secret" "pocketid-api-key" ]` → `$CREDENTIALS_DIRECTORY/<name>`, referenced by `STOCKPOT_SECRET_KEY_FILE=%d/secret-key`, `STOCKPOT_OIDC_CLIENT_SECRET_FILE=%d/oidc-client-secret`, `STOCKPOT_POCKETID_API_KEY_FILE=%d/pocketid-api-key` (Dec 2026; the `admin-setup-token` went with passkeys).
 - Deploy rollback: health check fails → updater rolls back. `/api/health` returns 200 only when DB is reachable and no embedded migration (app or River) is pending. A database *ahead* of the binary stays healthy, so a rolled-back release keeps serving; migrations must therefore stay backward compatible for one release (expand, then contract).
 
 ## 3. Repo layout
@@ -39,7 +39,7 @@ internal/
   logging/               slog setup, DB sink handler, request-id
   jobs/                  River client/workers, periodic jobs (retention, …)
   identity/              users, households, memberships, invites, sessions, authz policy
-  identity/passkey/      WebAuthn provider (go-webauthn)
+  identity/pocketid/     Pocket ID: OIDC sign-in provider + signup-token client (pocketidtest: a fake for tests)
   audit/                 audit + access log writer and queries
   llm/                   provider interface, router, metering, cache, caps
   llm/openaicompat/      first adapter
@@ -69,7 +69,7 @@ docs/architecture.md
 - **Middleware order**: request-id → recover → real-IP (trust Caddy `X-Forwarded-For` only from the unix socket peer) → access log → session load → CSRF (Origin check on unsafe methods + `SameSite=Lax`) → authz per route (OpenAPI `x-roles` extension mapped to policy) → handler.
 - **Postgres**: pgx v5 pool; sqlc for queries (typed, no ORM); goose for migrations, SQL files embedded with `embed`. `stockpot migrate` runs goose up under an advisory lock; `serve` refuses to start if DB is behind. Conventions: every household-owned table has `household_id`, `created_at`, `updated_at`, `rev bigint` (from sequence `change_rev`, set by trigger on insert/update) and soft-delete `deleted_at` (tombstone) so offline sync can pull deltas.
 - **Config split**:
-  - *Bootstrap env* (only what's needed before the DB is reachable or must stay outside it): `STOCKPOT_DATABASE_URL`, `STOCKPOT_PUBLIC_URL`, `STOCKPOT_LISTEN` (dev), `STOCKPOT_SECRET_KEY_FILE`, `STOCKPOT_ADMIN_SETUP_TOKEN_FILE`, `STOCKPOT_LOG_LEVEL` (startup default).
+  - *Bootstrap env* (only what's needed before the DB is reachable or must stay outside it): `STOCKPOT_DATABASE_URL`, `STOCKPOT_PUBLIC_URL`, `STOCKPOT_LISTEN` (dev), `STOCKPOT_SECRET_KEY_FILE`, `STOCKPOT_OIDC_*` and `STOCKPOT_POCKETID_*` (sign-in, see §6), `STOCKPOT_LOG_LEVEL` (startup default).
   - *Runtime settings* (DB table `setting`, edited in admin panel, cached in memory, invalidated with Postgres `LISTEN/NOTIFY`): a Go registry declares each key with type, default, validation, description, `secret` bool, and scope (`system` now, `household` later). Flags are boolean settings under `flag.*`. Secret settings (API keys, bot tokens) are encrypted with AES-256-GCM using a key derived (HKDF) from `secret-key`; admin UI shows them write-only.
 - **Logging**: `log/slog` JSON to stdout (journald) plus a DB sink handler: async, batched, bounded queue (drops and counts on overflow), writes `app_log` (level, msg, attrs jsonb, request_id, user_id). Runtime log level is a setting. Retention 14 days (setting).
 - **Background jobs**: River (Postgres-backed, transactional enqueue, periodic jobs, retries) running in-process. Admin panel lists/retries/cancels jobs by querying River's tables via its client API. M0 periodic jobs: retention sweeps (logs, access log, sessions, expired invites, LLM cache).
@@ -77,25 +77,27 @@ docs/architecture.md
 
 ## 6. Identity
 
-- **Provider adapter**: `identity.Provider` interface. Each provider turns a ceremony into a verified `(provider, subject)` and the core maps it to a user via `identity_link(user_id, provider, subject, data jsonb)`.
+Changed Dec 2026: sign-in moved from Stockpot's own passkeys to **Pocket ID** (`id.jamadi.me`, OIDC), the SSO for AJ's apps. Pocket ID owns accounts, names, passkeys, recovery and who is an admin; Stockpot keeps households, invites, its own session cookie and the audit log.
+
+- **Provider seam**: `identity.Provider` turns a redirect round trip into a verified identity; the core maps `(provider, subject)` to a user via `identity_link(user_id, provider, subject, data jsonb)`.
 
 ```go
 type Provider interface {
-    ID() string                                   // "passkey", later "oidc:<name>", "ldap"
-    Kind() Kind                                   // Interactive ceremony vs Redirect vs Password
-    BeginLogin(ctx, LoginStart) (Challenge, error)
-    FinishLogin(ctx, LoginFinish) (Identity, error)
-    BeginEnroll(ctx, EnrollStart) (Challenge, error)   // add credential to existing/new user
-    FinishEnroll(ctx, EnrollFinish) (Identity, error)
+    ID() string                                                       // "pocketid"
+    BeginLogin(ctx, LoginStart{State}) (Challenge{RedirectURL, State, TTL}, error)
+    FinishLogin(ctx, LoginFinish{State, Code}) (Identity{Provider, Subject, Name, Groups}, error)
 }
 ```
-Passkeys first (go-webauthn, resident keys, user verification required, RP ID `stockpot.jamadi.me`). OIDC (one SSO for all AJ's apps) or LDAP slot in as new providers plus admin settings; a user can link several.
-- **Sessions**: opaque 256-bit token in cookie `__Host-stockpot_session` (Secure, HttpOnly, SameSite=Lax, Path=/); DB stores SHA-256 of token, user, created/last-seen, IP, UA, expiry (30 days sliding, setting). Admin can list/revoke. No JWTs.
-- **Bootstrap**: when no admin exists, `/setup` accepts the `admin-setup-token` credential once and enrolls the first passkey as system admin + creates the first household.
-- **Household model**: `household`, `membership(user_id, household_id, role owner|member)`. A user can belong to several households (one active, chosen in UI); every domain query is scoped by the active household id from the session.
-- **Invites + approval**: an admin or household owner creates an invite (single-use code, expiry 7 days, target household + role, optional note). Invitee opens the link, enrolls a passkey → user `status = pending`. Admin approves or rejects in the panel (setting `auth.invite_requires_approval`, default true). Pending users can only see a waiting screen. Users can be disabled (sessions revoked).
-- **Families** (Dec 2026): an admin's *family invite* (`invite.kind = family`, no household yet) lets a friend start their own household, named on accept, and own it; they are active at once. Owners invite members up to `household.max_people` (default 5, owner included; pending invites count; admin invites skip the cap). Admin → Families lists every household with people, last activity (sessions), sizes, and can pause one (`household.disabled_at`): its members' sessions fall back to another household or none, and the web shows a "paused" screen. Admins can't pause a household they're in.
-- **Roles**: system role `admin | user`; household role `owner | member`. Authorization lives in `identity/policy.go` as explicit functions; routes declare required roles via `x-roles` in OpenAPI.
+`identity/pocketid` implements it with go-oidc + oauth2: authorization code, PKCE (S256), nonce, confidential client, scopes `openid profile groups`. Discovery is lazy, so Stockpot starts while Pocket ID is down. The PKCE verifier and nonce stay server-side in `auth_ceremony` (single use, 15 min), keyed by the ceremony id that travels as `state`.
+- **Endpoints**: `GET /api/v1/auth/login?returnTo=` redirects to Pocket ID (also Pocket ID's launch URL for the Stockpot tile); `GET /api/v1/auth/callback` exchanges the code, checks the ID token and opens a session, then redirects to `returnTo` (same-origin paths only). Failures redirect to `/login?error=<code>`.
+- **Who gets in**: the ID token's `groups` must contain `stockpot_users` or `stockpot_admins` (Pocket ID also restricts the client to those groups). `stockpot_admins` makes a system admin; the role and the display name are taken from Pocket ID on every sign-in, so changes there apply at the next sign-in (no background sync; a removed person keeps their Stockpot session until it expires, unless an admin disables them in Stockpot, which signs them out at once).
+- **First user / migration**: a new `(pocketid, sub)` creates an active user, except that the first sign-in from `stockpot_admins` claims the single active admin not yet linked to Pocket ID (the pre-Pocket ID admin), keeping their families and history (`auth.link.claim_admin`). Other old accounts aren't matched (they have no email); admins remove them in Admin → Users ("not on Pocket ID yet": leaves every family, disabled, data stays) and re-invite the person.
+- **Sessions**: opaque 256-bit token in cookie `__Host-stockpot_session` (Secure, HttpOnly, SameSite=Lax, Path=/); DB stores SHA-256 of token, user, created/last-seen, IP, UA, expiry (30 days sliding, setting). Admin can list/revoke. No JWTs. Logout ends the Stockpot session only (Pocket ID's stays, so the next sign-in is one tap).
+- **Household model**: `household`, `membership(user_id, household_id, role owner|member)`. A user can belong to several households (one active, chosen in UI); every domain query is scoped by the active household id from the session. Anyone signed in with no household may **start a family** (`POST /v1/households`) and own it.
+- **Invites**: an admin or household owner creates an invite (single-use code in the link's fragment, expiry 7 days, target household + role, optional note). Signed in, the invitee joins with `POST /v1/invites/join`. Signed out, the invite page sends them to Pocket ID to sign in, or first asks Stockpot for a **signup link** (`POST /v1/invites/signup`): a one-use Pocket ID signup token, valid until the invite expires (at most a day), that puts the new account in `stockpot_users` (by the group's id, `STOCKPOT_POCKETID_USERS_GROUP_ID`). Stockpot's API key needs only Pocket ID's "signup links" permission. The web keeps the invite code in localStorage across the round trip, so they land back on the invite signed in. Asking again replaces the link; accepting or revoking the invite deletes it. Pocket ID has no return URL after signup, so its account page's Stockpot tile (the launch URL) brings them back. An invitee who already has a Pocket ID account outside the groups is told to ask the admin to add them.
+- **Families** (Dec 2026): an admin's *family invite* (`invite.kind = family`, no household yet) lets a friend start their own household, named on accept, and own it. Owners invite members up to `household.max_people` (default 5, owner included; pending invites count; admin invites skip the cap). Admin → Families lists every household with people, last activity (sessions), sizes, and can pause one (`household.disabled_at`): its members' sessions fall back to another household or none, and the web shows a "paused" screen. Admins can't pause a household they're in.
+- **Roles**: system role `admin | user` (from Pocket ID groups); household role `owner | member`. Authorization lives in `identity/policy.go` as explicit functions; routes declare required roles via `x-roles` in OpenAPI.
+- **Left for a later contract migration**: the `webauthn_credential` table, the `pending` user status and `app_user.approved_*` columns stay one release so a rolled-back binary still runs.
 
 ## 7. Audit and telemetry
 
@@ -105,7 +107,7 @@ Passkeys first (go-webauthn, resident keys, user verification required, RP ID `s
 
 ## 8. Admin panel (M0)
 
-Inside the same SPA under `/admin`, admin-only. Pages: Overview (version/tag, uptime, DB status, migration version, job queue depth, error count 24h, LLM usage today), Users (pending approvals, invites, users, roles, disable, sessions), Audit log (filter by user/action/time), Access log, System logs (level/text filter, live tail via polling), Jobs (River: list, retry, cancel), Settings & flags (typed editor, secrets write-only, change history from audit), LLM (providers, keys, models, caps, usage per day/feature, test prompt).
+Inside the same SPA under `/admin`, admin-only. Pages: Overview (version/tag, uptime, DB status, migration version, job queue depth, error count 24h, LLM usage today), Users (invites, users, disable, sessions, old accounts to remove), Audit log (filter by user/action/time), Access log, System logs (level/text filter, live tail via polling), Jobs (River: list, retry, cancel), Settings & flags (typed editor, secrets write-only, change history from audit), LLM (providers, keys, models, caps, usage per day/feature, test prompt).
 
 ## 9. LLM
 
@@ -153,6 +155,6 @@ M0a (already running): scaffold + release pipeline + nixConfig PR. Then:
 
 ## 13. One-time steps for AJ (beyond M0a's list)
 
-1. On cardea: `head -c 32 /dev/urandom | base64 | install -Dm600 /dev/stdin /var/lib/credentials/stockpot/secret-key` and the same for `admin-setup-token` (keep a copy of the setup token to claim admin once).
+1. On cardea: `head -c 32 /dev/urandom | base64 | install -Dm600 /dev/stdin /var/lib/credentials/stockpot/secret-key`. Sign-in (Dec 2026): put the Pocket ID client secret and API key in `oidc-client-secret` and `pocketid-api-key` beside it (see the Pocket ID PR for the Pocket ID setup).
 2. Get free LLM keys and paste them in Admin → LLM: Google AI Studio API key (aistudio.google.com/apikey) and a Groq key (console.groq.com/keys). Both need an account login, so Claude can't create them.
 3. Later (M1, alerts): create a Telegram bot with @BotFather for Stockpot (Rally's bot can't be shared because both would consume its updates) and paste the token in Admin → Settings.

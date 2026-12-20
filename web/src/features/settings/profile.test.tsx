@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { adminMe, jsonResponse, renderApp } from '../../test-utils'
+import { jsonResponse, renderApp } from '../../test-utils'
 import { setColourfulIcons } from '../../ui/food-icons/preference'
-import { describeAgent, type Passkey, type Session } from './profile-api'
+import { describeAgent, type Session } from './profile-api'
 
 type Handler = (req: Request) => Response | Promise<Response>
 
@@ -27,19 +27,6 @@ afterEach(() => {
   setColourfulIcons(true)
 })
 
-const phone: Passkey = {
-  id: 'key-phone',
-  name: 'iPhone',
-  createdAt: '2026-11-23T00:00:00Z',
-  lastUsedAt: '2026-11-28T00:00:00Z',
-  synced: true,
-}
-const laptop: Passkey = {
-  id: 'key-laptop',
-  name: 'Mac',
-  createdAt: '2026-11-24T00:00:00Z',
-  synced: false,
-}
 const here: Session = {
   id: '0190a1b2-0000-7000-8000-00000000c001',
   createdAt: '2026-11-23T00:00:00Z',
@@ -70,25 +57,22 @@ test('colourful food icons are on by default and toggled from Settings', async (
   expect(screen.getByRole('link', { name: /Profile/ })).toHaveAttribute('href', '/settings/profile')
 })
 
-test('profile: change the name, rename and remove passkeys, sign out another device', async () => {
-  let keys = [phone, laptop]
+test('profile: name and passkeys link to Pocket ID; sign out another device', async () => {
   let sessions = [here, other]
-  const calls = mockApi({
+  mockApi({
     'GET /v1/notifications': () => jsonResponse({ items: [], unread: 0 }),
-    'PATCH /v1/me': async (req) => {
-      const { displayName } = (await req.json()) as { displayName: string }
-      return jsonResponse({ ...adminMe, user: { ...adminMe.user, displayName } })
-    },
-    'GET /v1/me/passkeys': () => jsonResponse(keys),
-    'PATCH /v1/me/passkeys/key-laptop': async (req) => {
-      const { name } = (await req.json()) as { name: string }
-      keys = keys.map((k) => (k.id === laptop.id ? { ...k, name } : k))
-      return new Response(null, { status: 204 })
-    },
-    'DELETE /v1/me/passkeys/key-phone': () => {
-      keys = keys.filter((k) => k.id !== phone.id)
-      return new Response(null, { status: 204 })
-    },
+    'GET /v1/meta': () =>
+      jsonResponse({
+        version: '0.1.0',
+        tag: 'r7',
+        commit: 'abc',
+        serverTime: '2026-12-19T00:00:00Z',
+        signIn: {
+          configured: true,
+          signupConfigured: true,
+          accountUrl: 'https://id.test/settings/account',
+        },
+      }),
     'GET /v1/me/sessions': () => jsonResponse(sessions),
     [`DELETE /v1/me/sessions/${other.id}`]: () => {
       sessions = [here]
@@ -98,30 +82,15 @@ test('profile: change the name, rename and remove passkeys, sign out another dev
   const user = userEvent.setup()
   renderApp('/settings/profile')
 
-  const name = await screen.findByLabelText('Display name')
-  expect(name).toHaveValue('AJ')
-  await user.clear(name)
-  await user.type(name, 'Ali')
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(calls.find((c) => c.key === 'PATCH /v1/me')?.body).toEqual({ displayName: 'Ali' }),
+  const account = await screen.findByRole('region', { name: 'Account' })
+  expect(within(account).getByRole('heading', { name: 'AJ' })).toBeInTheDocument()
+  expect(await within(account).findByRole('link', { name: 'Open Pocket ID' })).toHaveAttribute(
+    'href',
+    'https://id.test/settings/account',
   )
-  expect(await screen.findByLabelText('Display name')).toHaveValue('Ali')
+  expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument()
 
-  await user.click(await screen.findByRole('button', { name: 'Rename Mac' }))
-  const input = await screen.findByLabelText('Passkey name')
-  await user.clear(input)
-  await user.type(input, 'Work laptop')
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-  expect(await screen.findByText('Work laptop')).toBeInTheDocument()
-
-  await user.click(screen.getByRole('button', { name: 'Remove iPhone' }))
-  await user.click(await screen.findByRole('button', { name: 'Remove' }))
-  await waitFor(() => expect(screen.queryByText('iPhone')).not.toBeInTheDocument())
-  // The last passkey can't be removed.
-  expect(screen.getByRole('button', { name: 'Remove Work laptop' })).toBeDisabled()
-
-  const devices = screen.getByRole('region', { name: 'Signed-in devices' })
+  const devices = await screen.findByRole('region', { name: 'Signed-in devices' })
   expect(within(devices).getByText('This device')).toBeInTheDocument()
   expect(within(devices).getByText('Chrome on Windows')).toBeInTheDocument()
   await user.click(within(devices).getByRole('button', { name: 'Sign out' }))
