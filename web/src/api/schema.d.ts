@@ -2536,7 +2536,7 @@ export interface components {
         AdminBackups: {
             /** @description The nightly schedule is on (flag.backups). */
             enabled: boolean;
-            /** @description Bot token, chat id and age key are all set. */
+            /** @description At least one destination is set up (the Telegram channel or sealpost). */
             configured: boolean;
             /** @description Nightly time, HH:MM. */
             time: string;
@@ -2558,6 +2558,8 @@ export interface components {
                 botUsername?: string;
                 detail?: string;
             };
+            /** @description Backups are also handed to sealpost. */
+            sealpost: boolean;
             /** @description Newest first. */
             runs: components["schemas"]["AdminBackupRun"][];
         };
@@ -2567,7 +2569,9 @@ export interface components {
             /** @enum {string} */
             trigger: "scheduled" | "manual";
             /** @enum {string} */
-            status: "running" | "ok" | "failed";
+            destination: "telegram" | "sealpost";
+            /** @enum {string} */
+            status: "running" | "shipping" | "ok" | "failed";
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
@@ -2589,7 +2593,7 @@ export interface components {
             /** Format: date-time */
             lastOkAt?: string;
             /** @enum {string} */
-            lastStatus?: "running" | "ok" | "failed";
+            lastStatus?: "running" | "shipping" | "ok" | "failed";
             lastError?: string;
             /** @description Enabled, but no successful backup in the last 36 hours (or the latest run failed). */
             stale: boolean;

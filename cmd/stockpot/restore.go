@@ -14,7 +14,11 @@ import (
 	"github.com/a-jay98/stockpot/internal/telegram"
 )
 
-const restoreUsage = `usage: stockpot restore --manifest <zip|manifest file|message link> --identity <age key file> [flags]
+const restoreUsage = `usage: stockpot restore --from <directory> --blob-dir <dir> [flags]
+       stockpot restore --manifest <zip|manifest file|message link> --identity <age key file> [flags]
+
+--from takes what "sealpost restore" (or "stockpot export") wrote; --manifest
+a backup from the Telegram channel.
 
 Restores a backup into an EMPTY database and blob directory. See docs/restore.md.
 
@@ -27,6 +31,7 @@ func runRestore(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, restoreUsage); fs.PrintDefaults() }
 	var (
+		from     = fs.String("from", "", "directory holding an export (db.dump, blobs.tar)")
 		manifest = fs.String("manifest", "", "backup .zip or manifest.json file, or a t.me/c/<channel>/<message> link to one (needs the bot token)")
 		identity = fs.String("identity", "", "age identity (private key) file from age-keygen")
 		dbURL    = fs.String("database-url", os.Getenv("STOCKPOT_DATABASE_URL"), "target database (default: libpq PG* variables)")
@@ -40,9 +45,15 @@ func runRestore(ctx context.Context, args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *manifest == "" || *identity == "" || *blobDir == "" {
+	logf := func(f string, a ...any) { _, _ = fmt.Fprintf(out, f+"\n", a...) }
+	if *from != "" && *manifest == "" && *blobDir != "" {
+		return backup.RestoreDir(ctx, *from, backup.RestoreOptions{
+			DatabaseURL: *dbURL, BlobDir: *blobDir, PGRestore: *pgRest, Logf: logf,
+		})
+	}
+	if *from != "" || *manifest == "" || *identity == "" || *blobDir == "" {
 		fs.Usage()
-		return errors.New("--manifest, --identity and --blob-dir are required")
+		return errors.New("need --blob-dir with either --from, or --manifest and --identity")
 	}
 	idf, err := os.Open(*identity)
 	if err != nil {
@@ -76,6 +87,6 @@ func runRestore(ctx context.Context, args []string, out io.Writer) error {
 	return backup.Restore(ctx, backup.RestoreOptions{
 		Manifest: m, Identities: ids, Source: src, DatabaseURL: *dbURL, BlobDir: *blobDir,
 		PGRestore: *pgRest, WorkDir: *workDir,
-		Logf: func(f string, a ...any) { _, _ = fmt.Fprintf(out, f+"\n", a...) },
+		Logf: logf,
 	})
 }

@@ -54,7 +54,7 @@ func (s *Server) GetAdminBackups(ctx context.Context, _ GetAdminBackupsRequestOb
 	}
 	out := AdminBackups{
 		Enabled: st.Enabled, Configured: st.Configured, Time: st.Time, Timezone: st.Timezone,
-		NextRunAt: st.NextRunAt, Keep: st.Keep, HasToken: st.HasToken, HasRecipient: st.HasRecipient,
+		NextRunAt: st.NextRunAt, Keep: st.Keep, HasToken: st.HasToken, HasRecipient: st.HasRecipient, Sealpost: st.Sealpost,
 		Runs: make([]AdminBackupRun, 0, len(st.Runs)),
 	}
 	out.ChatId = optString(st.ChatID)
@@ -65,7 +65,8 @@ func (s *Server) GetAdminBackups(ctx context.Context, _ GetAdminBackupsRequestOb
 	for _, r := range st.Runs {
 		out.Runs = append(out.Runs, AdminBackupRun{
 			Id: r.ID, Trigger: AdminBackupRunTrigger(r.Trigger), Status: AdminBackupRunStatus(r.Status),
-			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, SizeBytes: r.SizeBytes, Parts: r.Parts,
+			Destination: AdminBackupRunDestination(r.Destination),
+			StartedAt:   r.StartedAt, FinishedAt: r.FinishedAt, SizeBytes: r.SizeBytes, Parts: r.Parts,
 			AppVersion: optString(r.AppVersion), SchemaVersion: r.SchemaVersion, Error: r.Error,
 			Pruned: r.PrunedAt != nil, DeleteNote: r.DeleteNote,
 		})

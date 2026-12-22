@@ -3571,14 +3571,14 @@ components:
           type: integer
     AdminBackups:
       type: object
-      required: [enabled, configured, time, timezone, keep, hasToken, hasRecipient, channel, runs]
+      required: [enabled, configured, time, timezone, keep, hasToken, hasRecipient, channel, sealpost, runs]
       properties:
         enabled:
           type: boolean
           description: The nightly schedule is on (flag.backups).
         configured:
           type: boolean
-          description: Bot token, chat id and age key are all set.
+          description: At least one destination is set up (the Telegram channel or sealpost).
         time:
           type: string
           description: Nightly time, HH:MM.
@@ -3610,6 +3610,9 @@ components:
               type: string
             detail:
               type: string
+        sealpost:
+          type: boolean
+          description: Backups are also handed to sealpost.
         runs:
           type: array
           description: Newest first.
@@ -3617,7 +3620,7 @@ components:
             $ref: "#/components/schemas/AdminBackupRun"
     AdminBackupRun:
       type: object
-      required: [id, trigger, status, startedAt, sizeBytes, parts, pruned]
+      required: [id, trigger, destination, status, startedAt, sizeBytes, parts, pruned]
       properties:
         id:
           type: string
@@ -3625,9 +3628,12 @@ components:
         trigger:
           type: string
           enum: [scheduled, manual]
+        destination:
+          type: string
+          enum: [telegram, sealpost]
         status:
           type: string
-          enum: [running, ok, failed]
+          enum: [running, shipping, ok, failed]
         startedAt:
           type: string
           format: date-time
@@ -3663,7 +3669,7 @@ components:
           format: date-time
         lastStatus:
           type: string
-          enum: [running, ok, failed]
+          enum: [running, shipping, ok, failed]
         lastError:
           type: string
         stale:

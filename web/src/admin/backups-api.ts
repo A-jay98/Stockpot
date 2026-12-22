@@ -14,7 +14,9 @@ export function useBackups() {
     queryKey: key(),
     queryFn: () => unwrap(api.GET('/v1/admin/backups')),
     refetchInterval: (q) =>
-      q.state.data?.runs.some((r) => r.status === 'running') ? 3_000 : 15_000,
+      q.state.data?.runs.some((r) => r.status === 'running' || r.status === 'shipping')
+        ? 3_000
+        : 15_000,
   })
 }
 

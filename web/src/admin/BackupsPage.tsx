@@ -9,6 +9,7 @@ import { AdminPage, ErrorNote, formatBytes, formatTime, Table, Tile } from './ui
 
 const runTone: Record<BackupRun['status'], BadgeProps['tone']> = {
   running: 'brand',
+  shipping: 'brand',
   ok: 'fresh',
   failed: 'expired',
 }
@@ -36,7 +37,10 @@ export function BackupsPage() {
   const settings = useSettings()
   const running = b?.runs.some((r) => r.status === 'running') ?? false
   const lastOk = b?.runs.find((r) => r.status === 'ok')
-  const last = b?.runs[0]
+  // The newest run of each destination that failed, so neither hides the other.
+  const failed = (['sealpost', 'telegram'] as const)
+    .map((d) => b?.runs.find((r) => r.destination === d))
+    .find((r) => r?.status === 'failed')
 
   const backUp = () =>
     now.mutate(undefined, {
@@ -65,15 +69,15 @@ export function BackupsPage() {
       {error && <ErrorNote error={error} />}
       {b && (
         <>
-          {last?.status === 'failed' && (
+          {failed && (
             <p
               role="alert"
               className="t-body-sm m-0 flex gap-2 rounded-lg bg-surface p-3.5 text-expired shadow-card"
             >
               <ShieldAlert aria-hidden className="size-5 shrink-0" />
               <span>
-                The last backup failed ({formatTime(last.startedAt)}):{' '}
-                {last.error ?? 'unknown error'}
+                The last {failed.destination} backup failed ({formatTime(failed.startedAt)}):{' '}
+                {failed.error ?? 'unknown error'}
               </span>
             </p>
           )}
@@ -83,7 +87,12 @@ export function BackupsPage() {
               label="Last backup"
               value={lastOk ? formatTime(lastOk.finishedAt ?? lastOk.startedAt) : 'Never'}
               tone={lastOk ? 'fresh' : b.enabled ? 'expired' : undefined}
-              detail={lastOk && `${formatBytes(lastOk.sizeBytes)} in ${lastOk.parts} parts`}
+              detail={
+                lastOk &&
+                (lastOk.parts
+                  ? `${formatBytes(lastOk.sizeBytes)} in ${lastOk.parts} parts`
+                  : `${formatBytes(lastOk.sizeBytes)} via ${lastOk.destination}`)
+              }
             />
             <Tile
               icon={DatabaseBackup}
@@ -150,6 +159,7 @@ export function BackupsPage() {
                 <tr>
                   <th>Started</th>
                   <th>Trigger</th>
+                  <th>Via</th>
                   <th>Status</th>
                   <th>Size</th>
                   <th>Parts</th>
@@ -160,7 +170,7 @@ export function BackupsPage() {
               <tbody>
                 {b.runs.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="text-ink-muted">
+                    <td colSpan={8} className="text-ink-muted">
                       No backups yet.
                     </td>
                   </tr>
@@ -169,13 +179,14 @@ export function BackupsPage() {
                   <tr key={r.id}>
                     <td className="whitespace-nowrap">{formatTime(r.startedAt)}</td>
                     <td>{r.trigger}</td>
+                    <td>{r.destination}</td>
                     <td>
                       <Badge tone={runTone[r.status]}>{r.status}</Badge>
                     </td>
                     <td className="tabular">
                       {r.status === 'ok' ? formatBytes(r.sizeBytes) : '—'}
                     </td>
-                    <td className="tabular">{r.status === 'ok' ? r.parts : '—'}</td>
+                    <td className="tabular">{r.status === 'ok' && r.parts ? r.parts : '—'}</td>
                     <td className="font-mono text-[12.5px]">
                       {r.appVersion}
                       {r.schemaVersion !== undefined && ` · v${r.schemaVersion}`}

@@ -65,6 +65,8 @@ type Deps struct {
 	SchemaVersion func(context.Context) (int64, error)
 	// PartSize overrides DefaultPartSize (tests).
 	PartSize int
+	// SpoolDir is the sealpost job directory; empty turns that off.
+	SpoolDir string
 	// Now and Sleep are replaceable in tests.
 	Now   func() time.Time
 	Sleep func(context.Context, time.Duration) error
@@ -126,19 +128,38 @@ func (s *Service) target() (target, error) {
 }
 
 // Configured reports whether a run could start.
-func (s *Service) Configured() bool { _, err := s.target(); return err == nil }
+func (s *Service) Configured() bool {
+	_, err := s.target()
+	return err == nil || s.d.SpoolDir != ""
+}
 
-// Run makes one backup, recording it in backup_run. The returned error is
-// also stored on the run. It fails fast with ErrAlreadyRunning.
-func (s *Service) Run(ctx context.Context, trigger string, jobID *int64) (err error) {
-	tg, err := s.target()
-	if err != nil {
-		return err
+// Run makes a backup for every destination that is set up (the sealpost
+// spool, the Telegram channel), recording each in backup_run. One failing
+// doesn't stop the other. Errors are also stored on the run. It fails fast
+// with ErrAlreadyRunning.
+func (s *Service) Run(ctx context.Context, trigger string, jobID *int64) error {
+	tg, tgErr := s.target()
+	if tgErr != nil && s.d.SpoolDir == "" {
+		return tgErr
 	}
 	if err := failStale(ctx, s.d.Pool); err != nil {
 		return err
 	}
-	id, err := startRun(ctx, s.d.Pool, trigger, jobID, s.d.Now())
+	var spoolErr error
+	if s.d.SpoolDir != "" {
+		spoolErr = s.runSpool(ctx, trigger, jobID)
+	}
+	if tgErr == nil {
+		tgErr = s.runTelegram(ctx, tg, trigger, jobID)
+	} else if errors.Is(tgErr, ErrNotConfigured) {
+		tgErr = nil
+	}
+	return errors.Join(spoolErr, tgErr)
+}
+
+// runTelegram makes one backup into the Telegram channel.
+func (s *Service) runTelegram(ctx context.Context, tg target, trigger string, jobID *int64) (err error) {
+	id, err := startRun(ctx, s.d.Pool, DestinationTelegram, trigger, jobID, s.d.Now())
 	if err != nil {
 		return err
 	}

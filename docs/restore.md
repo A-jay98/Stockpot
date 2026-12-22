@@ -1,5 +1,30 @@
 # Restoring a backup
 
+A backup goes to one or both of two destinations: **sealpost** (when
+`STOCKPOT_BACKUP_SPOOL_DIR` is set) and the app's own **Telegram channel**
+(when its settings are filled in). Both follow the nightly schedule and
+"Back up now". The secret key (`STOCKPOT_SECRET_KEY_FILE`) is in neither: keep
+a copy off the server.
+
+## From sealpost
+
+Stockpot writes `db.dump` (pg_dump custom format), `blobs.tar` and a manifest
+into the spool; [sealpost](https://github.com/a-jay98/sealpost) encrypts and
+ships them with its own key and reports back to Admin → Backups. Fetch and
+decrypt a run with sealpost, then load it into an **empty, unmigrated**
+database:
+
+```sh
+sealpost restore --from <ref> --identity <age key> --out ./run
+stockpot restore --from ./run --blob-dir /var/lib/stockpot/blobs \
+  --database-url 'postgres:///stockpot?host=/run/postgresql'
+```
+
+`stockpot export --out <dir> --blob-dir <blobs>` writes the same files by hand
+(unencrypted), for a copy outside the schedule.
+
+The rest of this page is about the Telegram channel.
+
 Backups are nightly, encrypted with [age](https://age-encryption.org) and kept
 as files in a private Telegram channel (design: `architecture-m1.md` §9).
 A run that fits in one part (19 MiB) is sent as **one file**,

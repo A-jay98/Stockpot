@@ -39,6 +39,9 @@ type Config struct {
 	LogLevel slog.Level
 	// BlobDir holds uploaded files (receipt photos, …).
 	BlobDir string
+	// BackupSpoolDir, when set, is this app's sealpost job directory: each
+	// backup is also written there for sealpost to encrypt and ship.
+	BackupSpoolDir string
 }
 
 // OIDC configures sign-in with Pocket ID.
@@ -117,6 +120,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg.BlobDir = blobDir(env("STATE_DIRECTORY"))
+	cfg.BackupSpoolDir = env("STOCKPOT_BACKUP_SPOOL_DIR")
 
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration:\n%w", err)

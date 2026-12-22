@@ -350,10 +350,10 @@ func TestRunLockAndStaleRecovery(t *testing.T) {
 	e := newEnv(t, 16<<10)
 	ctx := t.Context()
 	// A running row whose job is gone is stale and is failed by the next run.
-	if _, err := startRun(ctx, e.pool, TriggerManual, nil, time.Now()); err != nil {
+	if _, err := startRun(ctx, e.pool, DestinationTelegram, TriggerManual, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := startRun(ctx, e.pool, TriggerManual, nil, time.Now()); !errors.Is(err, ErrAlreadyRunning) {
+	if _, err := startRun(ctx, e.pool, DestinationTelegram, TriggerManual, nil, time.Now()); !errors.Is(err, ErrAlreadyRunning) {
 		t.Fatalf("second start = %v", err)
 	}
 	if err := e.svc.Run(ctx, TriggerManual, nil); err != nil {

@@ -153,11 +153,50 @@ func Restore(ctx context.Context, o RestoreOptions) error {
 	// Blobs first: writing them is idempotent (atomic, content-addressed), so
 	// a failure leaves the database untouched and the command can be re-run.
 	logf("restoring blobs")
-	if err := o.restoreBlobs(ctx, staged[ArtifactBlobs], logf); err != nil {
+	blobs, done, err := o.plaintext(staged[ArtifactBlobs])
+	if err != nil {
+		return fmt.Errorf("blobs: %w", err)
+	}
+	defer done()
+	if err := o.restoreBlobs(ctx, blobs, logf); err != nil {
 		return fmt.Errorf("blobs: %w", err)
 	}
 	logf("restoring database")
-	if err := o.restoreDB(ctx, staged[ArtifactDB]); err != nil {
+	dump, done, err := o.plaintext(staged[ArtifactDB])
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer done()
+	return o.finishRestore(ctx, dump, logf)
+}
+
+// RestoreDir restores a directory written by Export (what `sealpost restore`
+// gets back), with the same ordering and empty-database rule as Restore.
+func RestoreDir(ctx context.Context, dir string, o RestoreOptions) error {
+	logf := o.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	dump, err := os.Open(filepath.Join(dir, dbFile)) //nolint:gosec // operator-named directory
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dump.Close() }()
+	blobs, err := os.Open(filepath.Join(dir, blobsFile)) //nolint:gosec // operator-named directory
+	if err != nil {
+		return err
+	}
+	defer func() { _ = blobs.Close() }()
+	logf("restoring blobs")
+	if err := o.restoreBlobs(ctx, blobs, logf); err != nil {
+		return fmt.Errorf("blobs: %w", err)
+	}
+	logf("restoring database")
+	return o.finishRestore(ctx, dump, logf)
+}
+
+func (o RestoreOptions) finishRestore(ctx context.Context, dump io.Reader, logf func(string, ...any)) error {
+	if err := o.restoreDB(ctx, dump); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
 	// The dump contains the backup run that made it, still "running". Close
@@ -182,7 +221,7 @@ func (o RestoreOptions) closePhantomRun(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `UPDATE backup_run SET status = 'failed', finished_at = now(),
-		error = 'restored from a backup taken while this run was in progress' WHERE status = 'running'`); err != nil {
+		error = 'restored from a backup taken while this run was in progress' WHERE status IN ('running', 'shipping')`); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM river_job WHERE kind = 'backup.run' AND state NOT IN ('completed', 'discarded', 'cancelled')`); err != nil {
@@ -279,12 +318,7 @@ func (o RestoreOptions) plaintext(paths []string) (io.Reader, func(), error) {
 	return zr, func() { zr.Close(); closeAll() }, nil
 }
 
-func (o RestoreOptions) restoreDB(ctx context.Context, paths []string) error {
-	r, done, err := o.plaintext(paths)
-	if err != nil {
-		return err
-	}
-	defer done()
+func (o RestoreOptions) restoreDB(ctx context.Context, r io.Reader) error {
 	bin := o.PGRestore
 	if bin == "" {
 		bin = "pg_restore"
@@ -304,12 +338,7 @@ func (o RestoreOptions) restoreDB(ctx context.Context, paths []string) error {
 
 var blobName = regexp.MustCompile(`^[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}$`)
 
-func (o RestoreOptions) restoreBlobs(ctx context.Context, paths []string, logf func(string, ...any)) error {
-	r, done, err := o.plaintext(paths)
-	if err != nil {
-		return err
-	}
-	defer done()
+func (o RestoreOptions) restoreBlobs(ctx context.Context, r io.Reader, logf func(string, ...any)) error {
 	if err := os.MkdirAll(o.BlobDir, 0o700); err != nil {
 		return err
 	}
