@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -11,9 +12,10 @@ import (
 	"github.com/a-jay98/stockpot/internal/recipes/discover"
 )
 
-// Discover serves recipes offered from free sources (/api/v1/discover*, /api/v1/admin/discover*).
+// Discover serves recipes from free sources (/api/v1/discover*, /api/v1/admin/discover*).
 type Discover interface {
 	List(ctx context.Context, hh uuid.UUID) ([]discover.Pick, error)
+	All(ctx context.Context, hh uuid.UUID) ([]discover.Item, error)
 	Get(ctx context.Context, hh, id uuid.UUID) (discover.Detail, error)
 	Dismiss(ctx context.Context, hh, id uuid.UUID) error
 	AdminStatus(ctx context.Context) (discover.AdminStatus, error)
@@ -23,13 +25,17 @@ type Discover interface {
 var _ Discover = (*discover.Service)(nil)
 
 func discoverNotFound(ctx context.Context) Problem {
-	return problemCtx(ctx, http.StatusNotFound, CodeNotFound, "This recipe isn't in Discover any more.")
+	return problemCtx(ctx, http.StatusNotFound, CodeNotFound, "This recipe isn't on Stockpot any more.")
 }
 
 func toDiscoverSummary(p discover.Pick) DiscoverSummary {
+	var picked time.Time
+	if p.PickedAt != nil {
+		picked = *p.PickedAt
+	}
 	return DiscoverSummary{
 		Id: p.ID, Source: p.Source, Title: p.Title, Category: p.Category, Area: p.Area, CoverBlob: p.Cover,
-		PageUrl: p.PageURL, PickedAt: p.PickedAt, Have: p.Have, Total: p.Total, Missing: orEmpty(p.Missing),
+		PageUrl: p.PageURL, PickedAt: picked, Have: p.Have, Total: p.Total, Missing: orEmpty(p.Missing),
 	}
 }
 
@@ -57,6 +63,26 @@ func (s *Server) ListDiscover(ctx context.Context, _ ListDiscoverRequestObject) 
 	return ListDiscover200JSONResponse(out), nil
 }
 
+// ListAllDiscover implements StrictServerInterface.
+func (s *Server) ListAllDiscover(ctx context.Context, _ ListAllDiscoverRequestObject) (ListAllDiscoverResponseObject, error) {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.discover.All(ctx, hh)
+	if err != nil {
+		return nil, err
+	}
+	out := DiscoverCatalogue{Recipes: make([]DiscoverCatalogueItem, 0, len(list))}
+	for _, it := range list {
+		out.Recipes = append(out.Recipes, DiscoverCatalogueItem{
+			Id: it.ID, Source: it.Source, Title: it.Title, Category: it.Category, Area: it.Area, CoverBlob: it.Cover,
+			PageUrl: it.PageURL, Have: it.Have, Total: it.Total, Tags: orEmpty(it.Tags), Ingredients: orEmpty(it.Ingredients),
+		})
+	}
+	return ListAllDiscover200JSONResponse(out), nil
+}
+
 // GetDiscoverRecipe implements StrictServerInterface.
 func (s *Server) GetDiscoverRecipe(ctx context.Context, req GetDiscoverRecipeRequestObject) (GetDiscoverRecipeResponseObject, error) {
 	hh, err := identity.HouseholdID(ctx)
@@ -78,7 +104,7 @@ func (s *Server) GetDiscoverRecipe(ctx context.Context, req GetDiscoverRecipeReq
 	sum := toDiscoverSummary(d.Pick)
 	return GetDiscoverRecipe200JSONResponse(DiscoverRecipe{
 		Id: sum.Id, Source: sum.Source, Title: sum.Title, Category: sum.Category, Area: sum.Area, CoverBlob: sum.CoverBlob,
-		PageUrl: sum.PageUrl, PickedAt: sum.PickedAt, Have: sum.Have, Total: sum.Total, Missing: sum.Missing,
+		PageUrl: sum.PageUrl, PickedAt: d.PickedAt, Have: sum.Have, Total: sum.Total, Missing: sum.Missing,
 		OriginUrl: d.OriginURL, Tags: orEmpty(d.Tags), Ingredients: d.Ingredients, Steps: steps,
 	}), nil
 }

@@ -106,6 +106,9 @@ func (k kitchen) fit(ls []Line, now time.Time) fit {
 	return f
 }
 
+// share of the ingredients that is in the kitchen, 0 to 1.
+func (f fit) share() float64 { return float64(f.Have) / float64(max(f.Total, 1)) }
+
 type candidate struct {
 	id             uuid.UUID
 	title          string
@@ -186,7 +189,7 @@ func (s *Service) candidates(ctx context.Context, tx pgx.Tx, hh uuid.UUID, sourc
 			return nil, fmt.Errorf("discover recipe %s lines: %w", c.id, err)
 		}
 		f := k.fit(ls, s.d.Now())
-		c.score = float64(f.Have)/float64(max(f.Total, 1)) + soonBonus*float64(min(f.Soon, maxSoon)) + jitter*rand.Float64() //nolint:gosec // variety, not security
+		c.score = f.share() + soonBonus*float64(min(f.Soon, maxSoon)) + jitter*rand.Float64() //nolint:gosec // variety, not security
 		if extras[c.category] {
 			c.score -= extraMalus
 		}
@@ -239,7 +242,7 @@ func overlap(a, b map[string]bool) float64 {
 	return float64(common) / float64(max(len(a)+len(b)-common, 1))
 }
 
-// Pick is a recipe offered to a household.
+// Pick is a source's recipe as a household sees it.
 type Pick struct {
 	ID       uuid.UUID
 	Source   string
@@ -248,11 +251,12 @@ type Pick struct {
 	Area     string
 	Cover    *string
 	PageURL  string
-	PickedAt time.Time
+	// PickedAt is set while the recipe is offered to the household.
+	PickedAt *time.Time
 	fit
 }
 
-// Detail is a pick with its content.
+// Detail is a recipe with its content.
 type Detail struct {
 	Pick
 	Tags        []string
@@ -261,12 +265,10 @@ type Detail struct {
 	OriginURL   *string
 }
 
-// The cover only counts once the household may read it.
-const pickSelect = `SELECT d.id, d.source, d.title, d.category, d.area,
-	(SELECT b.ref FROM blob_owner b WHERE b.ref = d.cover_blob AND b.household_id = p.household_id),
+const recipeSelect = `SELECT d.id, d.source, d.title, d.category, d.area, d.cover_blob,
 	d.page_url, p.picked_at, d.lines, d.tags, d.steps, d.origin_url
-	FROM discover_pick p JOIN discover_recipe d ON d.id = p.recipe_id
-	WHERE p.household_id = $1`
+	FROM discover_recipe d
+	LEFT JOIN discover_pick p ON p.recipe_id = d.id AND p.household_id = $1 AND p.dismissed_at IS NULL`
 
 func (s *Service) scan(row pgx.Row, k kitchen) (Detail, error) {
 	var (
@@ -298,7 +300,7 @@ func (s *Service) List(ctx context.Context, hh uuid.UUID) ([]Pick, error) {
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, pickSelect+` AND p.dismissed_at IS NULL ORDER BY p.picked_at DESC, d.id LIMIT $2`, hh, maxList)
+		rows, err := tx.Query(ctx, recipeSelect+` WHERE p.picked_at IS NOT NULL ORDER BY p.picked_at DESC, d.id LIMIT $2`, hh, maxList)
 		if err != nil {
 			return err
 		}
@@ -312,14 +314,13 @@ func (s *Service) List(ctx context.Context, hh uuid.UUID) ([]Pick, error) {
 		}
 		return rows.Err()
 	})
-	share := func(p Pick) float64 { return float64(p.Have) / float64(max(p.Total, 1)) }
 	slices.SortStableFunc(out, func(a, b Pick) int {
-		return cmp.Or(b.PickedAt.Compare(a.PickedAt), cmp.Compare(share(b), share(a)))
+		return cmp.Or(b.PickedAt.Compare(*a.PickedAt), cmp.Compare(b.share(), a.share()))
 	})
 	return out, err
 }
 
-// Get is one recipe hh was offered (dismissed or not).
+// Get is one recipe, offered to hh or not.
 func (s *Service) Get(ctx context.Context, hh, id uuid.UUID) (Detail, error) {
 	var d Detail
 	err := pgx.BeginTxFunc(ctx, s.d.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
@@ -327,10 +328,60 @@ func (s *Service) Get(ctx context.Context, hh, id uuid.UUID) (Detail, error) {
 		if err != nil {
 			return err
 		}
-		d, err = s.scan(tx.QueryRow(ctx, pickSelect+` AND d.id = $2`, hh, id), k)
+		d, err = s.scan(tx.QueryRow(ctx, recipeSelect+` WHERE d.id = $2`, hh, id), k)
 		return err
 	})
 	return d, notFound(err)
+}
+
+// Item is a recipe in the catalogue: enough to list, search and sort it.
+type Item struct {
+	Pick
+	Tags []string
+	// Ingredients are names, without amounts.
+	Ingredients []string
+}
+
+// All is every recipe of the sources that are on, by title.
+func (s *Service) All(ctx context.Context, hh uuid.UUID) ([]Item, error) {
+	active := s.active()
+	names := make([]string, 0, len(active))
+	for _, src := range active {
+		names = append(names, src.Name())
+	}
+	out := []Item{}
+	err := pgx.BeginTxFunc(ctx, s.d.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		k, err := loadKitchen(ctx, tx, hh)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id, source, title, category, area, cover_blob, page_url, tags, lines
+			FROM discover_recipe WHERE source = ANY ($1) ORDER BY lower(title), id`, names)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var it Item
+			var raw []byte
+			if err := rows.Scan(&it.ID, &it.Source, &it.Title, &it.Category, &it.Area, &it.Cover, &it.PageURL, &it.Tags, &raw); err != nil {
+				return err
+			}
+			var ls []Line
+			if err := json.Unmarshal(raw, &ls); err != nil {
+				return fmt.Errorf("discover recipe %s lines: %w", it.ID, err)
+			}
+			it.fit = k.fit(ls, s.d.Now())
+			for _, l := range ls {
+				if !slices.Contains(it.Ingredients, l.Name) {
+					it.Ingredients = append(it.Ingredients, l.Name)
+				}
+			}
+			out = append(out, it)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // Dismiss takes a recipe out of hh's list for good.

@@ -17,7 +17,7 @@ function state(s: Source): [string, BadgeProps['tone']] {
 export function DiscoverSection() {
   const { data: d, error } = useAdminDiscover()
   const run = useRunDiscover()
-  const canRun = !!d && d.perWeek > 0 && d.sources.some((s) => s.enabled && s.ready)
+  const canRun = !!d && d.sources.some((s) => s.enabled && s.ready)
   return (
     <section aria-label="Discover" className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
@@ -55,7 +55,7 @@ export function DiscoverSection() {
           <p className="t-body-sm m-0 text-ink-muted">
             {d.perWeek > 0
               ? `${number.format(d.perWeek)} new recipes a week for each family.`
-              : 'Turned off (discover.per_week is 0).'}{' '}
+              : 'No weekly picks (discover.per_week is 0); All recipes still works.'}{' '}
             {number.format(d.offered)} offered so far, {number.format(d.saved)} saved,{' '}
             {number.format(d.dismissed)} dismissed.
           </p>

@@ -2,7 +2,8 @@
 // read them, and serves resized copies. The bytes are content-addressed
 // (blob.Ref = SHA-256), so the client can compute a ref offline and use it in
 // commands before the upload happens; blob_owner records which households
-// uploaded a ref and may therefore read it.
+// uploaded a ref and may therefore read it. blob_shared lists the ones every
+// household may read.
 package media
 
 import (
@@ -96,6 +97,49 @@ func (s *Service) Upload(ctx context.Context, contentType string, r io.Reader) (
 // UploadFor is Upload for household hh, for server-side work with no
 // session (a recipe import storing the page's cover image).
 func (s *Service) UploadFor(ctx context.Context, hh uuid.UUID, contentType string, r io.Reader) (Info, error) {
+	info, err := s.put(ctx, contentType, r)
+	if err != nil {
+		return Info{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var uploader *uuid.UUID
+		if p := identity.PrincipalFrom(ctx); p != nil && p.UserID != uuid.Nil {
+			uploader = &p.UserID
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO blob_owner (ref, household_id, uploaded_by, size, content_type, width, height)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (ref, household_id) DO NOTHING`,
+			string(info.Ref), hh, uploader, info.Size, info.ContentType, info.Width, info.Height)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return audit.Record(ctx, tx, "blob.upload", audit.Target{Type: "blob", ID: string(info.Ref)}, nil,
+			map[string]any{"size": info.Size, "contentType": info.ContentType, "width": info.Width, "height": info.Height})
+	})
+	if err != nil {
+		return Info{}, fmt.Errorf("record blob owner: %w", err)
+	}
+	return info, nil
+}
+
+// UploadShared stores an image every household may read and use, for
+// server-side work only (photos of Discover's recipes). Never pass it
+// anything a household uploaded.
+func (s *Service) UploadShared(ctx context.Context, contentType string, r io.Reader) (Info, error) {
+	info, err := s.put(ctx, contentType, r)
+	if err != nil {
+		return Info{}, err
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO blob_shared (ref, size, content_type, width, height)
+		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (ref) DO NOTHING`,
+		string(info.Ref), info.Size, info.ContentType, info.Width, info.Height); err != nil {
+		return Info{}, fmt.Errorf("record shared blob: %w", err)
+	}
+	return info, nil
+}
+
+// put checks an image and stores its bytes. The caller records who may read it.
+func (s *Service) put(ctx context.Context, contentType string, r io.Reader) (Info, error) {
 	// Parameters (image/jpeg; charset=binary) don't change the type.
 	if mt, _, err := mime.ParseMediaType(contentType); err == nil {
 		contentType = mt
@@ -120,24 +164,6 @@ func (s *Service) UploadFor(ctx context.Context, hh uuid.UUID, contentType strin
 	info.Ref, info.Size, err = s.store.Put(ctx, bytes.NewReader(data))
 	if err != nil {
 		return Info{}, err
-	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var uploader *uuid.UUID
-		if p := identity.PrincipalFrom(ctx); p != nil && p.UserID != uuid.Nil {
-			uploader = &p.UserID
-		}
-		tag, err := tx.Exec(ctx, `INSERT INTO blob_owner (ref, household_id, uploaded_by, size, content_type, width, height)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (ref, household_id) DO NOTHING`,
-			string(info.Ref), hh, uploader, info.Size, info.ContentType, info.Width, info.Height)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		return audit.Record(ctx, tx, "blob.upload", audit.Target{Type: "blob", ID: string(info.Ref)}, nil,
-			map[string]any{"size": info.Size, "contentType": info.ContentType, "width": info.Width, "height": info.Height})
-	})
-	if err != nil {
-		return Info{}, fmt.Errorf("record blob owner: %w", err)
 	}
 	return info, nil
 }
@@ -187,7 +213,7 @@ type Blob struct {
 	ContentType string
 }
 
-// Open returns the blob if the caller's household owns ref. width 0 serves
+// Open returns the blob if the caller's household owns ref or it is shared. width 0 serves
 // the original; otherwise one of ThumbWidths, built on first request. A width
 // at or above the original's serves the original.
 func (s *Service) Open(ctx context.Context, ref blob.Ref, width int) (Blob, error) {
@@ -202,7 +228,8 @@ func (s *Service) Open(ctx context.Context, ref blob.Ref, width int) (Blob, erro
 		return Blob{}, ErrNotFound
 	}
 	var info Info
-	err = s.pool.QueryRow(ctx, `SELECT size, content_type, width, height FROM blob_owner WHERE ref = $1 AND household_id = $2`,
+	err = s.pool.QueryRow(ctx, `SELECT size, content_type, width, height FROM blob_owner WHERE ref = $1 AND household_id = $2
+		UNION ALL SELECT size, content_type, width, height FROM blob_shared WHERE ref = $1 LIMIT 1`,
 		string(ref), hh).Scan(&info.Size, &info.ContentType, &info.Width, &info.Height)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Blob{}, ErrNotFound
@@ -289,10 +316,11 @@ func (s *Service) buildThumbnail(ctx context.Context, orig Info, width int) (Inf
 }
 
 // Owned reports whether household hh may reference ref, e.g. in a
-// recipe.photo.add command. Commands call it inside their transaction.
+// recipe.photo.add command: it owns it, or it is shared. Commands call it inside their transaction.
 func Owned(ctx context.Context, q dbq.DBTX, hh uuid.UUID, ref string) (bool, error) {
 	var ok bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1 AND household_id = $2)`, ref, hh).Scan(&ok)
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1 AND household_id = $2)
+		OR EXISTS (SELECT 1 FROM blob_shared WHERE ref = $1)`, ref, hh).Scan(&ok)
 	return ok, err
 }
 

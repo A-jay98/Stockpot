@@ -1026,6 +1026,22 @@ paths:
                 $ref: "#/components/schemas/DiscoverList"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/discover/all:
+    get:
+      operationId: listAllDiscover
+      summary: Every recipe from the free recipe sources that are on
+      description: The same recipes for everyone, sorted by title; have and total are for the household's kitchen. A few hundred rows, meant to be searched and filtered on the device.
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The recipes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoverCatalogue"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/discover/{id}:
     parameters:
       - name: id
@@ -1036,7 +1052,7 @@ paths:
           format: uuid
     get:
       operationId: getDiscoverRecipe
-      summary: One offered recipe's content
+      summary: One recipe's content, offered to the household or not
       description: Raw ingredient lines and steps. Save it with recipe.create (sourceUrl set to pageUrl) and recipe.update for the cover.
       tags: [recipes]
       x-roles: [user]
@@ -3351,7 +3367,7 @@ components:
         coverBlob:
           type: string
           nullable: true
-          description: Blob ref of the photo, readable by the household; null until it is stored.
+          description: Blob ref of the photo, readable by every household; null until it is stored.
         pageUrl:
           type: string
           description: The recipe's page at the source. Link it as the credit.
@@ -3378,7 +3394,7 @@ components:
             $ref: "#/components/schemas/DiscoverSummary"
     DiscoverRecipe:
       type: object
-      required: [id, source, title, category, area, pageUrl, pickedAt, have, total, missing, tags, ingredients, steps]
+      required: [id, source, title, category, area, pageUrl, have, total, missing, tags, ingredients, steps]
       properties:
         id:
           type: string
@@ -3397,13 +3413,15 @@ components:
         coverBlob:
           type: string
           nullable: true
-          description: Blob ref of the photo, readable by the household; null until it is stored.
+          description: Blob ref of the photo, readable by every household; null until it is stored.
         pageUrl:
           type: string
           description: The recipe's page at the source. Link it as the credit.
         pickedAt:
           type: string
           format: date-time
+          nullable: true
+          description: When it was offered to the household; null if it wasn't, or was dismissed.
         have:
           type: integer
           description: Ingredients in the kitchen now (staples and optional ones not counted).
@@ -3431,6 +3449,53 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RecipeStep"
+    DiscoverCatalogueItem:
+      type: object
+      required: [id, source, title, category, area, pageUrl, have, total, tags, ingredients]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          description: The source's name (themealdb).
+        title:
+          type: string
+        category:
+          type: string
+          description: The source's category (Beef, Dessert, …); empty if none.
+        area:
+          type: string
+          description: Cuisine or country as the source names it; empty if none.
+        coverBlob:
+          type: string
+          nullable: true
+          description: Blob ref of the photo, readable by every household; null until it is stored.
+        pageUrl:
+          type: string
+          description: The recipe's page at the source. Link it as the credit.
+        have:
+          type: integer
+          description: Ingredients in the kitchen now (staples and optional ones not counted).
+        total:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+        ingredients:
+          type: array
+          description: Ingredient names, without amounts.
+          items:
+            type: string
+    DiscoverCatalogue:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoverCatalogueItem"
     AdminDiscoverSource:
       type: object
       required: [name, enabled, ready, recipes]
