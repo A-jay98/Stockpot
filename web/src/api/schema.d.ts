@@ -261,6 +261,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Discover state
+         * @description Recipe sources, when they were last read, and how many recipes were offered, saved and dismissed.
+         */
+        get: operations["getAdminDiscover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/discover/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a Discover run now
+         * @description Reads sources that are due and offers recipes to families whose week is up.
+         */
+        post: operations["runAdminDiscover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/catalog": {
         parameters: {
             query?: never;
@@ -815,6 +855,49 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recipes offered to the household from free recipe sources
+         * @description Not dismissed, newest week first, best fit for the kitchen first within a week; at most 40. A recipe that was saved stays listed (match recipe.sourceUrl with pageUrl).
+         */
+        get: operations["listDiscover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discover/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One offered recipe's content
+         * @description Raw ingredient lines and steps. Save it with recipe.create (sourceUrl set to pageUrl) and recipe.update for the cover.
+         */
+        get: operations["getDiscoverRecipe"];
+        put?: never;
+        post?: never;
+        /** Dismiss an offered recipe; it is never offered again */
+        delete: operations["dismissDiscoverRecipe"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2363,6 +2446,86 @@ export interface components {
             publishedAt?: string | null;
             /** @description Live copies other households added. */
             copies: number;
+        };
+        DiscoverSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @description The source's name (themealdb). */
+            source: string;
+            title: string;
+            /** @description The source's category (Beef, Dessert, …); empty if none. */
+            category: string;
+            /** @description Cuisine or country as the source names it; empty if none. */
+            area: string;
+            /** @description Blob ref of the photo, readable by the household; null until it is stored. */
+            coverBlob?: string | null;
+            /** @description The recipe's page at the source. Link it as the credit. */
+            pageUrl: string;
+            /** Format: date-time */
+            pickedAt: string;
+            /** @description Ingredients in the kitchen now (staples and optional ones not counted). */
+            have: number;
+            total: number;
+            /** @description Names of ingredients that aren't in the kitchen. */
+            missing: string[];
+        };
+        DiscoverList: {
+            recipes: components["schemas"]["DiscoverSummary"][];
+        };
+        DiscoverRecipe: {
+            /** Format: uuid */
+            id: string;
+            /** @description The source's name (themealdb). */
+            source: string;
+            title: string;
+            /** @description The source's category (Beef, Dessert, …); empty if none. */
+            category: string;
+            /** @description Cuisine or country as the source names it; empty if none. */
+            area: string;
+            /** @description Blob ref of the photo, readable by the household; null until it is stored. */
+            coverBlob?: string | null;
+            /** @description The recipe's page at the source. Link it as the credit. */
+            pageUrl: string;
+            /** Format: date-time */
+            pickedAt: string;
+            /** @description Ingredients in the kitchen now (staples and optional ones not counted). */
+            have: number;
+            total: number;
+            /** @description Names of ingredients that aren't in the kitchen. */
+            missing: string[];
+            /** @description Where the source got the recipe, if it says. */
+            originUrl?: string | null;
+            tags: string[];
+            /** @description Raw ingredient lines. */
+            ingredients: string[];
+            steps: components["schemas"]["RecipeStep"][];
+        };
+        AdminDiscoverSource: {
+            name: string;
+            /** @description Listed in discover.sources. */
+            enabled: boolean;
+            /** @description Its API key is set. */
+            ready: boolean;
+            /** @description Recipes in our copy. */
+            recipes: number;
+            /**
+             * Format: date-time
+             * @description Last successful read.
+             */
+            refreshedAt?: string | null;
+            /** Format: date-time */
+            checkedAt?: string | null;
+            /** @description Why the last read failed, if it did. */
+            error?: string | null;
+        };
+        AdminDiscover: {
+            perWeek: number;
+            sources: components["schemas"]["AdminDiscoverSource"][];
+            offered: number;
+            saved: number;
+            dismissed: number;
+            /** Format: date-time */
+            lastPickedAt?: string | null;
         };
         PublicRecipeSummary: {
             /** Format: uuid */
@@ -5282,6 +5445,46 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getAdminDiscover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Discover state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDiscover"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    runAdminDiscover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getAdminCatalog: {
         parameters: {
             query?: never;
@@ -5929,6 +6132,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PublicRecipe"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listDiscover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offered recipes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDiscoverRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverRecipe"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    dismissDiscoverRecipe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dismissed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

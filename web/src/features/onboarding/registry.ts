@@ -70,6 +70,7 @@ export type TipId =
   | 'tip.recipes.kitchen'
   | 'tip.invite.seats'
   | 'tip.recipes.community'
+  | 'tip.recipes.discover'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -109,6 +110,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'Each link is for one person',
     body: 'A family has room for a few people. Unused invites hold a spot until someone joins or you revoke them.',
   },
+  'tip.recipes.discover': {
+    added: '2026-12-22',
+    title: 'New recipes every week',
+    body: 'Picked to suit what’s in your Kitchen. Save the ones you like to your recipes; dismissed ones don’t come back.',
+  },
   'tip.recipes.community': {
     added: '2026-12-13',
     title: 'Recipes from everyone',
@@ -126,6 +132,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-22-discover',
+    title: 'Discover new recipes every week',
+    body: 'Cook now has a Discover section: a few new recipes each week, picked for what’s in your Kitchen. Save the ones you like; they stay out of your recipes until you do.',
+    link: { to: '/cook', label: 'Open Cook' },
+  },
   {
     id: '2026-12-20-pocket-id',
     title: 'Sign in with J ID',

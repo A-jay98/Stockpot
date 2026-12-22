@@ -47,6 +47,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/media"
 	"github.com/a-jay98/stockpot/internal/recipes"
 	"github.com/a-jay98/stockpot/internal/recipes/chat"
+	"github.com/a-jay98/stockpot/internal/recipes/discover"
 	"github.com/a-jay98/stockpot/internal/recipes/importer"
 	"github.com/a-jay98/stockpot/internal/reports"
 	"github.com/a-jay98/stockpot/internal/settings"
@@ -219,6 +220,18 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		}},
 		Images: barcode.MediaImagesFor(fetcher.Restrict(barcode.OpenFactsImageHosts...), photos),
 	})
+	mealDBImages := fetcher.Restrict(discover.MealDBImageHosts...)
+	discovery := discover.New(discover.Deps{
+		Pool: pool, Settings: store, Resolver: resolve.Resolver{}, Media: photos,
+		Sources: []discover.Source{
+			discover.NewMealDB(&http.Client{Transport: llmHTTPClient().Transport},
+				func() string { return discover.SettingMealDBKey.Get(store) }, "Stockpot/"+buildinfo.Get().Version),
+		},
+		FetchImage: func(ctx context.Context, raw string) ([]byte, error) {
+			p, _, err := mealDBImages.FetchImage(ctx, raw)
+			return p.Body, err
+		},
+	})
 	syncStore, err := syncdb.New(ctx, pool)
 	if err != nil {
 		return err
@@ -272,9 +285,9 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Pool:     pool,
 		Settings: store,
 		Sweepers: sweepers,
-		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool), storeLogos.Registrar()},
+		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool), storeLogos.Registrar(), discovery.Registrar()},
 		Queues:   mergeQueues(importer.Queues(), capture.Queues()),
-		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob()},
+		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob(), discover.PeriodicJob()},
 		Logger:   slog.Default(),
 	})
 	if err != nil {
@@ -285,6 +298,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	enricher.Attach(jobClient)
 	imports.Attach(jobClient)
 	captures.Attach(jobClient)
+	discovery.Attach(jobClient)
 	receipts.Attach(jobClient)
 	reportSvc.Attach(jobClient)
 
@@ -317,6 +331,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			FoodRules: inventory.NewRuleService(pool),
 			Recipes:   &recipes.Assistant{Pool: pool, LLM: gateway, W: recipeCmds.W},
 			Public:    &recipes.Public{Pool: pool},
+			Discover:  discovery,
 			Reports:   reportSvc,
 			Chat:      &chat.Service{Pool: pool, LLM: gateway},
 			Blobs:     photos,
