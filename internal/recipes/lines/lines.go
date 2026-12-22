@@ -264,6 +264,12 @@ var units = func() map[string]string {
 	return m
 }()
 
+// IsUnit reports whether word is a unit or measure Parse knows ("tbsp", "pinch").
+func IsUnit(word string) bool {
+	_, ok := unitOf(word)
+	return ok
+}
+
 func unitOf(word string) (string, bool) {
 	if word == "" {
 		return "", false

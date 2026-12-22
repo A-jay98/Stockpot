@@ -288,7 +288,7 @@ func (w Writer) resolve(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ls []lines
 
 // markStaples sets Staple on lines matched to an assumed staple or a kind of one.
 func markStaples(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ls []lines.Line) error {
-	staples, err := stapleIngredients(ctx, tx, hh)
+	staples, err := StapleIngredients(ctx, tx, hh)
 	if err != nil {
 		return err
 	}
@@ -298,7 +298,9 @@ func markStaples(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ls []lines.Line) 
 	return nil
 }
 
-func stapleIngredients(ctx context.Context, tx pgx.Tx, hh uuid.UUID) (map[uuid.UUID]bool, error) {
+// StapleIngredients are the ingredients hh is assumed to always have
+// (AssumedStaples and every kind of them).
+func StapleIngredients(ctx context.Context, tx pgx.Tx, hh uuid.UUID) (map[uuid.UUID]bool, error) {
 	slugs, err := AssumedStaples.ForHousehold(ctx, tx, hh)
 	if err != nil {
 		return nil, err

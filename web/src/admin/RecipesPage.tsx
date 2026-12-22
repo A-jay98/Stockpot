@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { Badge, type BadgeProps, Button, toast } from '../ui'
 import { type Setting, useSettings } from './api'
+import { DiscoverSection } from './DiscoverSection'
 import { ImportLogDialog } from './ImportLog'
 import { type AdminRecipeImport, useAdminRecipes, useRetryImport } from './recipes-api'
 import { SettingEditor } from './SettingsPage'
@@ -27,6 +28,9 @@ const statusTone: Record<string, BadgeProps['tone']> = {
 }
 
 const recipeSettings = new Set([
+  'discover.themealdb_key',
+  'discover.per_week',
+  'discover.sources',
   'flag.recipe_web_import',
   'flag.recipe_instagram',
   'flag.recipe_reel_frames',
@@ -79,7 +83,7 @@ export function RecipesPage() {
   return (
     <AdminPage
       title="Recipes"
-      intro="Imports from recipe sites, Instagram reels, photos and pasted text. Pages with recipe data import without AI; the rest use the recipes_* LLM features."
+      intro="Imports from recipe sites, Instagram reels, photos and pasted text, and the weekly Discover recipes. Pages with recipe data import without AI; the rest use the recipes_* LLM features."
     >
       {error && <ErrorNote error={error} />}
       {r && (
@@ -288,6 +292,8 @@ export function RecipesPage() {
       )}
 
       <ImportLogDialog item={logOf} onClose={() => setLogOf(null)} />
+
+      <DiscoverSection />
 
       <Section title="Settings">
         <ul className="m-0 list-none rounded-lg bg-surface p-0 shadow-card [&>li+li]:border-t [&>li+li]:border-border">

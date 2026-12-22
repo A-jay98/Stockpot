@@ -274,6 +274,37 @@ type DigestRun struct {
 	NotificationID *uuid.UUID
 }
 
+type DiscoverPick struct {
+	HouseholdID uuid.UUID
+	RecipeID    uuid.UUID
+	PickedAt    time.Time
+	DismissedAt *time.Time
+}
+
+type DiscoverRecipe struct {
+	ID        uuid.UUID
+	Source    string
+	SourceID  string
+	Title     string
+	Category  string
+	Area      string
+	Tags      []string
+	Lines     []byte
+	Steps     []byte
+	PageUrl   string
+	OriginUrl *string
+	ImageUrl  *string
+	CoverBlob *string
+	CreatedAt time.Time
+}
+
+type DiscoverSource struct {
+	Source      string
+	RefreshedAt *time.Time
+	CheckedAt   time.Time
+	Error       *string
+}
+
 type EnrichCache struct {
 	Key       string
 	Result    []byte

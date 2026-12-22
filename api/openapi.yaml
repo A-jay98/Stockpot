@@ -343,6 +343,34 @@ paths:
           description: Queued
         default:
           $ref: "#/components/responses/Problem"
+  /v1/admin/discover:
+    get:
+      operationId: getAdminDiscover
+      summary: Discover state
+      description: Recipe sources, when they were last read, and how many recipes were offered, saved and dismissed.
+      tags: [admin]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Discover state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDiscover"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/discover/run:
+    post:
+      operationId: runAdminDiscover
+      summary: Queue a Discover run now
+      description: Reads sources that are due and offers recipes to families whose week is up.
+      tags: [admin]
+      x-roles: [admin]
+      responses:
+        "202":
+          description: Queued
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/admin/catalog:
     get:
       operationId: getAdminCatalog
@@ -980,6 +1008,55 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicRecipe"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/discover:
+    get:
+      operationId: listDiscover
+      summary: Recipes offered to the household from free recipe sources
+      description: Not dismissed, newest week first, best fit for the kitchen first within a week; at most 40. A recipe that was saved stays listed (match recipe.sourceUrl with pageUrl).
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The offered recipes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoverList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/discover/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getDiscoverRecipe
+      summary: One offered recipe's content
+      description: Raw ingredient lines and steps. Save it with recipe.create (sourceUrl set to pageUrl) and recipe.update for the cover.
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The recipe
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoverRecipe"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: dismissDiscoverRecipe
+      summary: Dismiss an offered recipe; it is never offered again
+      tags: [recipes]
+      x-roles: [user]
+      responses:
+        "204":
+          description: Dismissed
         default:
           $ref: "#/components/responses/Problem"
   /v1/reports:
@@ -3253,6 +3330,155 @@ components:
         copies:
           type: integer
           description: Live copies other households added.
+    DiscoverSummary:
+      type: object
+      required: [id, source, title, category, area, pageUrl, pickedAt, have, total, missing]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          description: The source's name (themealdb).
+        title:
+          type: string
+        category:
+          type: string
+          description: The source's category (Beef, Dessert, …); empty if none.
+        area:
+          type: string
+          description: Cuisine or country as the source names it; empty if none.
+        coverBlob:
+          type: string
+          nullable: true
+          description: Blob ref of the photo, readable by the household; null until it is stored.
+        pageUrl:
+          type: string
+          description: The recipe's page at the source. Link it as the credit.
+        pickedAt:
+          type: string
+          format: date-time
+        have:
+          type: integer
+          description: Ingredients in the kitchen now (staples and optional ones not counted).
+        total:
+          type: integer
+        missing:
+          type: array
+          description: Names of ingredients that aren't in the kitchen.
+          items:
+            type: string
+    DiscoverList:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoverSummary"
+    DiscoverRecipe:
+      type: object
+      required: [id, source, title, category, area, pageUrl, pickedAt, have, total, missing, tags, ingredients, steps]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          description: The source's name (themealdb).
+        title:
+          type: string
+        category:
+          type: string
+          description: The source's category (Beef, Dessert, …); empty if none.
+        area:
+          type: string
+          description: Cuisine or country as the source names it; empty if none.
+        coverBlob:
+          type: string
+          nullable: true
+          description: Blob ref of the photo, readable by the household; null until it is stored.
+        pageUrl:
+          type: string
+          description: The recipe's page at the source. Link it as the credit.
+        pickedAt:
+          type: string
+          format: date-time
+        have:
+          type: integer
+          description: Ingredients in the kitchen now (staples and optional ones not counted).
+        total:
+          type: integer
+        missing:
+          type: array
+          description: Names of ingredients that aren't in the kitchen.
+          items:
+            type: string
+        originUrl:
+          type: string
+          nullable: true
+          description: Where the source got the recipe, if it says.
+        tags:
+          type: array
+          items:
+            type: string
+        ingredients:
+          type: array
+          description: Raw ingredient lines.
+          items:
+            type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeStep"
+    AdminDiscoverSource:
+      type: object
+      required: [name, enabled, ready, recipes]
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
+          description: Listed in discover.sources.
+        ready:
+          type: boolean
+          description: Its API key is set.
+        recipes:
+          type: integer
+          description: Recipes in our copy.
+        refreshedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last successful read.
+        checkedAt:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+          nullable: true
+          description: Why the last read failed, if it did.
+    AdminDiscover:
+      type: object
+      required: [perWeek, sources, offered, saved, dismissed]
+      properties:
+        perWeek:
+          type: integer
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminDiscoverSource"
+        offered:
+          type: integer
+        saved:
+          type: integer
+        dismissed:
+          type: integer
+        lastPickedAt:
+          type: string
+          format: date-time
+          nullable: true
     PublicRecipeSummary:
       type: object
       required: [id, title, tags, author, publishedAt, lineCount, mine]

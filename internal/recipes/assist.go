@@ -224,7 +224,7 @@ func (a *Assistant) Substitute(ctx context.Context, hh, recipe uuid.UUID, versio
 	if err != nil {
 		return nil, err
 	}
-	staples, err := stapleIngredients(ctx, tx, hh)
+	staples, err := StapleIngredients(ctx, tx, hh)
 	if err != nil {
 		return nil, err
 	}
