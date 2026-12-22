@@ -28,6 +28,16 @@ func sessionCookie(tok identity.SessionToken) string {
 	return c.String()
 }
 
+// loginCookie is SameSite=Lax so it comes back on the redirect from the
+// identity provider.
+func loginCookie(l identity.LoginRedirect) string {
+	c := &http.Cookie{
+		Name: identity.LoginCookie, Value: l.Browser, Path: "/", MaxAge: int(l.TTL.Seconds()),
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
+	return c.String()
+}
+
 func clearSessionCookie() string {
 	c := &http.Cookie{
 		Name: identity.SessionCookie, Value: "", Path: "/", MaxAge: -1,
@@ -222,11 +232,12 @@ func browserErrorCode(ctx context.Context, err error) string {
 // Login serves login: a browser navigation to Pocket ID.
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
 	returnTo := deref(req.Params.ReturnTo)
-	loc, err := s.identity.BeginLogin(ctx, returnTo)
+	login, err := s.identity.BeginLogin(ctx, returnTo, deref(req.Params.UnderscoreUnderscoreHostStockpotLogin))
 	if err != nil {
 		return Login302Response{Headers: Login302ResponseHeaders{Location: loginError(browserErrorCode(ctx, err), returnTo)}}, nil
 	}
-	return Login302Response{Headers: Login302ResponseHeaders{Location: &loc}}, nil
+	cookie := loginCookie(login)
+	return Login302Response{Headers: Login302ResponseHeaders{Location: &login.URL, SetCookie: &cookie}}, nil
 }
 
 // AuthCallback serves authCallback: Pocket ID's redirect back.
@@ -240,7 +251,8 @@ func (s *Server) AuthCallback(ctx context.Context, req AuthCallbackRequestObject
 		}
 		return AuthCallback302Response{Headers: AuthCallback302ResponseHeaders{Location: loginError(code, "")}}, nil
 	}
-	tok, returnTo, err := s.identity.FinishLogin(ctx, deref(req.Params.State), deref(req.Params.Code))
+	tok, returnTo, err := s.identity.FinishLogin(ctx, deref(req.Params.State), deref(req.Params.Code),
+		deref(req.Params.UnderscoreUnderscoreHostStockpotLogin))
 	if err != nil {
 		return AuthCallback302Response{Headers: AuthCallback302ResponseHeaders{Location: loginError(browserErrorCode(ctx, err), returnTo)}}, nil
 	}

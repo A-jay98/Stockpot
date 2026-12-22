@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -150,25 +151,47 @@ func (s *Service) takeCeremony(ctx context.Context, id uuid.UUID, purpose string
 
 // --- sign-in -------------------------------------------------------------------
 
+// LoginCookie ties a sign-in to the browser that started it. Without it,
+// someone could finish their own sign-in in another person's browser by
+// sending them the callback link (login CSRF).
+const LoginCookie = "__Host-stockpot_login"
+
 type loginContext struct {
 	ReturnTo string `json:"returnTo"`
+	// Browser is the hash of the LoginCookie value.
+	Browser []byte `json:"browser"`
+}
+
+// LoginRedirect is a started sign-in: where to send the browser, and the
+// LoginCookie it has to bring back to the callback.
+type LoginRedirect struct {
+	URL     string
+	Browser string
+	TTL     time.Duration
 }
 
 // BeginLogin starts a sign-in and returns where to send the browser.
-// returnTo (a same-origin path) is where the callback ends.
-func (s *Service) BeginLogin(ctx context.Context, returnTo string) (string, error) {
+// returnTo (a same-origin path) is where the callback ends. browser is the
+// LoginCookie the browser already has, if any; it's kept, so sign-ins in two
+// tabs both work.
+func (s *Service) BeginLogin(ctx context.Context, returnTo, browser string) (LoginRedirect, error) {
 	if s.provider == nil {
-		return "", ErrSignInNotConfigured
+		return LoginRedirect{}, ErrSignInNotConfigured
+	}
+	if browser == "" {
+		browser, _ = randomToken(32)
 	}
 	id := uuid.Must(uuid.NewV7())
 	ch, err := s.provider.BeginLogin(ctx, LoginStart{State: id.String()})
 	if err != nil {
-		return "", err
+		return LoginRedirect{}, err
 	}
-	if err := s.startCeremony(ctx, id, purposeLogin, s.provider, ch, loginContext{ReturnTo: SafeReturnTo(returnTo)}); err != nil {
-		return "", err
+	if err := s.startCeremony(ctx, id, purposeLogin, s.provider, ch, loginContext{
+		ReturnTo: SafeReturnTo(returnTo), Browser: hashToken(browser),
+	}); err != nil {
+		return LoginRedirect{}, err
 	}
-	return ch.RedirectURL, nil
+	return LoginRedirect{URL: ch.RedirectURL, Browser: browser, TTL: ch.TTL}, nil
 }
 
 // SafeReturnTo keeps a same-origin path ("/invite", "/list?x=1") and
@@ -186,14 +209,15 @@ func SafeReturnTo(p string) string {
 }
 
 // FinishLogin redeems the provider's callback and opens a session. It
-// returns the path the sign-in asked to return to.
+// returns the path the sign-in asked to return to. browser is the caller's
+// LoginCookie; it must be the one the sign-in started with.
 //
 // The provider decides who may sign in: the identity must be in the users
 // or admins group, and the admins group makes a system admin. The name
 // comes from the provider on every sign-in. The first sign-in from the
 // admins group claims the single admin account from before Pocket ID, so
 // its families and history carry over.
-func (s *Service) FinishLogin(ctx context.Context, state, code string) (SessionToken, string, error) {
+func (s *Service) FinishLogin(ctx context.Context, state, code, browser string) (SessionToken, string, error) {
 	id, err := uuid.Parse(state)
 	if err != nil {
 		return SessionToken{}, "/", ErrCeremonyInvalid
@@ -204,6 +228,9 @@ func (s *Service) FinishLogin(ctx context.Context, state, code string) (SessionT
 		return SessionToken{}, "/", err
 	}
 	returnTo := SafeReturnTo(lc.ReturnTo)
+	if browser == "" || subtle.ConstantTimeCompare(hashToken(browser), lc.Browser) != 1 {
+		return SessionToken{}, returnTo, ErrCeremonyInvalid
+	}
 	ident, err := s.provider.FinishLogin(ctx, LoginFinish{State: row.State, Code: code})
 	if err != nil {
 		if errors.Is(err, ErrCredentialInvalid) {

@@ -1049,7 +1049,9 @@ export interface paths {
          *     (`stockpot_users` or `stockpot_admins`), and opens a session. Errors
          *     redirect to /login with `error=<code>`: `ceremony_expired`,
          *     `signin_rejected`, `not_in_group`, `account_disabled`,
-         *     `idp_unavailable`, `signin_not_configured`, `cancelled`.
+         *     `idp_unavailable`, `signin_not_configured`, `access_denied`. The
+         *     sign-in must finish in the browser that started it (else
+         *     `ceremony_expired`).
          */
         get: operations["authCallback"];
         put?: never;
@@ -4977,6 +4979,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Ties a sign-in to the browser that started it. */
+        LoginCookie: string;
         UserId: string;
         SessionId: string;
         /** @description Opaque cursor from the previous page's `nextCursor`. */
@@ -6238,7 +6242,10 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                /** @description Ties a sign-in to the browser that started it. */
+                "__Host-stockpot_login"?: components["parameters"]["LoginCookie"];
+            };
         };
         requestBody?: never;
         responses: {
@@ -6246,6 +6253,8 @@ export interface operations {
             302: {
                 headers: {
                     Location: components["headers"]["Location"];
+                    /** @description Sets the `__Host-stockpot_login` cookie the callback needs. */
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -6262,7 +6271,10 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                /** @description Ties a sign-in to the browser that started it. */
+                "__Host-stockpot_login"?: components["parameters"]["LoginCookie"];
+            };
         };
         requestBody?: never;
         responses: {

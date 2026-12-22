@@ -16,7 +16,7 @@ var (
 	ErrNotFound            = &Error{"not_found", "Not found."}
 	ErrSignInNotConfigured = &Error{"signin_not_configured", "Sign-in isn't set up on the server yet."}
 	ErrProviderUnavailable = &Error{"idp_unavailable", "Pocket ID can't be reached right now. Try again in a minute."}
-	ErrCeremonyInvalid     = &Error{"ceremony_expired", "That sign-in attempt expired. Try again."}
+	ErrCeremonyInvalid     = &Error{"ceremony_expired", "That sign-in attempt expired or started in another browser. Try again."}
 	ErrCredentialInvalid   = &Error{"signin_rejected", "That sign-in wasn't accepted. Try again."}
 	ErrNotInGroup          = &Error{"not_in_group", "Your Pocket ID account doesn't have access to Stockpot yet. Ask your Stockpot admin to add you to Stockpot in Pocket ID."}
 	ErrAccountDisabled     = &Error{"account_disabled", "This account is disabled."}
