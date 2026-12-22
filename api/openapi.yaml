@@ -1280,12 +1280,17 @@ paths:
           schema:
             type: string
             maxLength: 512
+        - $ref: "#/components/parameters/LoginCookie"
       responses:
         "302":
           description: To Pocket ID, or to /login with an error
           headers:
             Location:
               $ref: "#/components/headers/Location"
+            Set-Cookie:
+              description: Sets the `__Host-stockpot_login` cookie the callback needs.
+              schema:
+                type: string
         default:
           $ref: "#/components/responses/Problem"
   /v1/auth/callback:
@@ -1297,7 +1302,9 @@ paths:
         (`stockpot_users` or `stockpot_admins`), and opens a session. Errors
         redirect to /login with `error=<code>`: `ceremony_expired`,
         `signin_rejected`, `not_in_group`, `account_disabled`,
-        `idp_unavailable`, `signin_not_configured`, `cancelled`.
+        `idp_unavailable`, `signin_not_configured`, `access_denied`. The
+        sign-in must finish in the browser that started it (else
+        `ceremony_expired`).
       tags: [auth]
       x-roles: [public]
       parameters:
@@ -1316,6 +1323,7 @@ paths:
           schema:
             type: string
             maxLength: 256
+        - $ref: "#/components/parameters/LoginCookie"
       responses:
         "302":
           description: Into the app (signed in) or to /login with an error
@@ -2294,6 +2302,12 @@ components:
       schema:
         type: string
   parameters:
+    LoginCookie:
+      name: __Host-stockpot_login
+      in: cookie
+      description: Ties a sign-in to the browser that started it.
+      schema:
+        type: string
     UserId:
       name: userId
       in: path

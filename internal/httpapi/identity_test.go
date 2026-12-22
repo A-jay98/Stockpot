@@ -94,10 +94,11 @@ func newEnvWith(t *testing.T, o envOptions) *env {
 	return &env{t: t, h: h, pool: pool, store: store, svc: svc, idp: idp}
 }
 
-// client is one browser: a session cookie.
+// client is one browser: a session cookie and a login cookie.
 type client struct {
 	e      *env
 	cookie string
+	login  string
 }
 
 func (e *env) client() *client { return &client{e: e} }
@@ -127,8 +128,14 @@ func (c *client) do(method, path string, body any) *httptest.ResponseRecorder {
 	if c.cookie != "" {
 		r.AddCookie(&http.Cookie{Name: identity.SessionCookie, Value: c.cookie})
 	}
+	if c.login != "" {
+		r.AddCookie(&http.Cookie{Name: identity.LoginCookie, Value: c.login})
+	}
 	rec := do(c.e.h, r)
 	for _, sc := range rec.Result().Cookies() {
+		if sc.Name == identity.LoginCookie {
+			c.login = sc.Value
+		}
 		if sc.Name == identity.SessionCookie {
 			if sc.MaxAge < 0 || sc.Value == "" {
 				c.cookie = ""
@@ -338,6 +345,25 @@ func TestSignInFailures(t *testing.T) {
 	}
 	if code := loginErrorOf(t, c.redirect("/v1/auth/callback?code=x&state="+uuid.NewString())); code != "ceremony_expired" {
 		t.Fatalf("unknown state: %q", code)
+	}
+	// A sign-in only finishes in the browser that started it, whether the
+	// other one has no login cookie or its own.
+	for _, started := range []bool{false, true} {
+		victim := e.client()
+		if started {
+			victim.startLogin("")
+		}
+		cb := e.idp.Authorize(e.client().startLogin(""), person("Mallory", usersGroup))
+		if code := loginErrorOf(t, victim.callback(cb)); code != "ceremony_expired" || victim.cookie != "" {
+			t.Fatalf("someone else's callback (started %v): %q, cookie %q", started, code, victim.cookie)
+		}
+	}
+	// Two tabs: starting a second sign-in doesn't break the first.
+	tabs, who := e.client(), person("Tab", usersGroup)
+	first := e.idp.Authorize(tabs.startLogin("/list"), who)
+	tabs.startLogin("")
+	if loc := tabs.callback(first); loc != "/list" {
+		t.Fatalf("first of two sign-ins ended at %q", loc)
 	}
 	// Pocket ID says no.
 	if code := loginErrorOf(t, c.redirect("/v1/auth/callback?error=access_denied&state=x")); code != "access_denied" {

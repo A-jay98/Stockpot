@@ -516,7 +516,7 @@ export function CreateInvite({ initialKind = 'join' }: { initialKind?: InviteKin
       description={
         family
           ? 'They name their family when they join and can invite their own people.'
-          : 'People who join with it still need approval unless that is turned off under Settings, Sign-in.'
+          : 'They join as soon as they accept. The link works for one person.'
       }
     >
       <form

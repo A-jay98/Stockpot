@@ -14,7 +14,8 @@ export const signInErrors: Record<string, string> = {
   access_denied:
     "J ID didn't let you in. If you cancelled, try again. Otherwise ask your Stockpot admin to add you to Stockpot in J ID.",
   account_disabled: 'This account is disabled. Ask your Stockpot admin to turn it back on.',
-  ceremony_expired: 'That sign-in took too long or was already used. Try again.',
+  ceremony_expired:
+    'That sign-in took too long, was already used or started in another browser. Try again.',
   signin_rejected: "That sign-in wasn't accepted. Try again.",
   idp_unavailable: "J ID can't be reached right now. Try again in a minute.",
   signin_not_configured: "Sign-in isn't set up on this server yet.",
