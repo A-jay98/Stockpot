@@ -255,7 +255,7 @@ func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, err
 						return err
 					}
 					var held bool
-					if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1)`, ref).Scan(&held); err != nil {
+					if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1) OR EXISTS (SELECT 1 FROM blob_shared WHERE ref = $1)`, ref).Scan(&held); err != nil {
 						return err
 					}
 					if !held {
@@ -281,7 +281,7 @@ func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, err
 func (s *Service) deleteBlob(ctx context.Context, ref string) {
 	// The same bytes may have been uploaded again since the sweep's commit.
 	var held bool
-	if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1)`, ref).Scan(&held); err != nil || held {
+	if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1) OR EXISTS (SELECT 1 FROM blob_shared WHERE ref = $1)`, ref).Scan(&held); err != nil || held {
 		return
 	}
 	var variants []string

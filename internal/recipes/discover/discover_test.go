@@ -243,7 +243,7 @@ func TestWeeklyPicks(t *testing.T) {
 
 	e.now = e.now.Add(24 * time.Hour) // not due: no picks, no requests
 	e.run(t)
-	if len(e.titles(t, hh)) != 1 || len(e.paths) != 26 || e.photos != 1 {
+	if len(e.titles(t, hh)) != 1 || len(e.paths) != 26 || e.photos != 4 {
 		t.Fatalf("a daily run did work: %v, %d requests, %d photos", e.titles(t, hh), len(e.paths), e.photos)
 	}
 
@@ -265,8 +265,56 @@ func TestWeeklyPicks(t *testing.T) {
 	if err := e.Dismiss(t.Context(), paused, p.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("dismissed another family's pick: %v", err)
 	}
-	if _, err := e.Get(t.Context(), paused, p.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("read another family's pick: %v", err)
+	// Anyone can read it, but it's an offer only to the family it was offered to.
+	if d, err := e.Get(t.Context(), paused, p.ID); err != nil || d.PickedAt != nil || d.Cover == nil {
+		t.Fatalf("another family's pick = %+v, %v", d, err)
+	}
+	if _, err := e.Get(t.Context(), hh, uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown recipe: %v", err)
+	}
+}
+
+func TestAll(t *testing.T) {
+	e := newEnv(t)
+	e.seedMeals()
+	hh := e.household(t, "onion", "egg")
+	e.set(t, "discover.themealdb_key", "1")
+	e.set(t, "discover.per_week", 0) // no picks, but the catalogue is still kept
+	e.run(t)
+	all, err := e.All(t.Context(), hh)
+	if err != nil || len(all) != 4 || len(e.titles(t, hh)) != 0 {
+		t.Fatalf("all = %d, %v", len(all), err)
+	}
+	if got := all[2]; got.Title != "Onion omelette" || got.Have != 2 || got.Total != 2 || got.Cover == nil ||
+		!slices.Equal(got.Ingredients, []string{"Onion", "Eggs", "Salt"}) {
+		t.Fatalf("all[2] = %+v", got)
+	}
+	// Any family may use the photo, on a saved copy too.
+	if ok, err := media.Owned(t.Context(), e.pool, hh, *all[0].Cover); err != nil || !ok {
+		t.Fatalf("cover not usable: %v", err)
+	}
+	e.set(t, "discover.sources", "")
+	if all, err := e.All(t.Context(), hh); err != nil || len(all) != 0 {
+		t.Fatalf("with the source off: %d, %v", len(all), err)
+	}
+}
+
+func TestPhotosStopWhenTheHostIsDown(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"1", "2", "3", "4", "5", "6", "7"} {
+		e.meals = append(e.meals, meal1(id, "Dish "+id, "Beef", "", "Beef", "Onion"))
+	}
+	e.set(t, "discover.themealdb_key", "1")
+	works, tries := e.d.FetchImage, 0
+	e.d.FetchImage = func(context.Context, string) ([]byte, error) { tries++; return nil, errors.New("down") }
+	e.run(t)
+	if tries != maxPhotoFails {
+		t.Fatalf("tried %d photos, want %d", tries, maxPhotoFails)
+	}
+	e.d.FetchImage = works
+	e.run(t) // the next day
+	if e.photos != 7 {
+		t.Fatalf("stored %d photos, want 7", e.photos)
 	}
 }
 

@@ -398,7 +398,7 @@ test('Cook: one idea with Dismiss, the library links, and old tab links', async 
   ).toBeGreaterThan(0)
 
   const library = screen.getByRole('list', { name: 'Library' })
-  expect(within(library).getByRole('link', { name: /All recipes/ })).toHaveAttribute(
+  expect(within(library).getByRole('link', { name: /My recipes/ })).toHaveAttribute(
     'href',
     '/cook/recipes',
   )
@@ -413,7 +413,7 @@ test('Cook: one idea with Dismiss, the library links, and old tab links', async 
 
   await router.navigate('/cook?tab=saved')
   await vi.waitFor(() => expect(router.state.location.pathname).toBe('/cook/recipes'))
-  expect(await screen.findByRole('heading', { name: 'All recipes' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Recipes' })).toBeInTheDocument()
 })
 
 test('Cook → Cooked lately lists cooked recipes, latest first', async () => {

@@ -18,10 +18,10 @@ import { CommunityPage, PublicRecipePage } from '../features/recipes/CommunityPa
 import { CookHomePage } from '../features/recipes/CookHomePage'
 import { DiscoverPage, DiscoverRecipePage } from '../features/recipes/DiscoverPages'
 import {
-  AllRecipesPage,
   CookedLatelyPage,
   ImportPage,
   KitchenMatchesPage,
+  RecipesPage,
 } from '../features/recipes/LibraryPages'
 import { RecipeEditor } from '../features/recipes/RecipeEditor'
 import { RecipePage } from '../features/recipes/RecipePage'
@@ -71,7 +71,7 @@ export const routes: RouteObject[] = [
           { path: 'kitchen/fill', Component: FillKitchenPage },
           { path: 'kitchen/:id', Component: ItemDetailPage },
           { path: 'cook', Component: CookHomePage },
-          { path: 'cook/recipes', Component: AllRecipesPage },
+          { path: 'cook/recipes', Component: RecipesPage },
           { path: 'cook/import', Component: ImportPage },
           { path: 'cook/cooked', Component: CookedLatelyPage },
           { path: 'cook/kitchen', Component: KitchenMatchesPage },

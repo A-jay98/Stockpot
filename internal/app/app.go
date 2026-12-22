@@ -231,6 +231,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			p, _, err := mealDBImages.FetchImage(ctx, raw)
 			return p.Body, err
 		},
+		PhotoPause: 300 * time.Millisecond,
 	})
 	syncStore, err := syncdb.New(ctx, pool)
 	if err != nil {

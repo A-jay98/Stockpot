@@ -880,6 +880,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discover/all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every recipe from the free recipe sources that are on
+         * @description The same recipes for everyone, sorted by title; have and total are for the household's kitchen. A few hundred rows, meant to be searched and filtered on the device.
+         */
+        get: operations["listAllDiscover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discover/{id}": {
         parameters: {
             query?: never;
@@ -890,7 +910,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One offered recipe's content
+         * One recipe's content, offered to the household or not
          * @description Raw ingredient lines and steps. Save it with recipe.create (sourceUrl set to pageUrl) and recipe.update for the cover.
          */
         get: operations["getDiscoverRecipe"];
@@ -2457,7 +2477,7 @@ export interface components {
             category: string;
             /** @description Cuisine or country as the source names it; empty if none. */
             area: string;
-            /** @description Blob ref of the photo, readable by the household; null until it is stored. */
+            /** @description Blob ref of the photo, readable by every household; null until it is stored. */
             coverBlob?: string | null;
             /** @description The recipe's page at the source. Link it as the credit. */
             pageUrl: string;
@@ -2482,12 +2502,15 @@ export interface components {
             category: string;
             /** @description Cuisine or country as the source names it; empty if none. */
             area: string;
-            /** @description Blob ref of the photo, readable by the household; null until it is stored. */
+            /** @description Blob ref of the photo, readable by every household; null until it is stored. */
             coverBlob?: string | null;
             /** @description The recipe's page at the source. Link it as the credit. */
             pageUrl: string;
-            /** Format: date-time */
-            pickedAt: string;
+            /**
+             * Format: date-time
+             * @description When it was offered to the household; null if it wasn't, or was dismissed.
+             */
+            pickedAt?: string | null;
             /** @description Ingredients in the kitchen now (staples and optional ones not counted). */
             have: number;
             total: number;
@@ -2499,6 +2522,30 @@ export interface components {
             /** @description Raw ingredient lines. */
             ingredients: string[];
             steps: components["schemas"]["RecipeStep"][];
+        };
+        DiscoverCatalogueItem: {
+            /** Format: uuid */
+            id: string;
+            /** @description The source's name (themealdb). */
+            source: string;
+            title: string;
+            /** @description The source's category (Beef, Dessert, …); empty if none. */
+            category: string;
+            /** @description Cuisine or country as the source names it; empty if none. */
+            area: string;
+            /** @description Blob ref of the photo, readable by every household; null until it is stored. */
+            coverBlob?: string | null;
+            /** @description The recipe's page at the source. Link it as the credit. */
+            pageUrl: string;
+            /** @description Ingredients in the kitchen now (staples and optional ones not counted). */
+            have: number;
+            total: number;
+            tags: string[];
+            /** @description Ingredient names, without amounts. */
+            ingredients: string[];
+        };
+        DiscoverCatalogue: {
+            recipes: components["schemas"]["DiscoverCatalogueItem"][];
         };
         AdminDiscoverSource: {
             name: string;
@@ -6148,6 +6195,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscoverList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAllDiscover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recipes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverCatalogue"];
                 };
             };
             default: components["responses"]["Problem"];

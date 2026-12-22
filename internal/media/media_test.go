@@ -143,6 +143,28 @@ func TestUploadAndOwnership(t *testing.T) {
 	}
 }
 
+func TestSharedUpload(t *testing.T) {
+	e := newEnv(t)
+	ctx, hh := e.member(t)
+	info, err := e.svc.UploadShared(t.Context(), "image/jpeg", bytes.NewReader(encodeJPEG(t, 600, 300)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []int{0, 256} {
+		b, err := e.svc.Open(ctx, info.Ref, w)
+		if err != nil {
+			t.Fatalf("open at %d: %v", w, err)
+		}
+		_ = b.Body.Close()
+	}
+	if ok, err := media.Owned(t.Context(), e.pool, hh, string(info.Ref)); err != nil || !ok {
+		t.Fatalf("usable: %v %v", ok, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM blob_owner`); n != 0 {
+		t.Fatalf("%d owner rows, want none", n)
+	}
+}
+
 func TestUploadRejects(t *testing.T) {
 	e := newEnv(t)
 	ctx, _ := e.member(t)
