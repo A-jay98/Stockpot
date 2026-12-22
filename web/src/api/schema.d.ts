@@ -1348,28 +1348,6 @@ export interface paths {
         patch: operations["adminUpdateUser"];
         trace?: never;
     };
-    "/v1/admin/users/{userId}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Take an account from before Pocket ID out of its families
-         * @description Only for users who never signed in with Pocket ID. Removes their
-         *     memberships (their families keep the data), disables them and signs
-         *     them out, so their seat is free for a new invite.
-         */
-        post: operations["adminRemoveUser"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/users/{userId}/sessions": {
         parameters: {
             query?: never;
@@ -2864,8 +2842,6 @@ export interface components {
         };
         AdminUser: components["schemas"]["User"] & {
             households: components["schemas"]["HouseholdMembership"][];
-            /** @description Has signed in with Pocket ID. False for accounts from before it, which can only be removed. */
-            pocketId: boolean;
         };
         AdminUserUpdate: {
             /** @enum {string} */
@@ -6671,29 +6647,6 @@ export interface operations {
         };
         responses: {
             /** @description Updated user */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminUser"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    adminRemoveUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                userId: components["parameters"]["UserId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The removed user */
             200: {
                 headers: {
                     [name: string]: unknown;

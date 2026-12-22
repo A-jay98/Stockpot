@@ -272,31 +272,6 @@ func (q *Queries) DeleteInvitesBefore(ctx context.Context, arg DeleteInvitesBefo
 	return result.RowsAffected(), nil
 }
 
-const deleteMembershipsForUser = `-- name: DeleteMembershipsForUser :many
-DELETE FROM membership WHERE user_id = $1
-RETURNING household_id
-`
-
-func (q *Queries) DeleteMembershipsForUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, deleteMembershipsForUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var household_id uuid.UUID
-		if err := rows.Scan(&household_id); err != nil {
-			return nil, err
-		}
-		items = append(items, household_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deleteSessionsBefore = `-- name: DeleteSessionsBefore :execrows
 DELETE FROM session
 WHERE id IN (
@@ -791,37 +766,6 @@ func (q *Queries) ListInvites(ctx context.Context, householdID *uuid.UUID) ([]Li
 	return items, nil
 }
 
-const listLinkedUserIDs = `-- name: ListLinkedUserIDs :many
-SELECT DISTINCT user_id FROM identity_link
-WHERE provider = $1 AND user_id = ANY($2::uuid[])
-`
-
-type ListLinkedUserIDsParams struct {
-	Provider string
-	UserIds  []uuid.UUID
-}
-
-// Of the given users, those linked to the provider.
-func (q *Queries) ListLinkedUserIDs(ctx context.Context, arg ListLinkedUserIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listLinkedUserIDs, arg.Provider, arg.UserIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var user_id uuid.UUID
-		if err := rows.Scan(&user_id); err != nil {
-			return nil, err
-		}
-		items = append(items, user_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMembershipsForUser = `-- name: ListMembershipsForUser :many
 SELECT m.household_id, m.role, h.name AS household_name, h.disabled_at
 FROM membership m JOIN household h ON h.id = m.household_id
@@ -1244,20 +1188,4 @@ UPDATE app_user SET last_login_at = now() WHERE id = $1
 func (q *Queries) TouchUserLogin(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, touchUserLogin, id)
 	return err
-}
-
-const userLinked = `-- name: UserLinked :one
-SELECT EXISTS (SELECT 1 FROM identity_link WHERE user_id = $1 AND provider = $2)
-`
-
-type UserLinkedParams struct {
-	UserID   uuid.UUID
-	Provider string
-}
-
-func (q *Queries) UserLinked(ctx context.Context, arg UserLinkedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, userLinked, arg.UserID, arg.Provider)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }

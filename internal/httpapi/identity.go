@@ -114,7 +114,6 @@ var identityStatus = map[*identity.Error]int{
 	identity.ErrInviteInvalid:       http.StatusGone,
 	identity.ErrSignupNotConfigured: http.StatusServiceUnavailable,
 	identity.ErrLastAdmin:           http.StatusConflict,
-	identity.ErrUserLinked:          http.StatusConflict,
 	identity.ErrNoHousehold:         http.StatusConflict,
 	identity.ErrHasFamily:           http.StatusConflict,
 	identity.ErrAlreadyMember:       http.StatusConflict,
@@ -161,7 +160,7 @@ func toAdminUser(u identity.UserDetail) AdminUser {
 	return AdminUser{
 		Id: u.ID, DisplayName: u.DisplayName, Status: UserStatus(u.Status),
 		SystemRole: SystemRole(u.SystemRole), CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
-		Households: toMemberships(u.Households), PocketId: u.Linked,
+		Households: toMemberships(u.Households),
 	}
 }
 
@@ -429,15 +428,6 @@ func (s *Server) AdminUpdateUser(ctx context.Context, req AdminUpdateUserRequest
 		return nil, err
 	}
 	return AdminUpdateUser200JSONResponse(toAdminUser(u)), nil
-}
-
-// AdminRemoveUser serves adminRemoveUser.
-func (s *Server) AdminRemoveUser(ctx context.Context, req AdminRemoveUserRequestObject) (AdminRemoveUserResponseObject, error) {
-	u, err := s.identity.AdminRemoveUser(ctx, req.UserId)
-	if err != nil {
-		return nil, err
-	}
-	return AdminRemoveUser200JSONResponse(toAdminUser(u)), nil
 }
 
 // AdminListUserSessions serves adminListUserSessions.

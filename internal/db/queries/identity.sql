@@ -53,14 +53,6 @@ SELECT * FROM identity_link WHERE user_id = $1 ORDER BY created_at;
 -- name: TouchIdentityLink :exec
 UPDATE identity_link SET last_used_at = now() WHERE id = $1;
 
--- name: ListLinkedUserIDs :many
--- Of the given users, those linked to the provider.
-SELECT DISTINCT user_id FROM identity_link
-WHERE provider = $1 AND user_id = ANY(sqlc.arg(user_ids)::uuid[]);
-
--- name: UserLinked :one
-SELECT EXISTS (SELECT 1 FROM identity_link WHERE user_id = $1 AND provider = $2);
-
 -- Ceremonies ---------------------------------------------------------------
 
 -- name: InsertCeremony :exec
@@ -129,10 +121,6 @@ SELECT count(*)::int FROM membership WHERE household_id = $1;
 UPDATE household SET disabled_at = sqlc.narg(disabled_at), disabled_by = sqlc.narg(disabled_by), updated_at = now()
 WHERE id = $1
 RETURNING *;
-
--- name: DeleteMembershipsForUser :many
-DELETE FROM membership WHERE user_id = $1
-RETURNING household_id;
 
 -- name: ListMembershipsForUsers :many
 SELECT m.user_id, m.household_id, m.role, h.name AS household_name, h.disabled_at
