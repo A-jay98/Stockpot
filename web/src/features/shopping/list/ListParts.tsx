@@ -20,7 +20,7 @@ export function Avatar({
     <span
       aria-hidden
       className={cn(
-        'grid size-[18px] shrink-0 place-items-center rounded-full text-[10px] font-bold',
+        'grid size-[18px] shrink-0 place-items-center rounded-full text-[10px] leading-none font-bold',
         me ? 'bg-brand-soft text-brand' : 'bg-soon-bg text-soon',
         className,
       )}

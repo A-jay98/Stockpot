@@ -56,7 +56,7 @@ function Photos({ refs, onRemove }: { refs: string[]; onRemove?: (ref: string) =
             alt={`Receipt photo ${i + 1}`}
             className="h-[104px] w-[78px] rounded-md border border-border object-cover"
           />
-          <span className="absolute bottom-1 left-1 grid size-5 place-items-center rounded-full bg-ink/70 text-[11px] font-bold text-white">
+          <span className="absolute bottom-1 left-1 grid size-5 place-items-center rounded-full bg-ink/70 text-[11px] leading-none font-bold text-white">
             {i + 1}
           </span>
           {onRemove && (
