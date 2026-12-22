@@ -22,7 +22,7 @@ const family = (over: Partial<AdminFamily>): AdminFamily => ({
       id: 'u2',
       displayName: 'Ana',
       role: 'member',
-      status: 'pending',
+      status: 'active',
       joinedAt: '2026-12-02T10:00:00Z',
     },
   ],

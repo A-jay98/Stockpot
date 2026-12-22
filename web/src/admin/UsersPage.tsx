@@ -34,7 +34,6 @@ import {
 } from './users-api'
 
 const statusTone: Record<UserStatus, BadgeProps['tone']> = {
-  pending: 'soon',
   active: 'fresh',
   disabled: 'neutral',
 }

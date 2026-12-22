@@ -3863,8 +3863,7 @@ components:
       maxLength: 80
     UserStatus:
       type: string
-      enum: [pending, active, disabled]
-      description: pending only appears on accounts from the old approval queue.
+      enum: [active, disabled]
     SystemRole:
       type: string
       enum: [admin, user]

@@ -2711,11 +2711,8 @@ export interface components {
             value: unknown;
         };
         Name: string;
-        /**
-         * @description pending only appears on accounts from the old approval queue.
-         * @enum {string}
-         */
-        UserStatus: "pending" | "active" | "disabled";
+        /** @enum {string} */
+        UserStatus: "active" | "disabled";
         /** @enum {string} */
         SystemRole: "admin" | "user";
         /** @enum {string} */

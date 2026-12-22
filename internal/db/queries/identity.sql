@@ -53,15 +53,6 @@ SELECT * FROM identity_link WHERE user_id = $1 ORDER BY created_at;
 -- name: TouchIdentityLink :exec
 UPDATE identity_link SET last_used_at = now() WHERE id = $1;
 
--- name: ListUnlinkedAdmins :many
--- Active admins with no link to the provider: the accounts from before
--- Pocket ID, which the first sign-in from the admins group may claim.
-SELECT u.* FROM app_user u
-WHERE u.system_role = 'admin' AND u.status = 'active'
-  AND NOT EXISTS (SELECT 1 FROM identity_link l WHERE l.user_id = u.id AND l.provider = $1)
-ORDER BY u.created_at
-FOR UPDATE;
-
 -- name: ListLinkedUserIDs :many
 -- Of the given users, those linked to the provider.
 SELECT DISTINCT user_id FROM identity_link
