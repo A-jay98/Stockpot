@@ -77,7 +77,7 @@ docs/architecture.md
 
 ## 6. Identity
 
-Changed Dec 2026: sign-in moved from Stockpot's own passkeys to **Pocket ID** (`id.jamadi.me`, OIDC), the SSO for AJ's apps. Pocket ID owns accounts, names, passkeys, recovery and who is an admin; Stockpot keeps households, invites, its own session cookie and the audit log.
+Changed Dec 2026: sign-in moved from Stockpot's own passkeys to **Pocket ID** (`id.jamadi.me`, OIDC), the SSO for AJ's apps. Pocket ID owns accounts, names, passkeys, recovery and who is an admin; Stockpot keeps households, invites, its own session cookie and the audit log. AJ's instance is branded **J ID**, so all text people see in Stockpot says "J ID"; code, env vars and docs keep the software's name.
 
 - **Provider seam**: `identity.Provider` turns a redirect round trip into a verified identity; the core maps `(provider, subject)` to a user via `identity_link(user_id, provider, subject, data jsonb)`.
 

@@ -5,7 +5,7 @@ import { AuthLayout, FormError } from './AuthLayout'
 import { signInErrorMessage } from './errors'
 import { loginURL, useSignInInfo } from './session'
 
-/** Sign-in with Pocket ID; also the target of the API client's 401 redirect. */
+/** Sign-in with J ID; also the target of the API client's 401 redirect. */
 export function LoginPage() {
   const [params] = useSearchParams()
   const info = useSignInInfo()
@@ -15,19 +15,19 @@ export function LoginPage() {
   return (
     <AuthLayout title="Sign in">
       <p className="t-body m-0 text-ink-muted">
-        Stockpot uses Pocket ID: sign in there with your passkey, then you're back here.
+        Stockpot uses J ID: sign in there with your passkey, then you're back here.
       </p>
       <FormError message={signInErrorMessage(error)} />
       {notConfigured ? (
         <Button size="lg" block disabled>
           <LogIn aria-hidden />
-          Sign in with Pocket ID
+          Sign in with J ID
         </Button>
       ) : (
         <Button size="lg" block asChild>
           <a href={loginURL(params.get('next'))}>
             <LogIn aria-hidden />
-            Sign in with Pocket ID
+            Sign in with J ID
           </a>
         </Button>
       )}
