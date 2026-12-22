@@ -1,10 +1,12 @@
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
-import { Button, List, ListItem } from '../../ui'
+import { Button, List, ListItem, Segmented } from '../../ui'
+import { Tip } from '../onboarding'
 import { useSavedRecipes } from './hooks'
 import { RecipeCover } from './look'
+import { AllTab } from './slots/AllTab'
 import { ComingSoon } from './slots/ComingSoon'
 import { ImportTab } from './slots/ImportTab'
 import { KitchenTab } from './slots/KitchenTab'
@@ -28,11 +30,28 @@ function CookSubPage({ title, children }: { title: string; children: ReactNode }
   )
 }
 
-/** Cook → All recipes: the saved library with search and sort. */
-export function AllRecipesPage() {
+const showOptions: { value: 'mine' | 'all'; label: string }[] = [
+  { value: 'mine', label: 'My recipes' },
+  { value: 'all', label: 'All recipes' },
+]
+
+/**
+ * Cook → Recipes: the household's saved library, or (`?show=all`) every recipe from the free
+ * sources to save from.
+ */
+export function RecipesPage() {
+  const [params, setParams] = useSearchParams()
+  const show = params.get('show') === 'all' ? 'all' : 'mine'
   return (
-    <CookSubPage title="All recipes">
-      <SavedTab />
+    <CookSubPage title="Recipes">
+      <Tip id="tip.recipes.all" />
+      <Segmented
+        value={show}
+        onValueChange={(v) => setParams(v === 'all' ? { show: 'all' } : {}, { replace: true })}
+        options={showOptions}
+        aria-label="Which recipes"
+      />
+      {show === 'all' ? <AllTab /> : <SavedTab />}
     </CookSubPage>
   )
 }

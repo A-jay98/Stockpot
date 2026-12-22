@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   History,
+  LibraryBig,
   Link2,
   List as ListIcon,
   Plus,
@@ -19,7 +20,7 @@ import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import { Badge, Button, List, ListItem, toast } from '../../ui'
 import { Tip } from '../onboarding'
-import { DISCOVER_PATH, DiscoverRow } from './DiscoverPages'
+import { ALL_RECIPES_PATH, DISCOVER_PATH, DiscoverRow } from './DiscoverPages'
 import { useDiscover, useSavedBySource } from './discover'
 import { useSavedRecipes } from './hooks'
 import { RecipeCover, useRecipeIcon } from './look'
@@ -395,7 +396,7 @@ function Library() {
         <ListItem
           asChild
           leading={<BookOpen />}
-          title="All recipes"
+          title="My recipes"
           trailing={
             <span className="flex items-center gap-2 text-[13px] text-ink-muted">
               {saved.length || null}
@@ -404,6 +405,15 @@ function Library() {
           }
         >
           <Link to="/cook/recipes" />
+        </ListItem>
+        <ListItem
+          asChild
+          leading={<LibraryBig />}
+          title="All recipes"
+          subtitle="Browse hundreds, save the best"
+          trailing={chevron}
+        >
+          <Link to={ALL_RECIPES_PATH} />
         </ListItem>
         <ListItem
           asChild

@@ -154,6 +154,15 @@ type BlobOwner struct {
 	CreatedAt   time.Time
 }
 
+type BlobShared struct {
+	Ref         string
+	Size        int64
+	ContentType string
+	Width       int32
+	Height      int32
+	CreatedAt   time.Time
+}
+
 type BlobVariant struct {
 	Ref        string
 	Width      int32

@@ -1,6 +1,6 @@
 import { ArrowLeft, BookmarkPlus, Check, ChevronRight, X } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Page } from '../../app/Page'
 import { useOnline } from '../../pwa/useOnline'
 import { Badge, Button, List, ListItem, toast } from '../../ui'
@@ -19,6 +19,7 @@ import { RecipeCover } from './look'
 import { RecipePreview } from './SharedRecipePage'
 
 export const DISCOVER_PATH = '/cook/discover'
+export const ALL_RECIPES_PATH = '/cook/recipes?show=all'
 
 function BackTo({ to, label }: { to: string; label: string }) {
   return (
@@ -62,13 +63,16 @@ export function DiscoverPage() {
           <Credit sources={[...new Set(list.data.map((r) => r.source))]} />
         </>
       )}
+      <Button asChild variant="secondary" block>
+        <Link to={ALL_RECIPES_PATH}>Browse all recipes</Link>
+      </Button>
     </Page>
   )
 }
 
 const sourceHome: Record<string, string> = { themealdb: 'https://www.themealdb.com/' }
 
-function Credit({ sources }: { sources: string[] }) {
+export function Credit({ sources }: { sources: string[] }) {
   return (
     <p className="t-body-sm m-0 px-1 text-ink-muted">
       Recipes and photos from{' '}
@@ -84,10 +88,13 @@ function Credit({ sources }: { sources: string[] }) {
   )
 }
 
-const haveLabel = (r: DiscoverSummary) =>
+type Row = Omit<DiscoverSummary, 'pickedAt' | 'missing'>
+
+const haveLabel = (r: Row) =>
   r.total > 0 && r.have === r.total ? 'Have it all' : `Have ${r.have} of ${r.total}`
 
-export function DiscoverRow({ r, saved }: { r: DiscoverSummary; saved: boolean }) {
+/** `from`: the page to come back to, when it isn't Discover. */
+export function DiscoverRow({ r, saved, from }: { r: Row; saved: boolean; from?: string }) {
   return (
     <ListItem
       asChild
@@ -116,20 +123,22 @@ export function DiscoverRow({ r, saved }: { r: DiscoverSummary; saved: boolean }
         </span>
       }
     >
-      <Link to={`${DISCOVER_PATH}/${r.id}`} />
+      <Link to={`${DISCOVER_PATH}/${r.id}`} state={from ? { from } : undefined} />
     </ListItem>
   )
 }
 
-/** One offered recipe: read it, then save it to the library or dismiss it. */
+/** One recipe from a free source: read it, then save it to the library (or dismiss an offered one). */
 export function DiscoverRecipePage() {
   const { id } = useParams()
   const online = useOnline()
   const r = useDiscoverRecipe(id)
-  const back = <BackTo to={DISCOVER_PATH} label="Back to Discover" />
+  const from: string | undefined = useLocation().state?.from
+  const title = from ? 'All recipes' : 'Discover'
+  const back = <BackTo to={from ?? DISCOVER_PATH} label={`Back to ${title}`} />
   if (r.data)
     return (
-      <Page title="Discover" actions={back}>
+      <Page title={title} actions={back}>
         {r.data.coverBlob ? (
           <RecipeCover
             recipeId={r.data.id}
@@ -146,14 +155,14 @@ export function DiscoverRecipePage() {
           titleAs="h2"
           label={haveLabel(r.data)}
           byline={<Byline recipe={r.data} />}
-          action={<SaveBar recipe={r.data} />}
+          action={<SaveBar recipe={r.data} canDismiss={!from && !!r.data.pickedAt} />}
         />
       </Page>
     )
   return (
-    <Page title="Discover" actions={back}>
+    <Page title={title} actions={back}>
       {r.isError ? (
-        <p className="t-body-sm m-0 text-ink-muted">This recipe isn't in Discover any more.</p>
+        <p className="t-body-sm m-0 text-ink-muted">This recipe isn't on Stockpot any more.</p>
       ) : !online ? (
         <Offline />
       ) : (
@@ -196,7 +205,7 @@ function Byline({ recipe: r }: { recipe: DiscoverRecipe }) {
   )
 }
 
-function SaveBar({ recipe: r }: { recipe: DiscoverRecipe }) {
+function SaveBar({ recipe: r, canDismiss }: { recipe: DiscoverRecipe; canDismiss: boolean }) {
   const navigate = useNavigate()
   const saved = useSavedBySource().get(r.pageUrl)
   const dismiss = useDismissDiscover()
@@ -227,22 +236,24 @@ function SaveBar({ recipe: r }: { recipe: DiscoverRecipe }) {
         <BookmarkPlus aria-hidden />
         Save to my recipes
       </Button>
-      <Button
-        variant="ghost"
-        disabled={busy || dismiss.isPending}
-        onClick={() =>
-          dismiss.mutate(r.id, {
-            onSuccess: () => {
-              toast({ title: 'Dismissed', description: 'It won’t be suggested again.' })
-              navigate(DISCOVER_PATH, { replace: true })
-            },
-            onError: () => toast({ tone: 'error', title: "Couldn't dismiss it" }),
-          })
-        }
-      >
-        <X aria-hidden />
-        Dismiss
-      </Button>
+      {canDismiss ? (
+        <Button
+          variant="ghost"
+          disabled={busy || dismiss.isPending}
+          onClick={() =>
+            dismiss.mutate(r.id, {
+              onSuccess: () => {
+                toast({ title: 'Dismissed', description: 'It won’t be suggested again.' })
+                navigate(DISCOVER_PATH, { replace: true })
+              },
+              onError: () => toast({ tone: 'error', title: "Couldn't dismiss it" }),
+            })
+          }
+        >
+          <X aria-hidden />
+          Dismiss
+        </Button>
+      ) : null}
     </div>
   )
 }

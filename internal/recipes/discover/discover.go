@@ -1,7 +1,8 @@
-// Package discover offers each household a few new recipes a week from free
-// recipe sources. A daily job keeps a copy of each source's recipes, then
-// picks the ones that suit the household's kitchen. Picks live outside the
-// library; saving one makes an ordinary recipe (recipe.create).
+// Package discover brings in recipes from free recipe sources. A daily job
+// keeps a copy of each source's recipes, which everyone can browse (All
+// recipes), and offers each household a few new ones a week that suit its
+// kitchen. None of them are in a library until saved, which makes an ordinary
+// recipe (recipe.create).
 //
 // Matching against the kitchen happens here: nothing about a household is
 // ever sent to a source.
@@ -26,7 +27,6 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/a-jay98/stockpot/internal/audit"
-	"github.com/a-jay98/stockpot/internal/blob"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/jobs"
@@ -47,7 +47,7 @@ var (
 		Key:         "discover.per_week",
 		Default:     3,
 		Validate:    settings.Between(0, 14),
-		Description: "New recipes a week for each family's Discover section. 0: none.",
+		Description: "New recipes a week for each family's Discover section. 0: none; All recipes stays.",
 	})
 	SettingMealDBKey = settings.Define(settings.Def[string]{
 		Key:         "discover.themealdb_key",
@@ -84,14 +84,15 @@ const (
 	slack = 12 * time.Hour
 	// maxList caps the Discover page; older picks drop off.
 	maxList = 40
-	// coverDays is how long a missing photo is tried again.
-	coverDays = 14
+	// maxPhotoFails in a row look like a fault at the source: stop asking.
+	maxPhotoFails = 5
 	// minMatch is the lowest match confidence kept: a wrong "you have this"
 	// is worse than none.
 	minMatch = resolve.ConfBroad
 )
 
-// ErrNotFound means the household was never offered that recipe.
+// ErrNotFound means there is no such recipe, or (Dismiss) the household was
+// never offered it.
 var ErrNotFound = errors.New("discover: recipe not found")
 
 // Line is an ingredient line of a source recipe.
@@ -137,6 +138,8 @@ type Deps struct {
 	Sources  []Source
 	// FetchImage gets a source's photo.
 	FetchImage func(ctx context.Context, url string) ([]byte, error)
+	// PhotoPause is the wait between two photos.
+	PhotoPause time.Duration
 	Media      *media.Service
 	Logger     *slog.Logger
 	Now        func() time.Time
@@ -177,7 +180,7 @@ func (s *Service) active() []Source {
 func (s *Service) Run(ctx context.Context) error {
 	perWeek := SettingPerWeek.Get(s.d.Settings)
 	srcs := s.active()
-	if perWeek == 0 || len(srcs) == 0 {
+	if len(srcs) == 0 {
 		return nil
 	}
 	var errs []error
@@ -191,6 +194,14 @@ func (s *Service) Run(ctx context.Context) error {
 			}
 		}
 	}
+	if perWeek > 0 {
+		errs = append(errs, s.pickAll(ctx, names, perWeek))
+	}
+	return errors.Join(append(errs, s.covers(ctx, names))...)
+}
+
+// pickAll gives every household whose week is up new picks.
+func (s *Service) pickAll(ctx context.Context, sources []string, perWeek int) error {
 	rows, err := s.d.Pool.Query(ctx, `SELECT h.id FROM household h
 		WHERE h.disabled_at IS NULL AND EXISTS (SELECT 1 FROM membership m WHERE m.household_id = h.id)
 		  AND NOT EXISTS (SELECT 1 FROM discover_pick p WHERE p.household_id = h.id AND p.picked_at > $1)`,
@@ -202,16 +213,14 @@ func (s *Service) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, hh := range due {
-		n, err := s.pick(ctx, hh, names, perWeek)
+		n, err := s.pick(ctx, hh, sources, perWeek)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("pick for %s: %w", hh, err))
 			continue
 		}
 		s.d.Logger.InfoContext(ctx, "discover: picked recipes", "household", hh, "picked", n)
-	}
-	if err := s.covers(ctx); err != nil {
-		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
@@ -301,55 +310,60 @@ func (s *Service) store(ctx context.Context, source string, all []Recipe) error 
 	})
 }
 
-// covers stores the photos of recent picks and lets each household that was
-// offered one read it. A photo that can't be fetched is tried again on the
-// next runs; the recipe shows without it meanwhile.
-func (s *Service) covers(ctx context.Context) error {
-	rows, err := s.d.Pool.Query(ctx, `SELECT p.household_id, p.recipe_id FROM discover_pick p
-		JOIN discover_recipe r ON r.id = p.recipe_id
-		WHERE p.dismissed_at IS NULL AND p.picked_at > $1 AND r.image_url IS NOT NULL
-		  AND NOT EXISTS (SELECT 1 FROM blob_owner b WHERE b.ref = r.cover_blob AND b.household_id = p.household_id)
-		ORDER BY p.recipe_id`, s.d.Now().Add(-coverDays*24*time.Hour))
+// covers stores the photos we don't have yet, offered recipes first. The first
+// run after a source is turned on fetches them all, one by one; a photo that
+// can't be fetched is tried again on the next runs and its recipe shows
+// without it meanwhile.
+func (s *Service) covers(ctx context.Context, sources []string) error {
+	rows, err := s.d.Pool.Query(ctx, `SELECT d.id, d.image_url FROM discover_recipe d
+		WHERE d.source = ANY ($1) AND d.image_url IS NOT NULL AND d.cover_blob IS NULL
+		ORDER BY EXISTS (SELECT 1 FROM discover_pick p WHERE p.recipe_id = d.id AND p.dismissed_at IS NULL) DESC, random()`, sources)
 	if err != nil {
 		return err
 	}
-	type want struct{ HH, Recipe uuid.UUID }
+	type want struct {
+		ID    uuid.UUID
+		Image string
+	}
 	wants, err := pgx.CollectRows(rows, pgx.RowToStructByPos[want])
 	if err != nil {
 		return err
 	}
-	failed := map[uuid.UUID]bool{}
-	for _, w := range wants {
-		if failed[w.Recipe] {
-			continue
+	stored, failed := 0, 0 // failed in a row
+	for i, w := range wants {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(s.d.PhotoPause):
+			}
 		}
-		if err := s.cover(ctx, w.HH, w.Recipe); err != nil {
+		if err := s.cover(ctx, w.ID, w.Image); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			failed[w.Recipe] = true
-			s.d.Logger.WarnContext(ctx, "discover: no photo", "recipe", w.Recipe, "err", err)
+			s.d.Logger.WarnContext(ctx, "discover: no photo", "recipe", w.ID, "err", err)
+			if failed++; failed == maxPhotoFails {
+				s.d.Logger.WarnContext(ctx, "discover: photos put off to the next run", "left", len(wants)-i-1)
+				break
+			}
+			continue
 		}
+		failed = 0
+		stored++
+	}
+	if stored > 0 {
+		s.d.Logger.InfoContext(ctx, "discover: stored photos", "stored", stored, "wanted", len(wants))
 	}
 	return nil
 }
 
-func (s *Service) cover(ctx context.Context, hh, recipe uuid.UUID) error {
-	var image string
-	var ref *string
-	if err := s.d.Pool.QueryRow(ctx, `SELECT image_url, cover_blob FROM discover_recipe WHERE id = $1`, recipe).Scan(&image, &ref); err != nil {
-		return err
-	}
-	if ref != nil {
-		if ok, err := s.d.Media.GrantFor(ctx, hh, blob.Ref(*ref)); err != nil || ok {
-			return err
-		}
-	}
+func (s *Service) cover(ctx context.Context, recipe uuid.UUID, image string) error {
 	data, err := s.d.FetchImage(ctx, image)
 	if err != nil {
 		return err
 	}
-	info, err := s.d.Media.UploadFor(ctx, hh, http.DetectContentType(data), bytes.NewReader(data))
+	info, err := s.d.Media.UploadShared(ctx, http.DetectContentType(data), bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
@@ -378,7 +392,7 @@ type Worker struct {
 }
 
 // Timeout bounds one run.
-func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 20 * time.Minute }
+func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 45 * time.Minute }
 
 // Work does one run.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error { return w.s.Run(ctx) }

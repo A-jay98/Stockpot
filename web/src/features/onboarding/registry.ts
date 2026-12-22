@@ -71,6 +71,7 @@ export type TipId =
   | 'tip.invite.seats'
   | 'tip.recipes.community'
   | 'tip.recipes.discover'
+  | 'tip.recipes.all'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -115,6 +116,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'New recipes every week',
     body: 'Picked to suit what’s in your Kitchen. Save the ones you like to your recipes; dismissed ones don’t come back.',
   },
+  'tip.recipes.all': {
+    added: '2026-12-22',
+    title: 'My recipes and all recipes',
+    body: 'My recipes are the ones your family saved. All recipes has hundreds more to search and save from.',
+  },
   'tip.recipes.community': {
     added: '2026-12-13',
     title: 'Recipes from everyone',
@@ -132,6 +138,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-22-recipes-all',
+    title: 'Browse all recipes',
+    body: 'Cook → All recipes has every recipe Discover picks from, hundreds of them. Search by name, cuisine or ingredient, see how much of each you already have, and save the ones you like to My recipes.',
+    link: { to: '/cook/recipes?show=all', label: 'Open All recipes' },
+  },
   {
     id: '2026-12-22-discover',
     title: 'Discover new recipes every week',
