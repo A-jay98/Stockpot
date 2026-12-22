@@ -43,3 +43,23 @@ export function useImportLog(importId: string | null) {
     enabled: importId !== null,
   })
 }
+
+export type AdminDiscover = components['schemas']['AdminDiscover']
+
+const discoverKey = () => [...adminKeys.all, 'discover'] as const
+
+export function useAdminDiscover() {
+  return useQuery({
+    queryKey: discoverKey(),
+    queryFn: () => unwrap(api.GET('/v1/admin/discover')),
+    refetchInterval: 15_000,
+  })
+}
+
+export function useRunDiscover() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/v1/admin/discover/run')),
+    onSettled: () => void qc.invalidateQueries({ queryKey: discoverKey() }),
+  })
+}

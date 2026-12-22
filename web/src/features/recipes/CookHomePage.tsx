@@ -19,6 +19,8 @@ import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import { Badge, Button, List, ListItem, toast } from '../../ui'
 import { Tip } from '../onboarding'
+import { DISCOVER_PATH, DiscoverRow } from './DiscoverPages'
+import { useDiscover, useSavedBySource } from './discover'
 import { useSavedRecipes } from './hooks'
 import { RecipeCover, useRecipeIcon } from './look'
 import { addMissingToList } from './match/addMissing'
@@ -93,6 +95,7 @@ export function CookHomePage() {
         </Section>
       ) : null}
       {s ? <IdeaSection idea={s.idea} /> : null}
+      <DiscoverSection />
       <Library />
     </Page>
   )
@@ -361,6 +364,23 @@ function IdeaSection({ idea }: { idea: RankedRecipe | undefined }) {
             <X aria-hidden />
           </Button>
         </li>
+      </List>
+    </Section>
+  )
+}
+
+/** This week's new recipes, until they're saved or dismissed. Hidden offline or when there are none. */
+function DiscoverSection() {
+  const { data } = useDiscover()
+  const saved = useSavedBySource()
+  const fresh = (data ?? []).filter((r) => !saved.has(r.pageUrl)).slice(0, 3)
+  if (fresh.length === 0) return null
+  return (
+    <Section label="Discover" hint="new every week" more={DISCOVER_PATH}>
+      <List aria-label="Discover">
+        {fresh.map((r) => (
+          <DiscoverRow key={r.id} r={r} saved={false} />
+        ))}
       </List>
     </Section>
   )

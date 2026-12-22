@@ -16,6 +16,7 @@ import { NotificationSettingsPage } from '../features/notifications/Notification
 import { WhatsNewPage } from '../features/onboarding'
 import { CommunityPage, PublicRecipePage } from '../features/recipes/CommunityPages'
 import { CookHomePage } from '../features/recipes/CookHomePage'
+import { DiscoverPage, DiscoverRecipePage } from '../features/recipes/DiscoverPages'
 import {
   AllRecipesPage,
   CookedLatelyPage,
@@ -76,6 +77,8 @@ export const routes: RouteObject[] = [
           { path: 'cook/kitchen', Component: KitchenMatchesPage },
           { path: 'cook/community', Component: CommunityPage },
           { path: 'cook/community/:id', Component: PublicRecipePage },
+          { path: 'cook/discover', Component: DiscoverPage },
+          { path: 'cook/discover/:id', Component: DiscoverRecipePage },
           { path: 'more', Component: MorePage },
           { path: 'recipes/new', Component: RecipeEditor },
           { path: 'recipes/:id', Component: RecipePage },
