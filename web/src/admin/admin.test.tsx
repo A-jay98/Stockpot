@@ -293,18 +293,18 @@ const usersBase = {
     jsonResponse([{ id: 'h1', name: 'Home', createdAt: '2026-11-20T10:00:00Z', memberCount: 2 }]),
 }
 
-test('users: accounts from before Pocket ID are removed only after confirming', async () => {
+test('users: accounts from before J ID are removed only after confirming', async () => {
   const ue = userEvent.setup()
   const calls = mockApi({
     ...usersBase,
     'POST /v1/admin/users/u1/remove': () => jsonResponse(user('u1', { status: 'disabled' })),
   })
   renderApp('/admin/users')
-  const legacy = await screen.findByRole('region', { name: 'Not on Pocket ID yet (1)' })
+  const legacy = await screen.findByRole('region', { name: 'Not on J ID yet (1)' })
   expect(within(legacy).getByText('Pat')).toBeInTheDocument()
   const table = screen.getByRole('table', { name: 'Users' })
   expect(within(table).getByText('Home (owner)')).toBeInTheDocument()
-  expect(within(table).getByText('not on Pocket ID')).toBeInTheDocument()
+  expect(within(table).getByText('not on J ID')).toBeInTheDocument()
 
   await ue.click(within(legacy).getByRole('button', { name: 'Remove Pat' }))
   const dialog = await screen.findByRole('dialog', { name: 'Remove Pat?' })

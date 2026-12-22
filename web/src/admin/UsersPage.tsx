@@ -60,13 +60,13 @@ export function UsersPage() {
   return (
     <AdminPage
       title="Users"
-      intro="Invite people, disable accounts and end sessions. People sign in with Pocket ID; admin rights come from its stockpot_admins group. Every change is in the audit log."
+      intro="Invite people, disable accounts and end sessions. People sign in with J ID; admin rights come from its stockpot_admins group. Every change is in the audit log."
     >
       {users.error && <ErrorNote error={users.error} />}
       {legacy.length > 0 && (
-        <Section title={`Not on Pocket ID yet (${legacy.length})`}>
+        <Section title={`Not on J ID yet (${legacy.length})`}>
           <p className="t-body-sm m-0 text-ink-muted">
-            These accounts are from before Pocket ID and can't sign in any more. Remove them to free
+            These accounts are from before J ID and can't sign in any more. Remove them to free
             their seat in the family, then send them a new invite. Their family's List, Kitchen and
             recipes stay.
           </p>
@@ -118,7 +118,7 @@ function LegacyCard({ user }: { user: AdminUser }) {
       <div>
         <Confirm
           title={`Remove ${user.displayName}?`}
-          description="They leave every family and their old account is disabled. The family's data stays. Invite them again to join with Pocket ID."
+          description="They leave every family and their old account is disabled. The family's data stays. Invite them again to join with J ID."
           confirm="Remove"
           onConfirm={() =>
             remove.mutate(user.id, {
@@ -214,7 +214,7 @@ function UsersTable({ users, loading }: { users: AdminUser[]; loading: boolean }
                 {u.id === me?.user.id && <span className="font-normal text-ink-muted"> (you)</span>}
                 {!u.pocketId && (
                   <Badge className="ml-2" tone="soon">
-                    not on Pocket ID
+                    not on J ID
                   </Badge>
                 )}
               </td>
@@ -284,7 +284,7 @@ function ManageUser({ user, self }: { user: AdminUser; self: boolean }) {
       )}
       <p className="m-0 text-[14px] text-ink-muted">
         {user.systemRole === 'admin' ? 'Admin' : 'User'}. Admin rights follow the stockpot_admins
-        group in Pocket ID, from their next sign-in.
+        group in J ID, from their next sign-in.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex-1 text-[14px] text-ink-muted">

@@ -20,15 +20,15 @@ function AccountCard({ name }: { name: string }) {
     <section aria-label="Account" className={card}>
       <h2 className="t-title m-0">{name}</h2>
       <p className="t-body-sm m-0 text-ink-muted">
-        Your name and passkeys live in Pocket ID. Change them there; Stockpot picks up your name the
-        next time you sign in.
+        Your name and passkeys live in J ID. Change them there; Stockpot picks up your name the next
+        time you sign in.
       </p>
       {accountUrl && (
         <div>
           <Button asChild variant="secondary">
             <a href={accountUrl} target="_blank" rel="noreferrer">
               <ExternalLink aria-hidden />
-              Open Pocket ID
+              Open J ID
             </a>
           </Button>
         </div>
