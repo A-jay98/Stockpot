@@ -18,7 +18,7 @@ function decodeCode(raw: string) {
 
 /**
  * /invite#<code>: join a family (or start one, for a family invite). Signed out, it sends the
- * invitee to Pocket ID to sign in, or to sign up first with a one-use link, and remembers the
+ * invitee to J ID to sign in, or to sign up first with a one-use link, and remembers the
  * invite so they land back here signed in.
  */
 export function InvitePage() {
@@ -153,11 +153,11 @@ export function InvitePage() {
     <AuthLayout title={title}>
       <p className="t-body m-0 text-ink-muted">{intro}</p>
       <p className="t-body m-0">
-        Stockpot accounts live in Pocket ID. Sign in there, or make an account with your passkey
-        first; you come back here to finish.
+        Stockpot accounts live in J ID. Sign in there, or make an account with your passkey first;
+        you come back here to finish.
       </p>
       <Button size="lg" block onClick={haveAccount} disabled={busy}>
-        <LogIn aria-hidden />I have a Pocket ID account
+        <LogIn aria-hidden />I have a J ID account
       </Button>
       {canSignUp && (
         <>
@@ -166,8 +166,8 @@ export function InvitePage() {
             Create an account
           </Button>
           <p className="t-body-sm m-0 text-ink-muted">
-            After signing up, Pocket ID shows your account page. Tap Stockpot there to come back, or
-            open this invite link again.
+            After signing up, J ID shows your account page. Tap Stockpot there to come back, or open
+            this invite link again.
           </p>
         </>
       )}

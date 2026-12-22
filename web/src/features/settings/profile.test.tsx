@@ -57,7 +57,7 @@ test('colourful food icons are on by default and toggled from Settings', async (
   expect(screen.getByRole('link', { name: /Profile/ })).toHaveAttribute('href', '/settings/profile')
 })
 
-test('profile: name and passkeys link to Pocket ID; sign out another device', async () => {
+test('profile: name and passkeys link to J ID; sign out another device', async () => {
   let sessions = [here, other]
   mockApi({
     'GET /v1/notifications': () => jsonResponse({ items: [], unread: 0 }),
@@ -84,7 +84,7 @@ test('profile: name and passkeys link to Pocket ID; sign out another device', as
 
   const account = await screen.findByRole('region', { name: 'Account' })
   expect(within(account).getByRole('heading', { name: 'AJ' })).toBeInTheDocument()
-  expect(await within(account).findByRole('link', { name: 'Open Pocket ID' })).toHaveAttribute(
+  expect(await within(account).findByRole('link', { name: 'Open J ID' })).toHaveAttribute(
     'href',
     'https://id.test/settings/account',
   )

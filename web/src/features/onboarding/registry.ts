@@ -128,8 +128,8 @@ export type WhatsNewEntry = {
 export const whatsNew: WhatsNewEntry[] = [
   {
     id: '2026-12-20-pocket-id',
-    title: 'Sign in with Pocket ID',
-    body: 'Stockpot now signs you in through Pocket ID, the same account as the other home apps. Your name and passkeys live there; Settings → Profile has a link to change them.',
+    title: 'Sign in with J ID',
+    body: 'Stockpot now signs you in through J ID, the same account as the other home apps. Your name and passkeys live there; Settings → Profile has a link to change them.',
     link: { to: '/settings/profile', label: 'Open Profile' },
   },
   {

@@ -77,9 +77,9 @@ test('signed out: the admin panel asks for sign-in too', async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
 })
 
-test('the sign-in button goes to Pocket ID and back to where you were', async () => {
+test('the sign-in button goes to J ID and back to where you were', async () => {
   renderApp('/login?next=%2Fkitchen', { me: null })
-  const link = await screen.findByRole('link', { name: 'Sign in with Pocket ID' })
+  const link = await screen.findByRole('link', { name: 'Sign in with J ID' })
   expect(link).toHaveAttribute('href', '/api/v1/auth/login?returnTo=%2Fkitchen')
   expect(loginURL('/')).toBe('/api/v1/auth/login')
   expect(loginURL('//evil.test')).toBe('/api/v1/auth/login')
@@ -88,15 +88,15 @@ test('the sign-in button goes to Pocket ID and back to where you were', async ()
 test('a failed sign-in comes back with an explanation', async () => {
   renderApp('/login?error=not_in_group', { me: null })
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Ask your Stockpot admin to add you to Stockpot in Pocket ID',
+    'Ask your Stockpot admin to add you to Stockpot in J ID',
   )
 })
 
-test('without a Pocket ID client the sign-in button is off', async () => {
+test('without a J ID client the sign-in button is off', async () => {
   routes['GET /api/v1/meta'] = () => meta({ configured: false, accountUrl: undefined })
   renderApp('/login', { me: null })
   expect(await screen.findByRole('alert')).toHaveTextContent("Sign-in isn't set up")
-  expect(screen.getByRole('button', { name: 'Sign in with Pocket ID' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Sign in with J ID' })).toBeDisabled()
 })
 
 test('signed in with no family: start one', async () => {
@@ -129,7 +129,7 @@ test('signed in with no family: paste an invite link', async () => {
   expect(inviteCodeFrom('  plain  ')).toBe('plain')
 })
 
-test('invited and new to Pocket ID: a signup link, and the invite is kept for later', async () => {
+test('invited and new to J ID: a signup link, and the invite is kept for later', async () => {
   const user = userEvent.setup()
   const go = vi.spyOn(browser, 'go').mockImplementation(() => undefined)
   routes['POST /api/v1/invites/inspect'] = inviteInfo
@@ -143,17 +143,17 @@ test('invited and new to Pocket ID: a signup link, and the invite is kept for la
   expect(pendingInvite.get()).toBe('abc')
 })
 
-test('invited with a Pocket ID account: sign in and come back to the invite', async () => {
+test('invited with a J ID account: sign in and come back to the invite', async () => {
   const user = userEvent.setup()
   const go = vi.spyOn(browser, 'go').mockImplementation(() => undefined)
   routes['POST /api/v1/invites/inspect'] = inviteInfo
   renderApp('/invite#abc', { me: null })
-  await user.click(await screen.findByRole('button', { name: 'I have a Pocket ID account' }))
+  await user.click(await screen.findByRole('button', { name: 'I have a J ID account' }))
   expect(go).toHaveBeenCalledWith('/api/v1/auth/login?returnTo=%2Finvite')
   expect(pendingInvite.get()).toBe('abc')
 })
 
-test('back from Pocket ID with an invite to finish: join it', async () => {
+test('back from J ID with an invite to finish: join it', async () => {
   const user = userEvent.setup()
   pendingInvite.set('abc')
   routes['GET /api/v1/me'] = () => jsonResponse(newcomer)
