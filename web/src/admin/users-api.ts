@@ -81,12 +81,6 @@ function useUserMutation<V, R>(fn: (v: V) => Promise<R>) {
   })
 }
 
-/** Takes an account from before Pocket ID out of its families (and disables it). */
-export const useRemoveUser = () =>
-  useUserMutation((userId: string) =>
-    unwrap(api.POST('/v1/admin/users/{userId}/remove', { params: { path: { userId } } })),
-  )
-
 export const useUpdateUser = () =>
   useUserMutation(({ userId, ...body }: { userId: string } & S['AdminUserUpdate']) =>
     unwrap(api.PATCH('/v1/admin/users/{userId}', { params: { path: { userId } }, body })),

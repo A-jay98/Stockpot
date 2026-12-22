@@ -23,7 +23,6 @@ var (
 	ErrInviteInvalid       = &Error{"invite_invalid", "This invite is invalid, used or expired."}
 	ErrSignupNotConfigured = &Error{"signup_not_configured", "New accounts can't be made from invites on this server yet. Ask whoever invited you to set you up in J ID."}
 	ErrLastAdmin           = &Error{"last_admin", "At least one active admin must remain."}
-	ErrUserLinked          = &Error{"user_linked", "This person already signs in with J ID."}
 	ErrNoHousehold         = &Error{"no_household", "You aren't in a household yet."}
 	ErrHasFamily           = &Error{"has_family", "You're already in a family."}
 	ErrAlreadyMember       = &Error{"already_member", "You're already in this household."}

@@ -554,9 +554,9 @@ func (e *env) createHousehold(t *testing.T, name string) uuid.UUID {
 	return id
 }
 
-func TestDisablingAndRemovingUsers(t *testing.T) {
+func TestDisablingUsers(t *testing.T) {
 	e := newEnv(t)
-	admin, adminMe := e.setupAdmin()
+	admin, _ := e.setupAdmin()
 	samID := person("Sam", usersGroup)
 	sam := e.client()
 	sam.signIn(samID)
@@ -572,37 +572,7 @@ func TestDisablingAndRemovingUsers(t *testing.T) {
 	admin.ok(http.MethodPatch, "/v1/admin/users/"+samMe.User.Id.String(), map[string]any{"status": "active"}, nil)
 	sam.signIn(samID)
 
-	// An account from before Pocket ID shows as such and can be removed from
-	// its family; its seat frees up.
-	var oldID uuid.UUID
-	if err := e.pool.QueryRow(t.Context(), `WITH u AS (
-			INSERT INTO app_user (id, display_name, status, system_role) VALUES (gen_random_uuid(), 'Old Pat', 'active', 'user') RETURNING id)
-		INSERT INTO membership (user_id, household_id, role) SELECT id, $1, 'member' FROM u RETURNING user_id`, *adminMe.ActiveHouseholdId).Scan(&oldID); err != nil {
-		t.Fatal(err)
-	}
-	var users []AdminUser
-	admin.ok(http.MethodGet, "/v1/admin/users", nil, &users)
-	linked := map[string]bool{}
-	for _, u := range users {
-		linked[u.DisplayName] = u.PocketId
-	}
-	if !linked["AJ"] || !linked["Sam"] || linked["Old Pat"] {
-		t.Fatalf("pocketId flags %v", linked)
-	}
-	var removed AdminUser
-	admin.ok(http.MethodPost, "/v1/admin/users/"+oldID.String()+"/remove", nil, &removed)
-	if removed.Status != UserStatusDisabled || len(removed.Households) != 0 {
-		t.Fatalf("removed %+v", removed)
-	}
-	var members []HouseholdMember
-	admin.ok(http.MethodGet, "/v1/household/members", nil, &members)
-	if len(members) != 2 {
-		t.Fatalf("members after removal %+v", members)
-	}
-	admin.fail(http.MethodPost, "/v1/admin/users/"+samMe.User.Id.String()+"/remove", nil, http.StatusConflict, "user_linked")
-	admin.fail(http.MethodPost, "/v1/admin/users/"+uuid.NewString()+"/remove", nil, http.StatusNotFound, "not_found")
-	sam.fail(http.MethodPost, "/v1/admin/users/"+oldID.String()+"/remove", nil, http.StatusForbidden, "forbidden")
-	for _, a := range []string{"user.disable", "user.enable", "user.remove", "auth.login.denied"} {
+	for _, a := range []string{"user.disable", "user.enable", "auth.login.denied"} {
 		if e.auditCount(a) != 1 {
 			t.Errorf("audit %s: %d rows", a, e.auditCount(a))
 		}

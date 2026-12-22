@@ -1,4 +1,4 @@
-import { Check, Copy, Plus, RotateCcw, UserMinus, X } from 'lucide-react'
+import { Check, Copy, Plus, RotateCcw, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ApiError } from '../api/problem'
 import { useMe } from '../features/auth/session'
@@ -24,7 +24,6 @@ import {
   useCreateInvite,
   useHouseholds,
   useInvites,
-  useRemoveUser,
   useResetOnboarding,
   useRevokeInvite,
   useRevokeSession,
@@ -54,7 +53,6 @@ const failed = (title: string) => (e: unknown) =>
 export function UsersPage() {
   const users = useUsers()
   const all = users.data ?? []
-  const legacy = all.filter((u) => !u.pocketId && u.households.length > 0)
 
   return (
     <AdminPage
@@ -62,20 +60,6 @@ export function UsersPage() {
       intro="Invite people, disable accounts and end sessions. People sign in with J ID; admin rights come from its stockpot_admins group. Every change is in the audit log."
     >
       {users.error && <ErrorNote error={users.error} />}
-      {legacy.length > 0 && (
-        <Section title={`Not on J ID yet (${legacy.length})`}>
-          <p className="t-body-sm m-0 text-ink-muted">
-            These accounts are from before J ID and can't sign in any more. Remove them to free
-            their seat in the family, then send them a new invite. Their family's List, Kitchen and
-            recipes stay.
-          </p>
-          <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
-            {legacy.map((u) => (
-              <LegacyCard key={u.id} user={u} />
-            ))}
-          </ul>
-        </Section>
-      )}
       <Section title="Users">
         <UsersTable users={all} loading={users.isPending} />
       </Section>
@@ -101,43 +85,6 @@ function Section({
       </div>
       {children}
     </section>
-  )
-}
-
-function LegacyCard({ user }: { user: AdminUser }) {
-  const remove = useRemoveUser()
-  return (
-    <li className="flex flex-col gap-3 rounded-lg bg-surface p-3.5 shadow-card">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">{user.displayName}</span>
-        <span className="text-xs text-ink-muted">
-          {user.households.map((h) => h.name).join(', ')} · joined {formatTime(user.createdAt)}
-        </span>
-      </div>
-      <div>
-        <Confirm
-          title={`Remove ${user.displayName}?`}
-          description="They leave every family and their old account is disabled. The family's data stays. Invite them again to join with J ID."
-          confirm="Remove"
-          onConfirm={() =>
-            remove.mutate(user.id, {
-              onSuccess: () => toast({ title: `Removed ${user.displayName}`, tone: 'success' }),
-              onError: failed(`Could not remove ${user.displayName}`),
-            })
-          }
-        >
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={remove.isPending}
-            aria-label={`Remove ${user.displayName}`}
-          >
-            <UserMinus aria-hidden />
-            Remove
-          </Button>
-        </Confirm>
-      </div>
-    </li>
   )
 }
 
@@ -211,11 +158,6 @@ function UsersTable({ users, loading }: { users: AdminUser[]; loading: boolean }
               <td className="font-semibold">
                 {u.displayName}
                 {u.id === me?.user.id && <span className="font-normal text-ink-muted"> (you)</span>}
-                {!u.pocketId && (
-                  <Badge className="ml-2" tone="soon">
-                    not on J ID
-                  </Badge>
-                )}
               </td>
               <td>
                 <Badge tone={u.systemRole === 'admin' ? 'brand' : 'neutral'}>{u.systemRole}</Badge>

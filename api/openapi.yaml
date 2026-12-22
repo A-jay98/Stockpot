@@ -1679,27 +1679,6 @@ paths:
                 $ref: "#/components/schemas/AdminUser"
         default:
           $ref: "#/components/responses/Problem"
-  /v1/admin/users/{userId}/remove:
-    post:
-      operationId: adminRemoveUser
-      summary: Take an account from before Pocket ID out of its families
-      description: |
-        Only for users who never signed in with Pocket ID. Removes their
-        memberships (their families keep the data), disables them and signs
-        them out, so their seat is free for a new invite.
-      tags: [admin-users]
-      x-roles: [admin]
-      parameters:
-        - $ref: "#/components/parameters/UserId"
-      responses:
-        "200":
-          description: The removed user
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AdminUser"
-        default:
-          $ref: "#/components/responses/Problem"
   /v1/admin/users/{userId}/sessions:
     get:
       operationId: adminListUserSessions
@@ -4111,15 +4090,12 @@ components:
       allOf:
         - $ref: "#/components/schemas/User"
         - type: object
-          required: [households, pocketId]
+          required: [households]
           properties:
             households:
               type: array
               items:
                 $ref: "#/components/schemas/HouseholdMembership"
-            pocketId:
-              type: boolean
-              description: Has signed in with Pocket ID. False for accounts from before it, which can only be removed.
     AdminUserUpdate:
       type: object
       properties:

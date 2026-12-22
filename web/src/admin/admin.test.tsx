@@ -269,7 +269,6 @@ const user = (id: string, over: Partial<AdminUser> = {}): AdminUser => ({
   systemRole: 'user',
   createdAt: '2026-11-20T10:00:00Z',
   households: [],
-  pocketId: true,
   ...over,
 })
 
@@ -280,7 +279,6 @@ const usersBase = {
     jsonResponse([
       user('u1', {
         displayName: 'Pat',
-        pocketId: false,
         households: [{ householdId: 'h1', name: 'Home', role: 'member', disabled: false }],
       }),
       user('u2', {
@@ -292,26 +290,6 @@ const usersBase = {
   'GET /v1/admin/households': () =>
     jsonResponse([{ id: 'h1', name: 'Home', createdAt: '2026-11-20T10:00:00Z', memberCount: 2 }]),
 }
-
-test('users: accounts from before J ID are removed only after confirming', async () => {
-  const ue = userEvent.setup()
-  const calls = mockApi({
-    ...usersBase,
-    'POST /v1/admin/users/u1/remove': () => jsonResponse(user('u1', { status: 'disabled' })),
-  })
-  renderApp('/admin/users')
-  const legacy = await screen.findByRole('region', { name: 'Not on J ID yet (1)' })
-  expect(within(legacy).getByText('Pat')).toBeInTheDocument()
-  const table = screen.getByRole('table', { name: 'Users' })
-  expect(within(table).getByText('Home (owner)')).toBeInTheDocument()
-  expect(within(table).getByText('not on J ID')).toBeInTheDocument()
-
-  await ue.click(within(legacy).getByRole('button', { name: 'Remove Pat' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Remove Pat?' })
-  expect(calls.some((r) => r.url.endsWith('/remove'))).toBe(false)
-  await ue.click(within(dialog).getByRole('button', { name: 'Remove' }))
-  await vi.waitFor(() => expect(calls.some((r) => r.url.endsWith('/u1/remove'))).toBe(true))
-})
 
 test('users: manage dialog disables an account and revokes a session', async () => {
   const ue = userEvent.setup()

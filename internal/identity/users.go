@@ -24,9 +24,6 @@ type Membership struct {
 type UserDetail struct {
 	dbq.AppUser
 	Households []Membership
-	// Linked: the user has signed in with the identity provider (set on
-	// admin listings only).
-	Linked bool
 }
 
 // Me is the caller's account.
@@ -165,19 +162,9 @@ func (s *Service) AdminListUsers(ctx context.Context, status string) ([]UserDeta
 	for _, m := range ms {
 		byUser[m.UserID] = append(byUser[m.UserID], Membership{HouseholdID: m.HouseholdID, Name: m.HouseholdName, Role: m.Role, Disabled: m.DisabledAt != nil})
 	}
-	linked := map[uuid.UUID]bool{}
-	if s.provider != nil {
-		ls, err := s.q.ListLinkedUserIDs(ctx, dbq.ListLinkedUserIDsParams{Provider: s.provider.ID(), UserIds: ids})
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range ls {
-			linked[id] = true
-		}
-	}
 	out := make([]UserDetail, len(users))
 	for i, u := range users {
-		out[i] = UserDetail{AppUser: u, Households: byUser[u.ID], Linked: linked[u.ID]}
+		out[i] = UserDetail{AppUser: u, Households: byUser[u.ID]}
 		if out[i].Households == nil {
 			out[i].Households = []Membership{}
 		}
@@ -249,68 +236,6 @@ func (s *Service) AdminUpdateUser(ctx context.Context, id uuid.UUID, up UserUpda
 					return err
 				}
 			}
-		}
-		out, err = s.userDetail(ctx, q, id)
-		return err
-	})
-	return out, err
-}
-
-// AdminRemoveUser takes someone who never signed in with the identity
-// provider (an account from before Pocket ID) out of every family,
-// disables them and signs them out. Their family's data stays. This frees
-// their seat so the person can be invited again with Pocket ID.
-func (s *Service) AdminRemoveUser(ctx context.Context, id uuid.UUID) (UserDetail, error) {
-	if _, err := requireAdmin(ctx); err != nil {
-		return UserDetail{}, err
-	}
-	var out UserDetail
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", adminLockID); err != nil {
-			return err
-		}
-		q := s.q.WithTx(tx)
-		before, err := q.GetUserForUpdate(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if s.provider != nil {
-			linked, err := q.UserLinked(ctx, dbq.UserLinkedParams{UserID: id, Provider: s.provider.ID()})
-			if err != nil {
-				return err
-			}
-			if linked {
-				return ErrUserLinked
-			}
-		}
-		households, err := q.DeleteMembershipsForUser(ctx, id)
-		if err != nil {
-			return err
-		}
-		after := before
-		if before.Status != StatusDisabled {
-			if after, err = q.SetUserStatus(ctx, dbq.SetUserStatusParams{ID: id, Status: StatusDisabled}); err != nil {
-				return err
-			}
-		}
-		if _, err := q.RevokeSessionsForUser(ctx, id); err != nil {
-			return err
-		}
-		if before.Status == StatusActive && before.SystemRole == SystemAdmin {
-			n, err := q.CountActiveAdmins(ctx)
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return ErrLastAdmin
-			}
-		}
-		if err := audit.Record(ctx, tx, "user.remove", audit.UserTarget(id),
-			map[string]any{"user": userAudit(before), "householdIds": households}, map[string]any{"user": userAudit(after)}); err != nil {
-			return err
 		}
 		out, err = s.userDetail(ctx, q, id)
 		return err
