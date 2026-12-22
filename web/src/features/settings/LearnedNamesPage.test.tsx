@@ -69,9 +69,8 @@ test('learned names: re-point a wrong match, then forget the name', async () => 
     product('p-butter', 'Butter', 'i-butter'),
   ])
 
-  const own = await screen.findByRole('region', { name: 'Your own names' })
+  const own = await screen.findByRole('list', { name: 'Learned names' })
   expect(own).toHaveTextContent('salMeans Butter')
-  expect(screen.getByRole('region', { name: 'Same as the ingredient' })).toHaveTextContent('Butter')
 
   await user.click(screen.getByRole('button', { name: 'Edit sal' }))
   const search = await screen.findByLabelText('Search ingredients')
@@ -91,4 +90,24 @@ test('learned names: re-point a wrong match, then forget the name', async () => 
     ],
     ['catalog.product.delete', { id: 'p-sal' }],
   ])
+})
+
+test('a name that is just its ingredient is not listed, even when searched for', async () => {
+  const user = userEvent.setup()
+  renderApp('/settings/names')
+  await waitFor(async () =>
+    expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+  )
+  await db.ingredient.bulkPut([{ ...ingredient('i-egg', 'Egg'), plural: 'Eggs' }])
+  await db.product.bulkPut([
+    product('p-egg', 'egg', 'i-egg'),
+    product('p-eggs', 'Eggs', 'i-egg'),
+    product('p-huevos', 'huevos', 'i-egg'),
+  ])
+
+  expect(await screen.findByRole('button', { name: 'Edit huevos' })).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /^Edit / })).toHaveLength(1)
+
+  await user.type(screen.getByLabelText('Search names'), 'eggs')
+  expect(await screen.findByText('No names match “eggs”.')).toBeInTheDocument()
 })
