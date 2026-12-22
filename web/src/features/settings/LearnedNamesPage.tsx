@@ -38,7 +38,10 @@ function useInUse(): Set<string> {
   )
 }
 
-/** Every name the household has used, what Stockpot reads it as, and a way to fix or forget it. */
+/**
+ * Names that mean something other than what they say, and a way to fix or forget them. A name that
+ * is simply its ingredient's own ("Rice" → Rice) is left out, so it can't be re-pointed here.
+ */
 export function LearnedNamesPage() {
   const products = useProducts()
   const ingredients = useIngredients()
@@ -51,6 +54,7 @@ export function LearnedNamesPage() {
   const rows = useMemo(() => {
     const t = normalize(q.trim())
     return products
+      .filter((p) => isLearned(p, byId.get(p.ingredientId ?? '')))
       .map((p) => ({ p, m: matchState(p, byId) }))
       .filter(({ p, m }) => {
         if (!t) return true
@@ -58,16 +62,23 @@ export function LearnedNamesPage() {
         return [p.name, p.brand ?? '', ing?.name ?? ''].some((s) => normalize(s).includes(t))
       })
   }, [products, byId, q])
-  const learned = rows.filter(({ p }) => isLearned(p, byId.get(p.ingredientId ?? '')))
-  const plain = rows.filter(({ p }) => !isLearned(p, byId.get(p.ingredientId ?? '')))
   const current = products.find((p) => p.id === editing)
 
-  const section = (title: string, list: typeof rows) =>
-    list.length > 0 && (
-      <section aria-label={title} className="flex flex-col gap-2">
-        <h2 className="t-label m-0 text-ink-muted">{title}</h2>
-        <List>
-          {list.map(({ p, m }) => (
+  return (
+    <Page title="Learned names">
+      <p className="t-body-sm m-0 text-ink-muted">
+        Names you’ve typed and the ingredient Stockpot reads them as. Tap one to change what it
+        means, unlink it, or forget it.
+      </p>
+      <SearchField
+        aria-label="Search names"
+        placeholder="Search names"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      {rows.length > 0 && (
+        <List aria-label="Learned names">
+          {rows.map(({ p, m }) => (
             <ListItem
               key={p.id}
               asChild
@@ -90,28 +101,12 @@ export function LearnedNamesPage() {
             </ListItem>
           ))}
         </List>
-      </section>
-    )
-
-  return (
-    <Page title="Learned names">
-      <p className="t-body-sm m-0 text-ink-muted">
-        Names you’ve typed and the ingredient Stockpot reads them as. Tap one to change what it
-        means, unlink it, or forget it.
-      </p>
-      <SearchField
-        aria-label="Search names"
-        placeholder="Search names"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
+      )}
       {rows.length === 0 && (
         <p className="t-body-sm m-0 text-ink-muted">
-          {q.trim() ? `No names match “${q.trim()}”.` : 'No names yet.'}
+          {q.trim() ? `No names match “${q.trim()}”.` : 'No learned names yet.'}
         </p>
       )}
-      {section('Your own names', learned)}
-      {section('Same as the ingredient', plain)}
       <Sheet open={current !== undefined} onOpenChange={(o) => !o && setEditing(null)}>
         {current ? (
           <NameSheet
