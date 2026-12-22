@@ -218,7 +218,7 @@ const createUser = `-- name: CreateUser :one
 
 INSERT INTO app_user (id, display_name, status, system_role)
 VALUES ($1, $2, $3, $4)
-RETURNING id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at
+RETURNING id, display_name, status, system_role, created_at, updated_at, last_login_at
 `
 
 type CreateUserParams struct {
@@ -244,8 +244,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (AppUser
 		&i.SystemRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ApprovedAt,
-		&i.ApprovedBy,
 		&i.LastLoginAt,
 	)
 	return i, err
@@ -510,7 +508,7 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-SELECT s.id, s.token_hash, s.user_id, s.household_id, s.provider, s.created_at, s.last_seen_at, s.expires_at, s.revoked_at, s.ip, s.user_agent, u.id, u.display_name, u.status, u.system_role, u.created_at, u.updated_at, u.approved_at, u.approved_by, u.last_login_at
+SELECT s.id, s.token_hash, s.user_id, s.household_id, s.provider, s.created_at, s.last_seen_at, s.expires_at, s.revoked_at, s.ip, s.user_agent, u.id, u.display_name, u.status, u.system_role, u.created_at, u.updated_at, u.last_login_at
 FROM session s JOIN app_user u ON u.id = s.user_id
 WHERE s.token_hash = $1
 `
@@ -541,15 +539,13 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.AppUser.SystemRole,
 		&i.AppUser.CreatedAt,
 		&i.AppUser.UpdatedAt,
-		&i.AppUser.ApprovedAt,
-		&i.AppUser.ApprovedBy,
 		&i.AppUser.LastLoginAt,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at FROM app_user WHERE id = $1
+SELECT id, display_name, status, system_role, created_at, updated_at, last_login_at FROM app_user WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (AppUser, error) {
@@ -562,15 +558,13 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (AppUser, error) {
 		&i.SystemRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ApprovedAt,
-		&i.ApprovedBy,
 		&i.LastLoginAt,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at FROM app_user WHERE id = $1 FOR UPDATE
+SELECT id, display_name, status, system_role, created_at, updated_at, last_login_at FROM app_user WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (AppUser, error) {
@@ -583,8 +577,6 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (AppUser, 
 		&i.SystemRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ApprovedAt,
-		&i.ApprovedBy,
 		&i.LastLoginAt,
 	)
 	return i, err
@@ -911,48 +903,8 @@ func (q *Queries) ListMembershipsForUsers(ctx context.Context, userIds []uuid.UU
 	return items, nil
 }
 
-const listUnlinkedAdmins = `-- name: ListUnlinkedAdmins :many
-SELECT u.id, u.display_name, u.status, u.system_role, u.created_at, u.updated_at, u.approved_at, u.approved_by, u.last_login_at FROM app_user u
-WHERE u.system_role = 'admin' AND u.status = 'active'
-  AND NOT EXISTS (SELECT 1 FROM identity_link l WHERE l.user_id = u.id AND l.provider = $1)
-ORDER BY u.created_at
-FOR UPDATE
-`
-
-// Active admins with no link to the provider: the accounts from before
-// Pocket ID, which the first sign-in from the admins group may claim.
-func (q *Queries) ListUnlinkedAdmins(ctx context.Context, provider string) ([]AppUser, error) {
-	rows, err := q.db.Query(ctx, listUnlinkedAdmins, provider)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AppUser
-	for rows.Next() {
-		var i AppUser
-		if err := rows.Scan(
-			&i.ID,
-			&i.DisplayName,
-			&i.Status,
-			&i.SystemRole,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ApprovedAt,
-			&i.ApprovedBy,
-			&i.LastLoginAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listUsers = `-- name: ListUsers :many
-SELECT id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at FROM app_user
+SELECT id, display_name, status, system_role, created_at, updated_at, last_login_at FROM app_user
 WHERE $1::text IS NULL OR status = $1::text
 ORDER BY created_at DESC, id DESC
 `
@@ -974,8 +926,6 @@ func (q *Queries) ListUsers(ctx context.Context, status *string) ([]AppUser, err
 			&i.SystemRole,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ApprovedAt,
-			&i.ApprovedBy,
 			&i.LastLoginAt,
 		); err != nil {
 			return nil, err
@@ -1155,7 +1105,7 @@ func (q *Queries) SetSessionHousehold(ctx context.Context, arg SetSessionHouseho
 const setUserDisplayName = `-- name: SetUserDisplayName :one
 UPDATE app_user SET display_name = $2, updated_at = now()
 WHERE id = $1
-RETURNING id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at
+RETURNING id, display_name, status, system_role, created_at, updated_at, last_login_at
 `
 
 type SetUserDisplayNameParams struct {
@@ -1173,8 +1123,6 @@ func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayName
 		&i.SystemRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ApprovedAt,
-		&i.ApprovedBy,
 		&i.LastLoginAt,
 	)
 	return i, err
@@ -1183,7 +1131,7 @@ func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayName
 const setUserStatus = `-- name: SetUserStatus :one
 UPDATE app_user SET status = $2, updated_at = now()
 WHERE id = $1
-RETURNING id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at
+RETURNING id, display_name, status, system_role, created_at, updated_at, last_login_at
 `
 
 type SetUserStatusParams struct {
@@ -1201,8 +1149,6 @@ func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (A
 		&i.SystemRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ApprovedAt,
-		&i.ApprovedBy,
 		&i.LastLoginAt,
 	)
 	return i, err
@@ -1211,7 +1157,7 @@ func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (A
 const setUserSystemRole = `-- name: SetUserSystemRole :one
 UPDATE app_user SET system_role = $2, updated_at = now()
 WHERE id = $1
-RETURNING id, display_name, status, system_role, created_at, updated_at, approved_at, approved_by, last_login_at
+RETURNING id, display_name, status, system_role, created_at, updated_at, last_login_at
 `
 
 type SetUserSystemRoleParams struct {
@@ -1229,8 +1175,6 @@ func (q *Queries) SetUserSystemRole(ctx context.Context, arg SetUserSystemRolePa
 		&i.SystemRole,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ApprovedAt,
-		&i.ApprovedBy,
 		&i.LastLoginAt,
 	)
 	return i, err

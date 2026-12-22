@@ -397,39 +397,6 @@ func TestSignInFailures(t *testing.T) {
 	}
 }
 
-func TestOldAdminIsClaimed(t *testing.T) {
-	e := newEnv(t)
-	// An admin and their family from the passkey days.
-	var oldAdmin, home uuid.UUID
-	err := e.pool.QueryRow(t.Context(), `WITH u AS (
-			INSERT INTO app_user (id, display_name, status, system_role) VALUES (gen_random_uuid(), 'Old AJ', 'active', 'admin') RETURNING id),
-		h AS (INSERT INTO household (id, name, created_by) SELECT gen_random_uuid(), 'Home', id FROM u RETURNING id, created_by)
-		INSERT INTO membership (user_id, household_id, role) SELECT created_by, id, 'owner' FROM h RETURNING user_id, household_id`).Scan(&oldAdmin, &home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A plain user doesn't claim it.
-	if me := e.user("Sam").me(); me.User.Id == oldAdmin {
-		t.Fatal("a user claimed the old admin")
-	}
-	admin := e.client()
-	admin.signIn(person("AJ", adminsGroup, usersGroup))
-	me := admin.me()
-	if me.User.Id != oldAdmin || me.User.DisplayName != "AJ" || me.ActiveHouseholdId == nil || *me.ActiveHouseholdId != home ||
-		me.Households[0].Role != HouseholdRoleOwner {
-		t.Fatalf("claimed admin %+v", me)
-	}
-	if e.auditCount("auth.link.claim_admin") != 1 {
-		t.Fatal("claim not audited")
-	}
-	// A second admin is someone new.
-	other := e.client()
-	other.signIn(person("Co-admin", adminsGroup))
-	if other.me().User.Id == oldAdmin {
-		t.Fatal("second admin got the old account too")
-	}
-}
-
 func TestGroupsSetTheRole(t *testing.T) {
 	e := newEnv(t)
 	who := person("Robin", usersGroup, adminsGroup)

@@ -10,8 +10,6 @@ import (
 
 // User statuses, system roles and household roles.
 const (
-	// StatusPending is from the old approval queue; no new user gets it.
-	StatusPending  = "pending"
 	StatusActive   = "active"
 	StatusDisabled = "disabled"
 
@@ -26,8 +24,8 @@ const (
 // operation when it satisfies any one of them.
 const (
 	RolePublic         = "public"          // anyone
-	RoleSignedIn       = "signed_in"       // any session, including disabled-in-flight and legacy pending users
-	RoleUser           = "user"            // an active (approved) user
+	RoleSignedIn       = "signed_in"       // any session, including one disabled in flight
+	RoleUser           = "user"            // an active user
 	RoleHouseholdOwner = "household_owner" // active user who owns their active household
 	RoleAdmin          = "admin"           // active system admin
 )
@@ -47,7 +45,7 @@ type Principal struct {
 	HouseholdRole string
 }
 
-// Active reports an approved, enabled user.
+// Active reports an enabled user.
 func (p *Principal) Active() bool { return p != nil && p.Status == StatusActive }
 
 // IsAdmin reports an active system admin.

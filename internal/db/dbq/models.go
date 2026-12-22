@@ -45,8 +45,6 @@ type AppUser struct {
 	SystemRole  string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
-	ApprovedAt  *time.Time
-	ApprovedBy  *uuid.UUID
 	LastLoginAt *time.Time
 }
 
@@ -903,21 +901,4 @@ type UserOnboarding struct {
 	WhatsNewSeen string
 	KnownUntil   string
 	UpdatedAt    time.Time
-}
-
-type WebauthnCredential struct {
-	ID              []byte
-	UserHandle      []byte
-	Name            string
-	PublicKey       []byte
-	AttestationType string
-	Aaguid          *uuid.UUID
-	SignCount       int64
-	Transports      []string
-	UserPresent     bool
-	UserVerified    bool
-	BackupEligible  bool
-	BackupState     bool
-	CreatedAt       time.Time
-	LastUsedAt      *time.Time
 }

@@ -214,9 +214,7 @@ func SafeReturnTo(p string) string {
 //
 // The provider decides who may sign in: the identity must be in the users
 // or admins group, and the admins group makes a system admin. The name
-// comes from the provider on every sign-in. The first sign-in from the
-// admins group claims the single admin account from before Pocket ID, so
-// its families and history carry over.
+// comes from the provider on every sign-in.
 func (s *Service) FinishLogin(ctx context.Context, state, code, browser string) (SessionToken, string, error) {
 	id, err := uuid.Parse(state)
 	if err != nil {
@@ -296,8 +294,7 @@ func (s *Service) FinishLogin(ctx context.Context, state, code, browser string) 
 	return tok, returnTo, err
 }
 
-// userFor finds the user an identity is linked to, or links one: the
-// pre-Pocket ID admin for the first admin sign-in, else a new user.
+// userFor finds the user an identity is linked to, or creates one.
 func (s *Service) userFor(ctx context.Context, tx pgx.Tx, ident Identity, role string) (dbq.AppUser, uuid.UUID, error) {
 	q := s.q.WithTx(tx)
 	linked := func() (dbq.AppUser, uuid.UUID, bool, error) {
@@ -314,33 +311,18 @@ func (s *Service) userFor(ctx context.Context, tx pgx.Tx, ident Identity, role s
 	if user, linkID, ok, err := linked(); ok || err != nil {
 		return user, linkID, err
 	}
-	// Serialize first sign-ins, so two can't claim the same old admin or
-	// create the same person twice.
+	// Serialize first sign-ins, so two can't create the same person twice.
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", adminLockID); err != nil {
 		return dbq.AppUser{}, uuid.Nil, err
 	}
 	if user, linkID, ok, err := linked(); ok || err != nil {
 		return user, linkID, err
 	}
-	var user dbq.AppUser
-	claimed := false
-	if role == SystemAdmin {
-		old, err := q.ListUnlinkedAdmins(ctx, ident.Provider)
-		if err != nil {
-			return dbq.AppUser{}, uuid.Nil, err
-		}
-		if len(old) == 1 {
-			user, claimed = old[0], true
-		}
-	}
-	if !claimed {
-		var err error
-		user, err = q.CreateUser(ctx, dbq.CreateUserParams{
-			ID: uuid.Must(uuid.NewV7()), DisplayName: ident.Name, Status: StatusActive, SystemRole: role,
-		})
-		if err != nil {
-			return dbq.AppUser{}, uuid.Nil, err
-		}
+	user, err := q.CreateUser(ctx, dbq.CreateUserParams{
+		ID: uuid.Must(uuid.NewV7()), DisplayName: ident.Name, Status: StatusActive, SystemRole: role,
+	})
+	if err != nil {
+		return dbq.AppUser{}, uuid.Nil, err
 	}
 	linkID := uuid.Must(uuid.NewV7())
 	if err := q.CreateIdentityLink(ctx, dbq.CreateIdentityLinkParams{
@@ -349,11 +331,7 @@ func (s *Service) userFor(ctx context.Context, tx pgx.Tx, ident Identity, role s
 		return dbq.AppUser{}, uuid.Nil, err
 	}
 	actx := audit.WithActor(ctx, user.ID, uuid.Nil)
-	action := "user.create"
-	if claimed {
-		action = "auth.link.claim_admin"
-	}
-	if err := audit.Record(actx, tx, action, audit.UserTarget(user.ID), nil,
+	if err := audit.Record(actx, tx, "user.create", audit.UserTarget(user.ID), nil,
 		map[string]any{"user": userAudit(user), "provider": ident.Provider}); err != nil {
 		return dbq.AppUser{}, uuid.Nil, err
 	}

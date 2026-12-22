@@ -1,7 +1,9 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: internal/db/migrations
+    schema:
+      - internal/db/migrations
+      - internal/db/sqlc_dropped.sql
     queries: internal/db/queries
     gen:
       go:

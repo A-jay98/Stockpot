@@ -141,7 +141,7 @@ function SaveBar({ recipe: r }: { recipe: SharedRecipe }) {
   const { pathname, hash } = useLocation()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
-  const signedIn = !!me.data && me.data.user.status !== 'pending'
+  const signedIn = !!me.data
   const title = r.title.toLowerCase()
   // Same title already in the library: say so, but still allow a second copy.
   const existing = useLiveQuery(
