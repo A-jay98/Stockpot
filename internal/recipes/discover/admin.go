@@ -20,8 +20,10 @@ func notFound(err error) error {
 type AdminSource struct {
 	Name string
 	// On: listed in discover.sources. Ready: it has its key.
-	On, Ready   bool
-	Recipes     int
+	On, Ready bool
+	Recipes   int
+	// Converted recipes are in our format (see convert.go).
+	Converted   int
 	RefreshedAt *time.Time
 	CheckedAt   *time.Time
 	Error       *string
@@ -47,7 +49,7 @@ func (s *Service) AdminStatus(ctx context.Context) (AdminStatus, error) {
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return st, err
 		}
-		if err := s.d.Pool.QueryRow(ctx, `SELECT count(*) FROM discover_recipe WHERE source = $1`, a.Name).Scan(&a.Recipes); err != nil {
+		if err := s.d.Pool.QueryRow(ctx, `SELECT count(*), count(converted_at) FROM discover_recipe WHERE source = $1`, a.Name).Scan(&a.Recipes, &a.Converted); err != nil {
 			return st, err
 		}
 		st.Sources = append(st.Sources, a)

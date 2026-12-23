@@ -65,6 +65,7 @@ export function DiscoverSection() {
                 <th>Source</th>
                 <th>State</th>
                 <th>Recipes</th>
+                <th>Converted</th>
                 <th>Last read</th>
                 <th>Error</th>
               </tr>
@@ -79,6 +80,7 @@ export function DiscoverSection() {
                       <Badge tone={tone}>{label}</Badge>
                     </td>
                     <td className="tabular">{number.format(s.recipes)}</td>
+                    <td className="tabular">{number.format(s.converted)}</td>
                     <td className="whitespace-nowrap">
                       {s.refreshedAt ? formatTime(s.refreshedAt) : '—'}
                     </td>

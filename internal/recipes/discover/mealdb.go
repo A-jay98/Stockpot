@@ -190,6 +190,9 @@ func (m meal) recipe() (Recipe, bool) {
 		if name == "" {
 			continue
 		}
+		if lines.IsUnit(name) { // "2 Cloves" would read as an amount of nothing
+			name = "Whole " + strings.ToLower(name)
+		}
 		r.Lines = append(r.Lines, Line{Raw: joinMeasure(m.str(fmt.Sprintf("strMeasure%d", i)), name), Name: name})
 	}
 	if !mealID.MatchString(id) || len(r.Lines) < 2 || len(r.Steps) == 0 {
