@@ -251,6 +251,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		telegram.WithHTTPClient(&http.Client{Transport: llmHTTPClient().Transport}))
 	backups := backup.NewService(backup.Deps{
 		Pool: pool, Settings: store, Telegram: tg, BlobDir: cfg.BlobDir, DatabaseURL: cfg.DatabaseURL,
+		SpoolDir: cfg.BackupSpoolDir,
 		SchemaVersion: func(ctx context.Context) (int64, error) {
 			v, err := schema.Versions(ctx)
 			return v.App, err

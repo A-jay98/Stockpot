@@ -16,10 +16,12 @@ const backups: Backups = {
   hasRecipient: true,
   recipient: 'age1abcdefghijklmnopqrstuvwxyz',
   channel: { status: 'ok', botUsername: 'stockpot_bot' },
+  sealpost: false,
   runs: [
     {
       id: '3d6f0a2e-0000-4000-8000-000000000003',
       trigger: 'scheduled',
+      destination: 'telegram',
       status: 'failed',
       startedAt: '2026-11-27T08:30:00Z',
       sizeBytes: 0,
@@ -30,6 +32,7 @@ const backups: Backups = {
     {
       id: '3d6f0a2e-0000-4000-8000-000000000002',
       trigger: 'manual',
+      destination: 'telegram',
       status: 'ok',
       startedAt: '2026-11-26T20:00:00Z',
       finishedAt: '2026-11-26T20:01:00Z',

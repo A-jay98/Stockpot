@@ -28,7 +28,9 @@ type Status struct {
 	HasRecipient        bool
 	Recipient           string
 	Channel             ChannelStatus
-	Runs                []Run
+	// Sealpost: backups are also written to the sealpost spool.
+	Sealpost bool
+	Runs     []Run
 }
 
 // Status gathers the page. The bot is checked live (getMe, 5 s timeout).
@@ -43,12 +45,16 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		ChatID:       SettingChatID.Get(s.d.Settings),
 		Recipient:    SettingAgeRecipient.Get(s.d.Settings),
 		HasRecipient: SettingAgeRecipient.Get(s.d.Settings) != "",
+		Sealpost:     s.d.SpoolDir != "",
 	}
 	if st.Enabled {
 		n := NextRun(st.Time, s.d.Now())
 		st.NextRunAt = &n
 	}
-	var err error
+	err := s.syncShipping(ctx)
+	if err != nil {
+		return st, err
+	}
 	if st.Runs, err = recentRuns(ctx, s.d.Pool, 30); err != nil {
 		return st, err
 	}
@@ -120,13 +126,38 @@ type Health struct {
 
 const staleAfter = 36 * time.Hour
 
-// Health summarises backup health for the overview.
+// Health summarises backup health for the overview. With two destinations it
+// reports the first stale one, so neither can hide behind the other.
 func (s *Service) Health(ctx context.Context) (Health, error) {
 	h := Health{Enabled: FlagEnabled.Get(s.d.Settings)}
-	last, lastOK, err := lastRuns(ctx, s.d.Pool)
+	if err := s.syncShipping(ctx); err != nil {
+		return h, err
+	}
+	runs, err := recentRuns(ctx, s.d.Pool, 50)
 	if err != nil {
 		return h, err
 	}
+	var dests []string
+	if s.d.SpoolDir != "" {
+		dests = append(dests, DestinationSealpost)
+	}
+	if _, err := s.target(); err == nil || s.d.SpoolDir == "" {
+		dests = append(dests, DestinationTelegram)
+	}
+	for i, d := range dests {
+		if dh := s.health(h.Enabled, runs, d); i == 0 || dh.Stale {
+			h = dh
+		}
+		if h.Stale {
+			break
+		}
+	}
+	return h, nil
+}
+
+func (s *Service) health(enabled bool, runs []Run, destination string) Health {
+	h := Health{Enabled: enabled}
+	last, lastOK := lastRuns(runs, destination)
 	if last != nil {
 		h.LastStatus = last.Status
 		if last.Error != nil {
@@ -139,7 +170,7 @@ func (s *Service) Health(ctx context.Context) (Health, error) {
 	if h.Enabled {
 		h.Stale = h.LastStatus == "failed" || h.LastOK == nil || s.d.Now().Sub(*h.LastOK) > staleAfter
 	}
-	return h, nil
+	return h
 }
 
 // Sweepers prune old run records (the retention job).

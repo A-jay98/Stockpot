@@ -99,6 +99,7 @@ type BackupRun struct {
 	MessageIds    []int64
 	PrunedAt      *time.Time
 	DeleteNote    *string
+	Destination   string
 }
 
 type BarcodeInfo struct {
