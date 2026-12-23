@@ -51,8 +51,8 @@ func TestSpoolExportAndRestore(t *testing.T) {
 	if run.Status != "shipping" || run.FinishedAt != nil {
 		t.Fatalf("run = %+v", run)
 	}
-	if n := len(e.tg.Messages()); n == 0 {
-		t.Fatal("the Telegram backup stopped")
+	if n := len(e.tg.Messages()); n != 0 {
+		t.Fatalf("%d Telegram messages with sealpost on", n)
 	}
 	dir := filepath.Join(spool, "ready", run.ID.String())
 	for path, mode := range map[string]os.FileMode{dir: 0o770, filepath.Join(dir, dbFile): 0o640, filepath.Join(dir, blobsFile): 0o640, filepath.Join(dir, manifestFile): 0o640} {
@@ -126,8 +126,8 @@ func TestSpoolStatus(t *testing.T) {
 	}
 }
 
-// A failed export is recorded and doesn't stop the Telegram backup.
-func TestSpoolFailureKeepsTelegram(t *testing.T) {
+// A failed export is recorded, and doesn't fall back to the channel.
+func TestSpoolFailure(t *testing.T) {
 	e := newEnv(t, 0)
 	e.seed(t, 1, 1)
 	e.svc.d.SpoolDir = filepath.Join(t.TempDir(), "missing")
@@ -137,7 +137,7 @@ func TestSpoolFailureKeepsTelegram(t *testing.T) {
 	if r := e.sealpostRun(t); r.Status != "failed" || r.Error == nil {
 		t.Fatalf("run = %+v", r)
 	}
-	if len(e.tg.Messages()) == 0 {
-		t.Fatal("no Telegram backup")
+	if n := len(e.tg.Messages()); n != 0 {
+		t.Fatalf("%d Telegram messages with sealpost on", n)
 	}
 }

@@ -20,6 +20,9 @@ const errorText = (e: unknown) =>
 const isBackupSetting = (s: Setting) =>
   s.key === 'flag.backups' || s.key.startsWith('backup.') || s.key === 'telegram.bot_token'
 
+// With sealpost on, the channel's settings do nothing.
+const isSealpostSetting = (s: Setting) => s.key === 'flag.backups' || s.key === 'backup.time'
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
@@ -29,7 +32,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** Nightly encrypted backups to a Telegram channel: status, runs, settings, restore. */
+/** Nightly encrypted backups (sealpost or a Telegram channel): status, runs, settings, restore. */
 export function BackupsPage() {
   const { data: b, error } = useBackups()
   const now = useBackupNow()
@@ -37,10 +40,9 @@ export function BackupsPage() {
   const settings = useSettings()
   const running = b?.runs.some((r) => r.status === 'running') ?? false
   const lastOk = b?.runs.find((r) => r.status === 'ok')
-  // The newest run of each destination that failed, so neither hides the other.
-  const failed = (['sealpost', 'telegram'] as const)
-    .map((d) => b?.runs.find((r) => r.destination === d))
-    .find((r) => r?.status === 'failed')
+  // Only the destination in use can raise the alert.
+  const newest = b?.runs.find((r) => r.destination === (b.sealpost ? 'sealpost' : 'telegram'))
+  const failed = newest?.status === 'failed' ? newest : undefined
 
   const backUp = () =>
     now.mutate(undefined, {
@@ -58,7 +60,11 @@ export function BackupsPage() {
   return (
     <AdminPage
       title="Backups"
-      intro="The database and uploaded files, compressed and encrypted on this server, then posted to a private Telegram channel. Only your age private key can open them."
+      intro={
+        b?.sealpost
+          ? 'The database and uploaded files, handed to sealpost on this server, which encrypts them and sends them offsite.'
+          : 'The database and uploaded files, compressed and encrypted on this server, then posted to a private Telegram channel. Only your age private key can open them.'
+      }
       actions={
         <Button onClick={backUp} disabled={!b?.configured || running || now.isPending}>
           <DatabaseBackup aria-hidden />
@@ -101,56 +107,60 @@ export function BackupsPage() {
               tone={b.enabled ? undefined : 'soon'}
               detail={
                 b.enabled
-                  ? `${b.timezone}; next ${formatTime(b.nextRunAt)}; keeps ${b.keep}`
-                  : 'Turn on flag.backups below once the channel is set up'
+                  ? `${b.timezone}; next ${formatTime(b.nextRunAt)}${b.sealpost ? '' : `; keeps ${b.keep}`}`
+                  : 'Turn on flag.backups below'
               }
             />
-            <Tile
-              icon={Send}
-              label="Telegram channel"
-              value={
-                b.channel.status === 'ok'
-                  ? `@${b.channel.botUsername}`
-                  : b.channel.status === 'error'
-                    ? 'Problem'
-                    : 'Not set up'
-              }
-              tone={
-                b.channel.status === 'ok'
-                  ? 'fresh'
-                  : b.channel.status === 'error'
-                    ? 'expired'
-                    : 'soon'
-              }
-              detail={
-                <>
-                  {b.channel.detail ?? (b.chatId ? `Chat ${b.chatId}` : null)}{' '}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={sendTest}
-                    disabled={test.isPending || !b.hasToken || !b.chatId}
-                  >
-                    Send test message
-                  </Button>
-                </>
-              }
-            />
-            <Tile
-              icon={ShieldAlert}
-              label="Encryption key"
-              value={b.hasRecipient ? 'Set' : 'Missing'}
-              tone={b.hasRecipient ? 'fresh' : 'soon'}
-              detail={
-                b.recipient ? (
-                  <span className="break-all font-mono text-[11px]">
-                    {b.recipient.slice(0, 20)}…
-                  </span>
-                ) : (
-                  'Paste your age public key below'
-                )
-              }
-            />
+            {!b.sealpost && (
+              <>
+                <Tile
+                  icon={Send}
+                  label="Telegram channel"
+                  value={
+                    b.channel.status === 'ok'
+                      ? `@${b.channel.botUsername}`
+                      : b.channel.status === 'error'
+                        ? 'Problem'
+                        : 'Not set up'
+                  }
+                  tone={
+                    b.channel.status === 'ok'
+                      ? 'fresh'
+                      : b.channel.status === 'error'
+                        ? 'expired'
+                        : 'soon'
+                  }
+                  detail={
+                    <>
+                      {b.channel.detail ?? (b.chatId ? `Chat ${b.chatId}` : null)}{' '}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={sendTest}
+                        disabled={test.isPending || !b.hasToken || !b.chatId}
+                      >
+                        Send test message
+                      </Button>
+                    </>
+                  }
+                />
+                <Tile
+                  icon={ShieldAlert}
+                  label="Encryption key"
+                  value={b.hasRecipient ? 'Set' : 'Missing'}
+                  tone={b.hasRecipient ? 'fresh' : 'soon'}
+                  detail={
+                    b.recipient ? (
+                      <span className="break-all font-mono text-[11px]">
+                        {b.recipient.slice(0, 20)}…
+                      </span>
+                    ) : (
+                      'Paste your age public key below'
+                    )
+                  }
+                />
+              </>
+            )}
           </div>
 
           <Section title="Runs">
@@ -212,28 +222,40 @@ export function BackupsPage() {
               <ErrorNote error={settings.error} />
             </li>
           )}
-          {(settings.data?.items ?? []).filter(isBackupSetting).map((s) => (
-            <SettingEditor key={s.key} setting={s} />
-          ))}
+          {(settings.data?.items ?? [])
+            .filter(b?.sealpost ? isSealpostSetting : isBackupSetting)
+            .map((s) => (
+              <SettingEditor key={s.key} setting={s} />
+            ))}
         </ul>
       </Section>
 
       <Section title="Restore">
         <div className="t-body-sm rounded-lg bg-surface p-4 shadow-card">
-          <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5">
-            <li>
-              Keep your <code>age-keygen</code> private key somewhere safe. The server never has it.
-            </li>
-            <li>
-              On a new server, create an empty database and download the newest{' '}
-              <code>manifest.json</code> from the channel.
-            </li>
-            <li>
-              Run{' '}
-              <code>stockpot restore --manifest manifest.json --identity key.txt --blob-dir …</code>{' '}
-              with the bot token in <code>STOCKPOT_BOT_TOKEN</code>.
-            </li>
-          </ol>
+          {b?.sealpost ? (
+            <p className="m-0">
+              Fetch and decrypt a run with <code>sealpost restore</code>, then load it into an empty
+              database with <code>stockpot restore --from …</code>.
+            </p>
+          ) : (
+            <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5">
+              <li>
+                Keep your <code>age-keygen</code> private key somewhere safe. The server never has
+                it.
+              </li>
+              <li>
+                On a new server, create an empty database and download the newest{' '}
+                <code>manifest.json</code> from the channel.
+              </li>
+              <li>
+                Run{' '}
+                <code>
+                  stockpot restore --manifest manifest.json --identity key.txt --blob-dir …
+                </code>{' '}
+                with the bot token in <code>STOCKPOT_BOT_TOKEN</code>.
+              </li>
+            </ol>
+          )}
           <p className="m-0 mt-2 text-ink-muted">Full steps: docs/restore.md in the repository.</p>
         </div>
       </Section>

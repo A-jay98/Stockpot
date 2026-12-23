@@ -3917,7 +3917,7 @@ components:
           description: The nightly schedule is on (flag.backups).
         configured:
           type: boolean
-          description: At least one destination is set up (the Telegram channel or sealpost).
+          description: A destination is set up (sealpost, or else the Telegram channel).
         time:
           type: string
           description: Nightly time, HH:MM.
@@ -3951,7 +3951,7 @@ components:
               type: string
         sealpost:
           type: boolean
-          description: Backups are also handed to sealpost.
+          description: Backups are handed to sealpost; the Telegram channel is off.
         runs:
           type: array
           description: Newest first.

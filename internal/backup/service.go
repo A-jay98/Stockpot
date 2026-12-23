@@ -115,6 +115,10 @@ type target struct {
 }
 
 func (s *Service) target() (target, error) {
+	// The channel is switched off where sealpost takes the backups.
+	if s.d.SpoolDir != "" {
+		return target{}, ErrNotConfigured
+	}
 	chat := SettingChatID.Get(s.d.Settings)
 	rec := SettingAgeRecipient.Get(s.d.Settings)
 	if chat == "" || rec == "" || telegram.SettingBotToken.Get(s.d.Settings) == "" {
@@ -133,10 +137,9 @@ func (s *Service) Configured() bool {
 	return err == nil || s.d.SpoolDir != ""
 }
 
-// Run makes a backup for every destination that is set up (the sealpost
-// spool, the Telegram channel), recording each in backup_run. One failing
-// doesn't stop the other. Errors are also stored on the run. It fails fast
-// with ErrAlreadyRunning.
+// Run makes a backup into the sealpost spool, or without one into the
+// Telegram channel, recording it in backup_run. Errors are also stored on the
+// run. It fails fast with ErrAlreadyRunning.
 func (s *Service) Run(ctx context.Context, trigger string, jobID *int64) error {
 	tg, tgErr := s.target()
 	if tgErr != nil && s.d.SpoolDir == "" {
@@ -145,16 +148,10 @@ func (s *Service) Run(ctx context.Context, trigger string, jobID *int64) error {
 	if err := failStale(ctx, s.d.Pool); err != nil {
 		return err
 	}
-	var spoolErr error
 	if s.d.SpoolDir != "" {
-		spoolErr = s.runSpool(ctx, trigger, jobID)
+		return s.runSpool(ctx, trigger, jobID)
 	}
-	if tgErr == nil {
-		tgErr = s.runTelegram(ctx, tg, trigger, jobID)
-	} else if errors.Is(tgErr, ErrNotConfigured) {
-		tgErr = nil
-	}
-	return errors.Join(spoolErr, tgErr)
+	return s.runTelegram(ctx, tg, trigger, jobID)
 }
 
 // runTelegram makes one backup into the Telegram channel.

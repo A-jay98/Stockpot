@@ -2773,7 +2773,7 @@ export interface components {
         AdminBackups: {
             /** @description The nightly schedule is on (flag.backups). */
             enabled: boolean;
-            /** @description At least one destination is set up (the Telegram channel or sealpost). */
+            /** @description A destination is set up (sealpost, or else the Telegram channel). */
             configured: boolean;
             /** @description Nightly time, HH:MM. */
             time: string;
@@ -2795,7 +2795,7 @@ export interface components {
                 botUsername?: string;
                 detail?: string;
             };
-            /** @description Backups are also handed to sealpost. */
+            /** @description Backups are handed to sealpost; the Telegram channel is off. */
             sealpost: boolean;
             /** @description Newest first. */
             runs: components["schemas"]["AdminBackupRun"][];

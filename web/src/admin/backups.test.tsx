@@ -134,3 +134,17 @@ test('Back up now is disabled while the channel is not configured', async () => 
   expect(await screen.findByText('No backups yet.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Back up now' })).toBeDisabled()
 })
+
+test('with sealpost on, the channel is out of the page', async () => {
+  mockApi({
+    ...base,
+    'GET /v1/admin/backups': () => jsonResponse({ ...backups, sealpost: true }),
+  })
+  renderApp('/admin/backups')
+
+  await screen.findByRole('table', { name: 'Backup runs' })
+  expect(screen.queryByText('Telegram channel')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Send test message' })).toBeNull()
+  // A failed channel run from before the switch is history, not an alert.
+  expect(screen.queryByRole('alert')).toBeNull()
+})

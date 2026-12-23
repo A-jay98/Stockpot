@@ -28,7 +28,7 @@ type Status struct {
 	HasRecipient        bool
 	Recipient           string
 	Channel             ChannelStatus
-	// Sealpost: backups are also written to the sealpost spool.
+	// Sealpost: backups go to the sealpost spool, not the channel.
 	Sealpost bool
 	Runs     []Run
 }
@@ -126,8 +126,8 @@ type Health struct {
 
 const staleAfter = 36 * time.Hour
 
-// Health summarises backup health for the overview. With two destinations it
-// reports the first stale one, so neither can hide behind the other.
+// Health summarises backup health for the overview, from the destination in
+// use.
 func (s *Service) Health(ctx context.Context) (Health, error) {
 	h := Health{Enabled: FlagEnabled.Get(s.d.Settings)}
 	if err := s.syncShipping(ctx); err != nil {
@@ -137,22 +137,11 @@ func (s *Service) Health(ctx context.Context) (Health, error) {
 	if err != nil {
 		return h, err
 	}
-	var dests []string
+	dest := DestinationTelegram
 	if s.d.SpoolDir != "" {
-		dests = append(dests, DestinationSealpost)
+		dest = DestinationSealpost
 	}
-	if _, err := s.target(); err == nil || s.d.SpoolDir == "" {
-		dests = append(dests, DestinationTelegram)
-	}
-	for i, d := range dests {
-		if dh := s.health(h.Enabled, runs, d); i == 0 || dh.Stale {
-			h = dh
-		}
-		if h.Stale {
-			break
-		}
-	}
-	return h, nil
+	return s.health(h.Enabled, runs, dest), nil
 }
 
 func (s *Service) health(enabled bool, runs []Run, destination string) Health {
