@@ -139,6 +139,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-23-recipe-format',
+    title: 'Discover recipes look like yours',
+    body: 'Recipes in Discover and All recipes now show ingredient icons and amounts you can scale before saving. Portions, time and better matches are filled in over the next days, also on ones you saved and didn’t change.',
+    link: { to: '/cook/recipes?show=all', label: 'Open All recipes' },
+  },
+  {
     id: '2026-12-22-recipes-all',
     title: 'Browse all recipes',
     body: 'Cook → All recipes has every recipe Discover picks from, hundreds of them. Search by name, cuisine or ingredient, see how much of each you already have, and save the ones you like to My recipes.',

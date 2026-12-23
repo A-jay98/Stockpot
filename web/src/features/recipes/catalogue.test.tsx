@@ -43,7 +43,13 @@ beforeEach(async () => {
     if (pathname === '/api/v1/discover/all') return jsonResponse({ recipes })
     const one = recipes.find((r) => pathname === `/api/v1/discover/${r.id}`)
     if (one)
-      return jsonResponse({ ...one, missing: [], pickedAt: null, steps: [{ text: 'Cook it.' }] })
+      return jsonResponse({
+        ...one,
+        missing: [],
+        pickedAt: null,
+        lines: [],
+        steps: [{ text: 'Cook it.' }],
+      })
     throw new TypeError('offline')
   })
   await db.meta.put({

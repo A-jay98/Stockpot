@@ -100,6 +100,17 @@ type Line struct {
 	Raw          string     `json:"raw"`
 	Name         string     `json:"name"`
 	IngredientID *uuid.UUID `json:"ingredient_id,omitempty"`
+	// Confidence is set on converted lines. Below minMatch the ingredient is
+	// only the nearest kind: fine for an icon, not for "you have this".
+	Confidence *float32 `json:"match_confidence,omitempty"`
+}
+
+// match is the ingredient the line asks for, if that is certain enough.
+func (l Line) match() *uuid.UUID {
+	if l.Confidence != nil && *l.Confidence < minMatch {
+		return nil
+	}
+	return l.IngredientID
 }
 
 // Recipe is a source's recipe.
@@ -141,8 +152,12 @@ type Deps struct {
 	// PhotoPause is the wait between two photos.
 	PhotoPause time.Duration
 	Media      *media.Service
-	Logger     *slog.Logger
-	Now        func() time.Time
+	// LLM converts recipes to our format; nil leaves them as they are.
+	LLM LLM
+	// Writer updates saved copies once their recipe is converted.
+	Writer recipes.Writer
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 // Service keeps the source copies and the picks.
@@ -254,6 +269,10 @@ func (s *Service) refresh(ctx context.Context, src Source) error {
 	return nil
 }
 
+// sameContent: a refresh brought the same recipe, so its conversion stands.
+const sameContent = `(d.title = excluded.title AND d.steps = excluded.steps
+	AND jsonb_path_query_array(d.lines, '$[*].raw') = jsonb_path_query_array(excluded.lines, '$[*].raw'))`
+
 // store upserts a source's recipes and drops the ones it no longer has
 // (recipes are taken down on request), unless most of them went missing,
 // which looks like a fault at the source.
@@ -293,7 +312,13 @@ func (s *Service) store(ctx context.Context, source string, all []Recipe) error 
 				ON CONFLICT (source, source_id) DO UPDATE SET title = excluded.title, category = excluded.category, area = excluded.area,
 					tags = excluded.tags, lines = excluded.lines, steps = excluded.steps, page_url = excluded.page_url,
 					origin_url = excluded.origin_url, image_url = excluded.image_url,
-					cover_blob = CASE WHEN d.image_url IS NOT DISTINCT FROM excluded.image_url THEN d.cover_blob END`,
+					cover_blob = CASE WHEN d.image_url IS NOT DISTINCT FROM excluded.image_url THEN d.cover_blob END,
+					servings = CASE WHEN `+sameContent+` THEN d.servings END,
+					total_minutes = CASE WHEN `+sameContent+` THEN d.total_minutes END,
+					conv_lines = CASE WHEN `+sameContent+` THEN d.conv_lines END,
+					conv_steps = CASE WHEN `+sameContent+` THEN d.conv_steps END,
+					converted_at = CASE WHEN `+sameContent+` THEN d.converted_at END,
+					convert_attempts = CASE WHEN `+sameContent+` THEN d.convert_attempts ELSE 0 END`,
 				uuid.Must(uuid.NewV7()), source, r.SourceID, r.Title, r.Category, r.Area, tags, ls, steps, r.PageURL, r.OriginURL, r.ImageURL); err != nil {
 				return fmt.Errorf("store %s %s: %w", source, r.SourceID, err)
 			}
@@ -397,9 +422,11 @@ func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 45 * time.Minute
 // Work does one run.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error { return w.s.Run(ctx) }
 
-// Registrar adds the worker to a jobs.Deps.
+// Registrar adds the workers to a jobs.Deps.
 func (s *Service) Registrar() func(*river.Workers) error {
-	return func(ws *river.Workers) error { return river.AddWorkerSafely(ws, &Worker{s: s}) }
+	return func(ws *river.Workers) error {
+		return errors.Join(river.AddWorkerSafely(ws, &Worker{s: s}), river.AddWorkerSafely(ws, &ConvertWorker{s: s}))
+	}
 }
 
 // PeriodicJob is the schedule to pass to jobs.Deps.Periodic. It also runs at
@@ -417,7 +444,7 @@ func PeriodicJob() *river.PeriodicJob {
 func (s *Service) Attach(client *jobs.Client) { s.client = client }
 
 // RunNow queues a run (Admin → Recipes → Check now), audited. It adds
-// recipes only for families that are due.
+// recipes only for families that are due, and converts some more recipes.
 func (s *Service) RunNow(ctx context.Context) error {
 	if s.client == nil {
 		return errors.New("discover: not attached to the job client")
@@ -425,6 +452,9 @@ func (s *Service) RunNow(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
 		if _, err := s.client.InsertTx(ctx, tx, Args{}, nil); err != nil {
 			return fmt.Errorf("queue discover run: %w", err)
+		}
+		if _, err := s.client.InsertTx(ctx, tx, ConvertArgs{}, nil); err != nil {
+			return fmt.Errorf("queue discover conversion: %w", err)
 		}
 		return audit.Record(ctx, tx, "recipe.discover.run", audit.Target{Type: "recipes", ID: "discover"}, nil, nil)
 	})

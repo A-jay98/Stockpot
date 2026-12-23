@@ -119,54 +119,82 @@ export function VersionBody({
   ingredientsAction,
   ingredientsNote,
 }: BodyProps) {
-  const iconOf = useIngredientIcon()
   const parsed = version.rev > 0
   return (
     <>
-      <Section title="Ingredients" action={ingredientsAction}>
-        {ingredientsNote}
-        {version.ingredients.length === 0 ? (
-          <p className="t-body-sm m-0 text-ink-muted">No ingredients listed.</p>
-        ) : (
-          <>
-            {!parsed ? (
-              <p className="t-body-sm m-0 text-ink-muted">
-                Amounts and matches show once this version syncs.
-              </p>
-            ) : null}
-            {groupLines(version.ingredients).map((g) => (
-              <div key={`${g.group}-${g.lines[0]?.line_id}`} className="flex flex-col gap-1.5">
-                {g.group ? <h3 className="t-body-sm m-0 px-0.5 font-semibold">{g.group}</h3> : null}
-                <ul className="m-0 list-none rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
-                  {g.lines.map((l) => (
-                    <IngredientRow
-                      key={l.line_id}
-                      line={l}
-                      shown={scaled?.get(l.line_id)}
-                      icon={parsed ? iconOf(l.ingredient_id) : null}
-                      check={onLine && needsCheck(version.rev, l) ? () => onLine(l) : undefined}
-                      onTap={onLine && parsed ? () => onLine(l) : undefined}
-                      swap={
-                        // Read-only views (old versions) don't offer swaps.
-                        parsed && onLine ? (
-                          <FindSwapButton
-                            recipeId={recipeId}
-                            versionId={version.id}
-                            lineId={l.line_id}
-                          />
-                        ) : null
-                      }
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </>
-        )}
-      </Section>
+      <IngredientsSection
+        lines={version.ingredients}
+        parsed={parsed}
+        scaled={scaled}
+        action={ingredientsAction}
+        note={ingredientsNote}
+        rowProps={(l) => ({
+          check: onLine && needsCheck(version.rev, l) ? () => onLine(l) : undefined,
+          onTap: onLine && parsed ? () => onLine(l) : undefined,
+          // Read-only views (old versions) don't offer swaps.
+          swap:
+            parsed && onLine ? (
+              <FindSwapButton recipeId={recipeId} versionId={version.id} lineId={l.line_id} />
+            ) : null,
+        })}
+      />
       <StepsSection steps={version.steps} />
       {version.notes ? <NotesSection notes={version.notes} /> : null}
     </>
+  )
+}
+
+type RowActions = { check?: () => void; onTap?: () => void; swap?: ReactNode }
+
+/** Ingredient lines with their icons and amounts, in their groups. */
+export function IngredientsSection({
+  lines,
+  parsed = true,
+  scaled,
+  action,
+  note,
+  rowProps,
+}: {
+  lines: RecipeLine[]
+  /** False until the server has parsed and matched the lines. */
+  parsed?: boolean
+  scaled?: Map<string, ScaledLine>
+  action?: ReactNode
+  note?: ReactNode
+  rowProps?: (line: RecipeLine) => RowActions
+}) {
+  const iconOf = useIngredientIcon()
+  return (
+    <Section title="Ingredients" action={action}>
+      {note}
+      {lines.length === 0 ? (
+        <p className="t-body-sm m-0 text-ink-muted">No ingredients listed.</p>
+      ) : (
+        <>
+          {!parsed ? (
+            <p className="t-body-sm m-0 text-ink-muted">
+              Amounts and matches show once this version syncs.
+            </p>
+          ) : null}
+          {groupLines(lines).map((g) => (
+            <div key={`${g.group}-${g.lines[0]?.line_id}`} className="flex flex-col gap-1.5">
+              {g.group ? <h3 className="t-body-sm m-0 px-0.5 font-semibold">{g.group}</h3> : null}
+              <ul className="m-0 list-none rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
+                {g.lines.map((l) => (
+                  <IngredientRow
+                    key={l.line_id}
+                    line={l}
+                    shown={scaled?.get(l.line_id)}
+                    icon={parsed ? iconOf(l.ingredient_id) : null}
+                    {...rowProps?.(l)}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </>
+      )}
+    </Section>
   )
 }
 
@@ -182,10 +210,7 @@ function IngredientRow({
   /** The scaled line to show in its place. */
   shown?: ScaledLine
   icon: string | null
-  check?: () => void
-  onTap?: () => void
-  swap: ReactNode
-}) {
+} & RowActions) {
   const amount = amountOf(shown ?? l)
   const sub = [
     l.note,

@@ -3394,7 +3394,7 @@ components:
             $ref: "#/components/schemas/DiscoverSummary"
     DiscoverRecipe:
       type: object
-      required: [id, source, title, category, area, pageUrl, have, total, missing, tags, ingredients, steps]
+      required: [id, source, title, category, area, pageUrl, have, total, missing, tags, ingredients, lines, steps]
       properties:
         id:
           type: string
@@ -3440,15 +3440,60 @@ components:
           type: array
           items:
             type: string
+        servings:
+          type: integer
+          nullable: true
+          description: Estimated portions; null until the recipe is converted to our format.
+        totalMinutes:
+          type: integer
+          nullable: true
+          description: Estimated time; null until the recipe is converted to our format.
         ingredients:
           type: array
           description: Raw ingredient lines.
           items:
             type: string
+        lines:
+          type: array
+          description: The ingredient lines parsed and matched, in the form a saved recipe has them.
+          items:
+            $ref: "#/components/schemas/RecipeLine"
         steps:
           type: array
           items:
             $ref: "#/components/schemas/RecipeStep"
+    RecipeLine:
+      type: object
+      required: [line_id, raw, name, optional, staple]
+      properties:
+        line_id:
+          type: string
+          format: uuid
+        raw:
+          type: string
+        qty:
+          type: string
+          description: Decimal.
+        qty_max:
+          type: string
+          description: Upper end of a range.
+        unit:
+          type: string
+        name:
+          type: string
+        note:
+          type: string
+        optional:
+          type: boolean
+        staple:
+          type: boolean
+          description: Assumed to be in this kitchen.
+        ingredient_id:
+          type: string
+          format: uuid
+        match_confidence:
+          type: number
+          format: float
     DiscoverCatalogueItem:
       type: object
       required: [id, source, title, category, area, pageUrl, have, total, tags, ingredients]
@@ -3498,7 +3543,7 @@ components:
             $ref: "#/components/schemas/DiscoverCatalogueItem"
     AdminDiscoverSource:
       type: object
-      required: [name, enabled, ready, recipes]
+      required: [name, enabled, ready, recipes, converted]
       properties:
         name:
           type: string
@@ -3511,6 +3556,9 @@ components:
         recipes:
           type: integer
           description: Recipes in our copy.
+        converted:
+          type: integer
+          description: Recipes the LLM has put in our format (portions, time, clean amounts, matches).
         refreshedAt:
           type: string
           format: date-time
@@ -6361,6 +6409,11 @@ components:
               format: uuid
               nullable: true
               description: The public recipe this copies (see /v1/public-recipes); ignored unless it is another household's public recipe.
+            discoverId:
+              type: string
+              format: uuid
+              nullable: true
+              description: The Discover recipe this saves; lines saved unchanged keep the ingredients they were matched to there.
             tags:
               type: array
               maxItems: 30

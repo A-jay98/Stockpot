@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +178,31 @@ func TestCreateParsesResolvesAndMarksStaples(t *testing.T) {
 	_ = e.pool.QueryRow(t.Context(), `SELECT tags FROM recipe WHERE id = $1`, r).Scan(&tags)
 	if len(tags) != 2 || tags[0] != "dinner" || tags[1] != "curry" {
 		t.Fatalf("tags = %v", tags)
+	}
+}
+
+// Saving a Discover recipe keeps the ingredients its lines were matched to.
+func TestCreateFromDiscover(t *testing.T) {
+	e := newEnv(t)
+	d, r := uuid.New(), uuid.New()
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO discover_recipe (id, source, source_id, title, lines, steps, page_url, conv_lines)
+		SELECT $1, 'themealdb', '1', 'Stew', '[]', '[]', 'https://example.com/1',
+			jsonb_build_array(jsonb_build_object('raw', '1 l vegetable stock', 'name', 'vegetable stock', 'ingredient_id', id, 'match_confidence', 0.95))
+		FROM ingredient WHERE slug = 'broth' AND household_id IS NULL`, d); err != nil {
+		t.Fatal(err)
+	}
+	e.mustDo(t, "recipe.create", map[string]any{
+		"id": r, "versionId": uuid.New(), "title": "Stew", "discoverId": d,
+		"ingredients": []string{"1 l vegetable stock", "2 onions"}, "steps": []any{},
+	})
+	var slugs []string
+	if err := e.pool.QueryRow(e.ctx, `SELECT array_agg(i.slug ORDER BY i.slug) FROM recipe_version v,
+		jsonb_to_recordset(v.ingredients) AS l(ingredient_id uuid) JOIN ingredient i ON i.id = l.ingredient_id
+		WHERE v.recipe_id = $1`, r).Scan(&slugs); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(slugs, []string{"broth", "onion"}) {
+		t.Fatalf("matched %v", slugs)
 	}
 }
 

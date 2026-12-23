@@ -16,6 +16,8 @@ import {
   useSavedBySource,
 } from './discover'
 import { RecipeCover } from './look'
+import { IngredientsSection } from './parts'
+import { ScaleControl, ScaleNotes, useScale, useScaledLines } from './ScaleControl'
 import { RecipePreview } from './SharedRecipePage'
 
 export const DISCOVER_PATH = '/cook/discover'
@@ -156,6 +158,7 @@ export function DiscoverRecipePage() {
           label={haveLabel(r.data)}
           byline={<Byline recipe={r.data} />}
           action={<SaveBar recipe={r.data} canDismiss={!from && !!r.data.pickedAt} />}
+          ingredients={<Ingredients recipe={r.data} />}
         />
       </Page>
     )
@@ -169,6 +172,26 @@ export function DiscoverRecipePage() {
         <div aria-busy="true" className="min-h-40" />
       )}
     </Page>
+  )
+}
+
+function Ingredients({ recipe: r }: { recipe: DiscoverRecipe }) {
+  const [scale, setScale] = useScale(r.servings)
+  const scaled = useScaledLines(r.lines, scale.factor)
+  return (
+    <IngredientsSection
+      lines={r.lines}
+      scaled={scale.factor === 1 ? undefined : scaled}
+      action={<ScaleControl scale={scale} onChange={setScale} />}
+      note={
+        <ScaleNotes
+          scale={scale}
+          steps={r.steps}
+          lines={[...scaled.values()]}
+          onReset={() => setScale(null)}
+        />
+      }
+    />
   )
 }
 
@@ -201,6 +224,7 @@ function Byline({ recipe: r }: { recipe: DiscoverRecipe }) {
           </a>
         </>
       ) : null}
+      {r.servings ? '. Portions and time are estimates.' : null}
     </p>
   )
 }

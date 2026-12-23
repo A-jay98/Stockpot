@@ -41,6 +41,9 @@ type Create struct {
 	// CopiedFrom is the public recipe this is a copy of; kept only while
 	// that recipe is public.
 	CopiedFrom *uuid.UUID `json:"copiedFrom"`
+	// DiscoverID is the Discover recipe this saves: its lines keep the
+	// ingredients they were matched to there.
+	DiscoverID *uuid.UUID `json:"discoverId"`
 	Content
 }
 
@@ -202,8 +205,12 @@ func (h *Handlers) create(ctx context.Context, tx pgx.Tx, p Create) error {
 	if tag.RowsAffected() == 0 { // created by an earlier command: nothing more to do
 		return commands.CheckOwned(ctx, tx, "recipe", p.ID, hh)
 	}
+	matches, err := discoverMatches(ctx, tx, p.DiscoverID)
+	if err != nil {
+		return err
+	}
 	_, err = h.W.WriteVersion(ctx, tx, VersionInput{
-		ID: p.VersionID, RecipeID: p.ID, Household: hh, Origin: OriginManual,
+		ID: p.VersionID, RecipeID: p.ID, Household: hh, Origin: OriginManual, Matches: matches,
 		Title: p.Title, Servings: p.Servings, TotalMinutes: p.TotalMinutes,
 		Ingredients: p.Ingredients, Steps: p.Steps, Notes: p.Notes, CreatedBy: user(ctx),
 	})
@@ -221,6 +228,32 @@ func publicSource(ctx context.Context, tx pgx.Tx, hh uuid.UUID, id *uuid.UUID) (
 		return nil, err
 	}
 	return id, nil
+}
+
+// discoverMatches are the ingredients of a Discover recipe's converted lines
+// by raw line; none when id is nil or unknown.
+func discoverMatches(ctx context.Context, tx pgx.Tx, id *uuid.UUID) (map[string]Match, error) {
+	if id == nil {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT l.raw, i.id, l.match_confidence
+		FROM discover_recipe d, jsonb_to_recordset(d.conv_lines) AS l(raw text, ingredient_id uuid, match_confidence real)
+		JOIN ingredient i ON i.id = l.ingredient_id AND i.deleted_at IS NULL
+		WHERE d.id = $1 AND l.match_confidence IS NOT NULL`, *id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Match{}
+	for rows.Next() {
+		var raw string
+		var m Match
+		if err := rows.Scan(&raw, &m.IngredientID, &m.Confidence); err != nil {
+			return nil, err
+		}
+		out[raw] = m
+	}
+	return out, rows.Err()
 }
 
 func (h *Handlers) versionCreate(ctx context.Context, tx pgx.Tx, p VersionCreate) error {

@@ -59,6 +59,7 @@ export function RecipePreview({
   label,
   byline,
   action,
+  ingredients,
   titleAs: Title = 'h1',
 }: {
   recipe: SharedRecipe
@@ -67,6 +68,8 @@ export function RecipePreview({
   titleAs?: 'h1' | 'h2'
   byline?: ReactNode
   action: ReactNode
+  /** The ingredients section, for recipes whose lines are already parsed and matched. */
+  ingredients?: ReactNode
 }) {
   const meta = [
     r.subtitle,
@@ -106,24 +109,26 @@ export function RecipePreview({
 
       {action}
 
-      <Section title="Ingredients">
-        {lines.length === 0 ? (
-          <p className="t-body-sm m-0 text-ink-muted">No ingredients listed.</p>
-        ) : (
-          groupLines(lines).map((g) => (
-            <div key={`${g.group}-${g.lines[0]?.line_id}`} className="flex flex-col gap-1.5">
-              {g.group ? <h3 className="t-body-sm m-0 px-0.5 font-semibold">{g.group}</h3> : null}
-              <ul className="m-0 list-none rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
-                {g.lines.map((l) => (
-                  <li key={l.line_id} className="t-body px-4 py-2.5">
-                    {l.raw}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))
-        )}
-      </Section>
+      {ingredients ?? (
+        <Section title="Ingredients">
+          {lines.length === 0 ? (
+            <p className="t-body-sm m-0 text-ink-muted">No ingredients listed.</p>
+          ) : (
+            groupLines(lines).map((g) => (
+              <div key={`${g.group}-${g.lines[0]?.line_id}`} className="flex flex-col gap-1.5">
+                {g.group ? <h3 className="t-body-sm m-0 px-0.5 font-semibold">{g.group}</h3> : null}
+                <ul className="m-0 list-none rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border">
+                  {g.lines.map((l) => (
+                    <li key={l.line_id} className="t-body px-4 py-2.5">
+                      {l.raw}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </Section>
+      )}
       <StepsSection steps={r.steps} />
       {r.notes ? (
         <Section title="Notes">

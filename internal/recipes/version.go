@@ -86,11 +86,18 @@ type VersionInput struct {
 	TotalMinutes      *int
 	Ingredients       []string
 	Lines             []lines.Line
+	Matches           map[string]Match // known ingredients by raw line, instead of resolving the name
 	Steps             []Step
 	Notes             *string
 	Original          json.RawMessage // {lang, title, ingredients, steps, notes} for translated imports
 	OriginalVersionID *uuid.UUID
 	CreatedBy         *uuid.UUID
+}
+
+// Match is an ingredient a line is known to ask for.
+type Match struct {
+	IngredientID uuid.UUID
+	Confidence   float32
 }
 
 // Version is what WriteVersion wrote.
@@ -143,6 +150,11 @@ func (w Writer) WriteVersion(ctx context.Context, tx pgx.Tx, in VersionInput) (V
 	ls := in.Lines
 	if ls == nil {
 		ls = carryOver(lines.All(in.Ingredients), prev)
+	}
+	for i := range ls {
+		if m, ok := in.Matches[ls[i].Raw]; ok && ls[i].IngredientID == nil {
+			ls[i].IngredientID, ls[i].MatchConfidence = &m.IngredientID, &m.Confidence
+		}
 	}
 	if err := w.resolve(ctx, tx, in.Household, ls); err != nil {
 		return Version{}, err
