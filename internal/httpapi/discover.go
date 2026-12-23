@@ -101,11 +101,19 @@ func (s *Server) GetDiscoverRecipe(ctx context.Context, req GetDiscoverRecipeReq
 	for _, st := range d.Steps {
 		steps = append(steps, RecipeStep{Text: st.Text, Minutes: st.Minutes})
 	}
+	ls := make([]RecipeLine, 0, len(d.Lines))
+	for _, l := range d.Lines {
+		ls = append(ls, RecipeLine{
+			LineId: l.LineID, Raw: l.Raw, Qty: l.Qty, QtyMax: l.QtyMax, Unit: l.Unit, Name: l.Name, Note: l.Note,
+			Optional: l.Optional, Staple: l.Staple, IngredientId: l.IngredientID, MatchConfidence: l.MatchConfidence,
+		})
+	}
 	sum := toDiscoverSummary(d.Pick)
 	return GetDiscoverRecipe200JSONResponse(DiscoverRecipe{
 		Id: sum.Id, Source: sum.Source, Title: sum.Title, Category: sum.Category, Area: sum.Area, CoverBlob: sum.CoverBlob,
 		PageUrl: sum.PageUrl, PickedAt: d.PickedAt, Have: sum.Have, Total: sum.Total, Missing: sum.Missing,
-		OriginUrl: d.OriginURL, Tags: orEmpty(d.Tags), Ingredients: d.Ingredients, Steps: steps,
+		OriginUrl: d.OriginURL, Tags: orEmpty(d.Tags), Ingredients: d.Ingredients, Lines: ls, Steps: steps,
+		Servings: d.Servings, TotalMinutes: d.TotalMinutes,
 	}), nil
 }
 
@@ -138,7 +146,7 @@ func (s *Server) GetAdminDiscover(ctx context.Context, _ GetAdminDiscoverRequest
 	}
 	for _, a := range st.Sources {
 		out.Sources = append(out.Sources, AdminDiscoverSource{
-			Name: a.Name, Enabled: a.On, Ready: a.Ready, Recipes: a.Recipes,
+			Name: a.Name, Enabled: a.On, Ready: a.Ready, Recipes: a.Recipes, Converted: a.Converted,
 			RefreshedAt: a.RefreshedAt, CheckedAt: a.CheckedAt, Error: a.Error,
 		})
 	}

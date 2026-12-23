@@ -232,6 +232,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			return p.Body, err
 		},
 		PhotoPause: 300 * time.Millisecond,
+		LLM:        gateway, Writer: recipeCmds.W,
 	})
 	syncStore, err := syncdb.New(ctx, pool)
 	if err != nil {
@@ -288,7 +289,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Sweepers: sweepers,
 		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool), storeLogos.Registrar(), discovery.Registrar()},
 		Queues:   mergeQueues(importer.Queues(), capture.Queues()),
-		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob(), discover.PeriodicJob()},
+		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob(), discover.PeriodicJob(), discover.ConvertJob()},
 		Logger:   slog.Default(),
 	})
 	if err != nil {

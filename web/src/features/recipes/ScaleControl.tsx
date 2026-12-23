@@ -106,8 +106,9 @@ export function ScaleNotes({
   lines,
   onReset,
 }: {
-  recipeId: string
-  versionId: string
+  /** Omitted for recipes that aren't saved: they get no tips from the assistant. */
+  recipeId?: string
+  versionId?: string
   scale: Scale
   steps: RecipeStep[]
   lines: ScaledLine[]
@@ -125,6 +126,7 @@ export function ScaleNotes({
   const gentle = lines.some((l) => l.gentle)
 
   const ask = async () => {
+    if (!recipeId || !versionId) return
     setBusy(true)
     try {
       const got = await requestScaleTips(recipeId, versionId, {
@@ -184,7 +186,7 @@ export function ScaleNotes({
         ) : (
           <p className="m-0 text-ink-muted">Nothing else needs to change for this batch.</p>
         )
-      ) : steps.length ? (
+      ) : recipeId && steps.length ? (
         <div>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void ask()}>
             <Sparkles aria-hidden />

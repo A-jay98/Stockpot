@@ -58,6 +58,11 @@ export const useSavedBySource = (): Map<string, string> =>
 export async function saveDiscover(r: DiscoverRecipe): Promise<string> {
   const id = v7()
   const credit = `Recipe${r.coverBlob ? ' and photo' : ''} from ${sourceName(r.source)}: ${r.pageUrl}`
+  const notes = [
+    credit,
+    r.originUrl ? `Originally from ${r.originUrl}` : null,
+    r.servings ? 'Portions and time are estimates.' : null,
+  ]
   await dispatch('recipe.create', {
     id,
     versionId: v7(),
@@ -66,11 +71,12 @@ export async function saveDiscover(r: DiscoverRecipe): Promise<string> {
     subtitle: null,
     tags: r.tags,
     title: r.title,
-    servings: null,
-    totalMinutes: null,
+    servings: r.servings ?? null,
+    totalMinutes: r.totalMinutes ?? null,
+    discoverId: r.id,
     ingredients: r.ingredients,
     steps: r.steps,
-    notes: r.originUrl ? `${credit}\nOriginally from ${r.originUrl}` : credit,
+    notes: notes.filter(Boolean).join('\n'),
   })
   if (r.coverBlob) await dispatch('recipe.update', { id, coverBlob: r.coverBlob })
   return id

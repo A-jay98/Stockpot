@@ -55,6 +55,11 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
     withoutAI: 'Amounts still scale by the built-in rules; times and pans stay as written.',
   },
   {
+    name: 'recipes_convert',
+    what: 'Puts Discover recipes in our format: portions, time, clean amounts and matched ingredients (background, once per recipe).',
+    withoutAI: 'Rules read the amounts and match most ingredients; portions and time stay unknown.',
+  },
+  {
     name: 'recipes_ideas',
     what: '"More ideas": up to 3 new recipes from what is in stock and expiring.',
     withoutAI: 'Saved recipes are still ranked by what you have; import or add one.',

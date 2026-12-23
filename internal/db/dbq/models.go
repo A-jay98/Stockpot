@@ -292,20 +292,26 @@ type DiscoverPick struct {
 }
 
 type DiscoverRecipe struct {
-	ID        uuid.UUID
-	Source    string
-	SourceID  string
-	Title     string
-	Category  string
-	Area      string
-	Tags      []string
-	Lines     []byte
-	Steps     []byte
-	PageUrl   string
-	OriginUrl *string
-	ImageUrl  *string
-	CoverBlob *string
-	CreatedAt time.Time
+	ID              uuid.UUID
+	Source          string
+	SourceID        string
+	Title           string
+	Category        string
+	Area            string
+	Tags            []string
+	Lines           []byte
+	Steps           []byte
+	PageUrl         string
+	OriginUrl       *string
+	ImageUrl        *string
+	CoverBlob       *string
+	CreatedAt       time.Time
+	Servings        *int32
+	TotalMinutes    *int32
+	ConvLines       []byte
+	ConvSteps       []byte
+	ConvertedAt     *time.Time
+	ConvertAttempts int32
 }
 
 type DiscoverSource struct {

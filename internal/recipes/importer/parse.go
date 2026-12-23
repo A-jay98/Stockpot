@@ -109,9 +109,9 @@ var translateSchema = json.RawMessage(`{"type":"object","additionalProperties":f
  "properties":{` + recipeProps + `,
  "tags":{"type":"array","items":{"type":"string"}}}}`)
 
-// itemRules explain the structured ingredient fields; parse and translate
-// share them.
-const itemRules = `- Each ingredient item has:
+// ItemRules explain the structured ingredient fields; every prompt that
+// writes ingredient lines shares them.
+const ItemRules = `- Each ingredient item has:
   - qty: the amount as a plain number with ASCII digits ("2", "0.5", "1 1/2") or a range ("2-3"); "" when no amount is given. Turn number words in any language into digits: "three", "سه تا" and "سه عدد" are "3"; "half", "نصف" and "نیم" are "0.5"; "دوکیلو" (two kilos) is qty "2" with unit "kg".
   - unit: one of g, kg, ml, l, tsp, tbsp, cup, oz, lb, clove, can, bunch, slice, pack, jar, bottle, box, bag, head, pinch, dash, handful, sprig; "" for a plain count ("3 onions") or no amount. Expand abbreviations and translate units from any language: Persian "ق غ", "ق.غ", "قغ", "قاشق غذاخوری" = tbsp; "ق چ", "ق.چ", "قچ", "قاشق چایخوری", "قاشق چای خوری" = tsp; "پیمانه" and "لیوان" = cup; "گرم" = g; "کیلو" and "کیلوگرم" = kg; "حبه" = clove; "بسته" = pack; "قوطی" = can; "عدد", "تا", "دانه" = "" (a count); "یک پر" = pinch.
   - name: the ingredient only, without amount, unit or preparation ("garlic", not "1 tbsp grated garlic").
@@ -123,7 +123,7 @@ const parseRules = `Rules:
 - lang: the ISO 639-1 code of the recipe's language as written (fa for Persian, en for English).
 - Keep the recipe in its original language and wording; do not translate or "improve" anything. Names and notes stay in the recipe's language.
 - ingredients: one item per ingredient line. text: the line as written (without emojis or bullets). Use groups only when the recipe has sections ("For the sauce"); otherwise one group with an empty name.
-` + itemRules + `
+` + ItemRules + `
 - steps: one entry per step, without numbering. minutes: a timer the step states (simmer 20 minutes → 20), else 0. Never invent steps the content doesn't support.
 - servings: how many people or portions the recipe says it serves or makes, in any language or wording ("serves 4", "for 4 people", "4 portions", "makes 12 cookies", "برای ۴ نفر", "۴ نفره"); for a range ("4-6") the lower number. 0 when the content doesn't say; never guess from the amounts.
 - total_minutes: as stated, else 0. subtitle: a one-line description if given, else empty.
@@ -145,7 +145,7 @@ const reelSystem = `You turn an Instagram cooking post into structured data for 
 const translateSystem = `You translate a recipe into natural English for a household in Canada.
 - Translate title, subtitle, every ingredient, every step and the notes. Keep group names, translated.
 - Ingredients come with text (as written) and maybe qty/unit/name/note already filled. Reply with the same fields in English: text is the English line as a cook would write it ("1 tbsp grated garlic"); keep qty and unit when given, else fill them from the text.
-` + itemRules + `
+` + ItemRules + `
 - Keep every quantity and number. Do not convert between unit systems. Keep the same number of ingredient items and steps, in the same order.
 - For dishes and ingredients known by their original name (khoresh gheymeh, sabzi, sumac, tahdig, kashk), keep that name and add a short English gloss in parentheses the first time, e.g. "dried limes (limoo amani)".
 - tags: the given tags in short lower-case English.
@@ -245,6 +245,14 @@ func (it item) line() string {
 		l += ", " + note
 	}
 	return l
+}
+
+// ItemUnits are the units ItemRules allows.
+func ItemUnits() []string { return slices.Clone(itemUnits) }
+
+// ItemLine writes structured fields as an ingredient line, like imports do.
+func ItemLine(qty, unit, name, note string) string {
+	return item{Qty: qty, Unit: unit, Name: name, Note: note}.line()
 }
 
 // normQty returns a quantity the line parser reads ("1 1/2", "2-3"), or "".

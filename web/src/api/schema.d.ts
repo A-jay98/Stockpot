@@ -2519,9 +2519,34 @@ export interface components {
             /** @description Where the source got the recipe, if it says. */
             originUrl?: string | null;
             tags: string[];
+            /** @description Estimated portions; null until the recipe is converted to our format. */
+            servings?: number | null;
+            /** @description Estimated time; null until the recipe is converted to our format. */
+            totalMinutes?: number | null;
             /** @description Raw ingredient lines. */
             ingredients: string[];
+            /** @description The ingredient lines parsed and matched, in the form a saved recipe has them. */
+            lines: components["schemas"]["RecipeLine"][];
             steps: components["schemas"]["RecipeStep"][];
+        };
+        RecipeLine: {
+            /** Format: uuid */
+            line_id: string;
+            raw: string;
+            /** @description Decimal. */
+            qty?: string;
+            /** @description Upper end of a range. */
+            qty_max?: string;
+            unit?: string;
+            name: string;
+            note?: string;
+            optional: boolean;
+            /** @description Assumed to be in this kitchen. */
+            staple: boolean;
+            /** Format: uuid */
+            ingredient_id?: string;
+            /** Format: float */
+            match_confidence?: number;
         };
         DiscoverCatalogueItem: {
             /** Format: uuid */
@@ -2555,6 +2580,8 @@ export interface components {
             ready: boolean;
             /** @description Recipes in our copy. */
             recipes: number;
+            /** @description Recipes the LLM has put in our format (portions, time, clean amounts, matches). */
+            converted: number;
             /**
              * Format: date-time
              * @description Last successful read.
@@ -4125,6 +4152,11 @@ export interface components {
                  * @description The public recipe this copies (see /v1/public-recipes); ignored unless it is another household's public recipe.
                  */
                 copiedFrom?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The Discover recipe this saves; lines saved unchanged keep the ingredients they were matched to there.
+                 */
+                discoverId?: string | null;
                 tags?: string[] | null;
                 title: string;
                 servings?: number | null;

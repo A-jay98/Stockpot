@@ -30,6 +30,7 @@ const statusTone: Record<string, BadgeProps['tone']> = {
 const recipeSettings = new Set([
   'discover.themealdb_key',
   'discover.per_week',
+  'discover.convert_calls_per_hour',
   'discover.sources',
   'flag.recipe_web_import',
   'flag.recipe_instagram',

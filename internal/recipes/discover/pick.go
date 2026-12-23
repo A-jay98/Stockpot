@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,16 +83,17 @@ func (k kitchen) fit(ls []Line, now time.Time) fit {
 	seen := map[string]bool{}
 	for _, l := range ls {
 		key := l.Name
-		if l.IngredientID != nil { // "Egg" and "Eggs"
-			key = l.IngredientID.String()
+		id := l.match()
+		if id != nil { // "Egg" and "Eggs"
+			key = id.String()
 		}
-		if seen[key] || lines.Parse(l.Raw).Optional || (l.IngredientID != nil && k.staples[*l.IngredientID]) {
+		if seen[key] || lines.Parse(l.Raw).Optional || (id != nil && k.staples[*id]) {
 			continue
 		}
 		seen[key] = true
 		f.Total++
-		if l.IngredientID != nil {
-			if exp, ok := k.have[*l.IngredientID]; ok {
+		if id != nil {
+			if exp, ok := k.have[*id]; ok {
 				f.Have++
 				if exp != nil && exp.Before(now.AddDate(0, 0, soonDays)) {
 					f.Soon++
@@ -104,6 +106,21 @@ func (k kitchen) fit(ls []Line, now time.Time) fit {
 		}
 	}
 	return f
+}
+
+// parsed gives ls in the form recipe versions store.
+func (k kitchen) parsed(recipe uuid.UUID, ls []Line) []lines.Line {
+	out := make([]lines.Line, 0, len(ls))
+	for i, l := range ls {
+		p := lines.Parse(l.Raw)
+		out = append(out, lines.Line{
+			LineID: uuid.NewSHA1(recipe, []byte(strconv.Itoa(i))), Raw: l.Raw,
+			Qty: p.Qty, QtyMax: p.QtyMax, Unit: p.Unit, Name: p.Name, Note: p.Note, Optional: p.Optional,
+			Staple:       l.IngredientID != nil && k.staples[*l.IngredientID],
+			IngredientID: l.IngredientID, MatchConfidence: l.Confidence,
+		})
+	}
+	return out
 }
 
 // share of the ingredients that is in the kitchen, 0 to 1.
@@ -168,7 +185,7 @@ func (s *Service) pick(ctx context.Context, hh uuid.UUID, sources []string, n in
 
 // candidates scores the recipes hh wasn't offered yet and hasn't imported.
 func (s *Service) candidates(ctx context.Context, tx pgx.Tx, hh uuid.UUID, sources []string, k kitchen) ([]candidate, error) {
-	rows, err := tx.Query(ctx, `SELECT d.id, d.title, d.category, d.area, d.lines FROM discover_recipe d
+	rows, err := tx.Query(ctx, `SELECT d.id, d.title, d.category, d.area, coalesce(d.conv_lines, d.lines) FROM discover_recipe d
 		WHERE d.source = ANY ($2)
 		  AND NOT EXISTS (SELECT 1 FROM discover_pick p WHERE p.household_id = $1 AND p.recipe_id = d.id)
 		  AND NOT EXISTS (SELECT 1 FROM recipe r WHERE r.household_id = $1 AND r.source_url IN (d.page_url, d.origin_url))
@@ -259,14 +276,19 @@ type Pick struct {
 // Detail is a recipe with its content.
 type Detail struct {
 	Pick
-	Tags        []string
-	Ingredients []string
-	Steps       []recipes.Step
-	OriginURL   *string
+	Tags []string
+	// Servings and TotalMinutes are estimates, set once converted.
+	Servings, TotalMinutes *int
+	Ingredients            []string
+	// Lines are Ingredients parsed and matched, as a saved recipe has them.
+	Lines     []lines.Line
+	Steps     []recipes.Step
+	OriginURL *string
 }
 
 const recipeSelect = `SELECT d.id, d.source, d.title, d.category, d.area, d.cover_blob,
-	d.page_url, p.picked_at, d.lines, d.tags, d.steps, d.origin_url
+	d.page_url, p.picked_at, coalesce(d.conv_lines, d.lines), d.tags, coalesce(d.conv_steps, d.steps), d.origin_url,
+	d.servings, d.total_minutes
 	FROM discover_recipe d
 	LEFT JOIN discover_pick p ON p.recipe_id = d.id AND p.household_id = $1 AND p.dismissed_at IS NULL`
 
@@ -277,7 +299,7 @@ func (s *Service) scan(row pgx.Row, k kitchen) (Detail, error) {
 		ls             []Line
 	)
 	if err := row.Scan(&d.ID, &d.Source, &d.Title, &d.Category, &d.Area, &d.Cover, &d.PageURL, &d.PickedAt,
-		&rawLs, &d.Tags, &rawStep, &d.OriginURL); err != nil {
+		&rawLs, &d.Tags, &rawStep, &d.OriginURL, &d.Servings, &d.TotalMinutes); err != nil {
 		return d, err
 	}
 	if err := json.Unmarshal(rawLs, &ls); err != nil {
@@ -287,6 +309,7 @@ func (s *Service) scan(row pgx.Row, k kitchen) (Detail, error) {
 		return d, fmt.Errorf("discover recipe %s steps: %w", d.ID, err)
 	}
 	d.Ingredients = Recipe{Lines: ls}.raws()
+	d.Lines = k.parsed(d.ID, ls)
 	d.fit = k.fit(ls, s.d.Now())
 	return d, nil
 }
@@ -355,7 +378,7 @@ func (s *Service) All(ctx context.Context, hh uuid.UUID) ([]Item, error) {
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, source, title, category, area, cover_blob, page_url, tags, lines
+		rows, err := tx.Query(ctx, `SELECT id, source, title, category, area, cover_blob, page_url, tags, coalesce(conv_lines, lines)
 			FROM discover_recipe WHERE source = ANY ($1) ORDER BY lower(title), id`, names)
 		if err != nil {
 			return err
