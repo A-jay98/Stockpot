@@ -25,7 +25,7 @@ func TestUnknownCommand(t *testing.T) {
 
 func TestRestoreNeedsFlags(t *testing.T) {
 	err := run(context.Background(), []string{"restore"}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "--manifest") {
+	if err == nil || !strings.Contains(err.Error(), "--from") {
 		t.Fatalf("err = %v", err)
 	}
 }

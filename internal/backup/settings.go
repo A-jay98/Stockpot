@@ -8,8 +8,6 @@ import (
 	"time"
 	_ "time/tzdata" // the schedule's zone must resolve inside the confined (chroot) service
 
-	"filippo.io/age"
-
 	"github.com/a-jay98/stockpot/internal/settings"
 )
 
@@ -18,33 +16,8 @@ const Location = "America/Toronto"
 
 var timePattern = regexp.MustCompile(`^([01]\d|2[0-3]):([0-5]\d)$`)
 
-var chatPattern = regexp.MustCompile(`^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
-
 // Settings, edited on Admin → Settings (and summarised on Admin → Backups).
 var (
-	SettingChatID = settings.Define(settings.Def[string]{
-		Key:         "backup.telegram_chat_id",
-		Description: "Telegram chat that receives backups: the private channel's numeric id (-100…) or @username. Add the bot as an admin of it.",
-		Validate: func(s string) error {
-			if s != "" && !chatPattern.MatchString(s) {
-				return fmt.Errorf("expected a numeric chat id like -1001234567890 or an @username")
-			}
-			return nil
-		},
-	})
-	SettingAgeRecipient = settings.Define(settings.Def[string]{
-		Key:         "backup.age_recipient",
-		Description: "age public key (age1…) backups are encrypted to. Generate with `age-keygen` on your own machine; the private key never goes on the server.",
-		Validate: func(s string) error {
-			if s == "" {
-				return nil
-			}
-			if _, err := age.ParseX25519Recipient(s); err != nil {
-				return fmt.Errorf("not an age X25519 public key: %w", err)
-			}
-			return nil
-		},
-	})
 	SettingTime = settings.Define(settings.Def[string]{
 		Key:         "backup.time",
 		Default:     "03:30",
@@ -56,15 +29,9 @@ var (
 			return nil
 		},
 	})
-	SettingKeep = settings.Define(settings.Def[int]{
-		Key:         "backup.keep",
-		Default:     14,
-		Description: "How many backups to keep in the channel; older ones are deleted where Telegram allows.",
-		Validate:    settings.Between(1, 365),
-	})
 	FlagEnabled = settings.Define(settings.Def[bool]{
 		Key:         "flag.backups",
-		Description: "Run the nightly backup. Turn on once the channel, bot token and age key are set.",
+		Description: "Run the nightly backup. Needs a sealpost spool (STOCKPOT_BACKUP_SPOOL_DIR).",
 	})
 	SettingRunRetentionDays = settings.Define(settings.Def[int]{
 		Key:         "retention.backup_run_days",

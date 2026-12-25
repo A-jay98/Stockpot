@@ -57,10 +57,10 @@ const settings: Setting[] = [
     value: 14,
   },
   {
-    key: 'telegram.bot_token',
+    key: 'discover.mealdb_key',
     kind: 'string',
     scope: 'system',
-    description: 'Telegram bot token',
+    description: 'TheMealDB key',
     secret: true,
     isSet: true,
   },
@@ -117,7 +117,7 @@ test('settings editor: typed inputs per kind, secrets write-only', async () => {
   const days = screen.getByRole('textbox', { name: 'Days to keep application log lines.' })
   expect(days).toHaveValue('14')
   expect(days).toHaveAttribute('inputmode', 'numeric')
-  const token = screen.getByLabelText('Telegram bot token')
+  const token = screen.getByLabelText('TheMealDB key')
   expect(token).toHaveAttribute('type', 'password')
   expect(token).toHaveValue('')
   expect(screen.getByText(/Stored\. Enter a new value/)).toBeInTheDocument()

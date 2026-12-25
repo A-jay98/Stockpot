@@ -10,7 +10,7 @@ M1 = everything the household needs to keep the kitchen in Stockpot by hand, off
 - Inventory: stock items with exact / portions / rough-level amounts, expiry (given or estimated from food rules), open/thaw, move, split into portions, consume, discard, Low in one tap; item timeline.
 - Shopping list (pulled forward from M3 because AJ asked for it now): add with **history-learned autocomplete and a guess list**, grouping by category, stores, check off → inventory. Shopping mode (current store, scan to tick) stays M3.
 - Ingredient matching: every product resolves to a canonical ingredient (deterministic resolver, then an LLM enrichment job that only spends **spare** quota). M4 recipe matching uses it.
-- Food icons, in-app + Telegram expiry alerts, nightly Telegram backups.
+- Food icons, in-app expiry alerts, nightly backups.
 - Offline-first sync engine (architecture §10) for all of the above.
 
 Out of M1: barcode/receipt/text capture (M2), shopping mode (M3), recipes (M4), MCP (M5).
@@ -42,7 +42,7 @@ All household-owned tables carry `id uuid pk, household_id, created_at, updated_
 - `shopping_list`: `name, sort`; seed "Groceries" per household.
 - `shopping_item`: `list_id, product_id nullable, text` (what was typed if no product), `qty, unit, category_id, store_ids uuid[]` (any of these stores), `note, sort, checked_at, checked_by, stock_item_id` (set when moved to inventory).
 
-Non-synced tables belong to their feature thread's own migration: `food_rule` (m1-2), `enrich_run` (m1-3), `notification, notification_channel, telegram_link` (m1-5), `backup_run` (m1-6).
+Non-synced tables belong to their feature thread's own migration: `food_rule` (m1-2), `enrich_run` (m1-3), `notification` (m1-5), `backup_run` (m1-6).
 
 **Migrations**: goose here rejects out-of-order versions. Each thread takes the **next free number at rebase time** right before merging (renumber the file if main moved). Expand-then-contract only.
 
@@ -95,29 +95,27 @@ Runs **client-side** over the replica (instant, works offline). Engine in `web/s
 
 ## 8. Alerts (m1-5)
 
-- `notification(user_id, household_id, kind, title, body, payload jsonb, dedupe_key unique, created_at, read_at, sent_telegram_at)`, `notification_channel(user_id, kind telegram, chat_id, enabled, quiet_hours, digest_time)`, `telegram_link(code, user_id, expires_at)`. In-app inbox = REST (`GET /v1/notifications`, mark read), not synced.
+- `notification(user_id, household_id, kind, title, body, payload jsonb, dedupe_key unique, created_at, read_at)`. In-app inbox = REST (`GET /v1/notifications`, mark read), not synced.
 - Periodic job `alerts.expiry` hourly: per household, items expiring within `alerts.lead_days` (household setting, default 2) or expired today, opened-item rules from food rules; one **digest** per user per day at their digest time (default 08:00 America/Toronto), dedupe by `(user, day)`. Low items go into the digest too.
-- Telegram: one Stockpot bot (token setting `telegram.bot_token`, secret). Linking: user taps "Connect Telegram" → deep link `t.me/<bot>?start=<code>` → long-polling worker (`getUpdates`, single consumer, offset stored in a setting) matches the code and stores `chat_id`. Backups use the same client (§9). Messages are short with a link back to the app.
+- Delivery is in-app only. Telegram linking and messages were removed in December 2026.
 
 ## 9. Backups (m1-6)
 
-- Nightly River job `backup.run` (time setting, default 03:30 America/Toronto; flag `flag.backups`, default off until a channel is set): `pg_dump --format=custom` of the app DB + a tar of `$STATE_DIRECTORY/blobs`, streamed through zstd and **age** encryption (recipient public key in setting `backup.age_recipient`; the private key never touches the server; AJ keeps it), split into parts ≤ 45 MB (bot upload limit 50 MB), uploaded with `sendDocument` to `backup.telegram_chat_id` with a caption manifest (run id, part i/n, sha256). A final message holds the manifest JSON (parts, file_ids, sizes, hashes, app version, migration version). `backup_run` records status, size, duration, error.
-- Retention: keep last `backup.keep` (14) runs; older messages deleted via `deleteMessage` where the API allows (48 h limit means old ones may stay; record that).
-- Restore: `stockpot restore --manifest <message-link|file> --identity <age key file>` downloads parts with `getFile`, verifies hashes, decrypts, `pg_restore --clean` into an empty DB and unpacks blobs. Documented in `docs/restore.md`; tested end-to-end in CI against a fake Telegram server.
-- Admin → Backups page per mockup: last runs, sizes, "Back up now", channel status, restore instructions. nixConfig needs `pg_dump`/`pg_restore` on the unit path (thread opens a nixConfig PR like Rally's).
-- Use the Go `filippo.io/age` library and `klauspost/compress/zstd` (no extra binaries besides pg_dump/pg_restore).
+- Nightly River job `backup.run` (time setting, default 03:30 America/Toronto; flag `flag.backups`, default off): `pg_dump --format=custom` of the app DB + a tar of `$STATE_DIRECTORY/blobs`, written into the sealpost spool (`STOCKPOT_BACKUP_SPOOL_DIR`). [Sealpost](https://github.com/a-jay98/sealpost) encrypts, ships and prunes; the app holds no key or token. `backup_run` records status, size and error. The app's own Telegram channel upload was removed in December 2026.
+- Restore: `stockpot restore --from <dir>` loads what `sealpost restore` got back into an empty DB and unpacks blobs. Documented in `docs/restore.md`.
+- Admin → Backups: last runs, sizes, "Back up now", restore instructions.
 
 ## 10. Task split
 
 | Brief | Depends on | Wave |
 |---|---|---|
 | m1-1 sync + catalog core | M0 | 1 (now) |
-| m1-6 backups + Telegram client | M0 | 1 (now) |
+| m1-6 backups | M0 | 1 (now) |
 | m1-7 food icons | M0 | 1 (now) |
 | m1-2 inventory | m1-1 | 2 |
 | m1-3 ingredient matching + enrichment | m1-1 | 2 |
 | m1-4 shopping list + autocomplete | m1-1 (m1-7 for icons, optional) | 2 |
-| m1-5 alerts + Telegram linking | m1-1, m1-6 (telegram pkg) | 2 |
+| m1-5 alerts | m1-1 | 2 |
 
 Shared-file rules for parallel threads: OpenAPI paths go in the thread's own tag section; command payload schemas are named `Cmd<Area><Thing><Verb>`; each thread registers its command handlers from its own package (`internal/inventory`, `internal/shopping`, …) in `app.go` (one line each); client reducers live in `web/src/features/<area>/commands.ts` and register via `registerReducer(type, fn)`.
 
@@ -132,10 +130,7 @@ Shared-file rules for parallel threads: OpenAPI paths go in the thread's own tag
 
 ## Implementation notes (m1-5)
 
-- Package `internal/alerts`. Job `alerts.expiry` runs every 15 minutes (not hourly: digest times are HH:MM), unique so only one run at a time: it creates due digests, then delivers unsent notifications to Telegram. `flag.alerts` (default on) gates it.
-- Settings are system scope (the registry has no household scope yet): `alerts.lead_days`, `alerts.digest_time`, `alerts.quiet_start`, `alerts.quiet_end`, `retention.notification_days`. A user's own values live in `notification_pref` and override them one field at a time (a PUT stores only the fields sent); the digest is per user and household.
+- Package `internal/alerts`. Job `alerts.expiry` runs every 15 minutes (not hourly: digest times are HH:MM), unique so only one run at a time: it creates due digests. `flag.alerts` (default on) gates it.
+- Settings are system scope (the registry has no household scope yet): `alerts.lead_days`, `alerts.digest_time`, `retention.notification_days`. A user's own values live in `notification_pref` and override them one field at a time (a PUT stores only the fields sent); the digest is per user and household.
 - Dedupe: `digest_run (user, household, local day)` is the claim, so an empty day is evaluated once and a digest is never created late in the day. A digest is only created within 6 h after its time (the window may cross midnight). `notification.dedupe_key` is a second guard.
 - Groups: expired = up to 7 days before today (items expired longer ago are only counted as "+ N older expired" and never make a digest alone; groups are capped at 8), expiring = today through today + lead days, low = flagged low and not in another group. Food-rule adjustments for opened items are expected to be already reflected in `stock_item.expires_on` (m1-2).
-- Telegram delivery: 3 attempts per message with backoff (Telegram's `retry_after` up to 30 s), then retried by later runs for 24 h. Messages are held during quiet hours (inbox is not). A refused chat (403, or 400 `chat not found`) disables the channel; other 400s are logged and the channel stays on. Texts are cut to 4096 characters. Disabled users get no digests, deliveries, `/expiring` or link redemption with `last_error` until the user reconnects. Only notifications created after the chat was linked are sent.
-- Linking: single-use code (hash stored, 15 min) → `t.me/<bot>?start=<code>`. `RunBot` long-polls `getUpdates` in a goroutine; one consumer across processes via a session advisory lock; the offset is stored in `telegram_poll` after each update. A Telegram chat belongs to one user. Commands: `/start <code>`, `/stop`, `/expiring`.
-- Link/unlink are audited (`telegram.link`, `telegram.unlink`). Admin → Settings shows `GET /v1/admin/telegram` (getMe, linked chats, poller health).

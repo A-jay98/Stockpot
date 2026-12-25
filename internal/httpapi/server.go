@@ -39,7 +39,7 @@ type Deps struct {
 	Enrich CatalogEnricher
 	// Matcher serves /api/v1/catalog/match.
 	Matcher CatalogMatcher
-	// Alerts serves /api/v1/notifications* and /api/v1/admin/telegram; nil answers 503.
+	// Alerts serves /api/v1/notifications*; nil answers 503.
 	Alerts Alerts
 	// Reports serves /api/v1/reports and the admin report and defaults pages.
 	Reports ReportService

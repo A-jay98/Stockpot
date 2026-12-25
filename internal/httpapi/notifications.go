@@ -10,13 +10,6 @@ import (
 
 	"github.com/a-jay98/stockpot/internal/alerts"
 	"github.com/a-jay98/stockpot/internal/identity"
-	"github.com/a-jay98/stockpot/internal/telegram"
-)
-
-// Problem codes of the notifications endpoints.
-const (
-	CodeTelegramNotConfigured = "telegram_not_configured"
-	CodeTelegramNotConnected  = "telegram_not_connected"
 )
 
 // Alerts is the part of alerts.Service the API uses.
@@ -25,11 +18,6 @@ type Alerts interface {
 	MarkRead(ctx context.Context, user uuid.UUID, ids []uuid.UUID) error
 	GetPrefs(ctx context.Context, user uuid.UUID) (alerts.Prefs, error)
 	SetPrefs(ctx context.Context, user uuid.UUID, p alerts.PrefsUpdate) error
-	Telegram(ctx context.Context, user uuid.UUID) (alerts.TelegramState, error)
-	StartLink(ctx context.Context, user uuid.UUID) (alerts.Link, error)
-	Unlink(ctx context.Context, user uuid.UUID) error
-	SendTest(ctx context.Context, user uuid.UUID) error
-	Admin(ctx context.Context) (alerts.AdminStatus, error)
 }
 
 var _ Alerts = (*alerts.Service)(nil)
@@ -47,22 +35,6 @@ func (s *Server) alertsUser(ctx context.Context) (uuid.UUID, *Problem) {
 		return uuid.Nil, &pr
 	}
 	return p.UserID, nil
-}
-
-// alertsProblem maps service errors to problems.
-func alertsProblem(ctx context.Context, err error) (Problem, bool) {
-	var te *telegram.Error
-	switch {
-	case errors.Is(err, alerts.ErrInvalid):
-		return problemCtx(ctx, http.StatusUnprocessableEntity, CodeInvalidValue, err.Error()), true
-	case errors.Is(err, alerts.ErrNoBot), errors.Is(err, telegram.ErrNoToken):
-		return problemCtx(ctx, http.StatusConflict, CodeTelegramNotConfigured, alerts.ErrNoBot.Error()), true
-	case errors.Is(err, alerts.ErrNotLinked):
-		return problemCtx(ctx, http.StatusConflict, CodeTelegramNotConnected, alerts.ErrNotLinked.Error()), true
-	case errors.As(err, &te):
-		return problemCtx(ctx, http.StatusBadGateway, CodeTelegramError, "Telegram refused: "+te.Description), true
-	}
-	return Problem{}, false
 }
 
 // ListNotifications serves listNotifications.
@@ -114,7 +86,7 @@ func (s *Server) MarkNotificationsRead(ctx context.Context, req MarkNotification
 }
 
 func prefsOut(p alerts.Prefs) NotificationPreferences {
-	return NotificationPreferences{DigestTime: p.DigestTime, LeadDays: p.LeadDays, QuietStart: p.QuietStart, QuietEnd: p.QuietEnd, LowAlerts: p.LowAlerts}
+	return NotificationPreferences{DigestTime: p.DigestTime, LeadDays: p.LeadDays, LowAlerts: p.LowAlerts}
 }
 
 // GetNotificationPreferences serves getNotificationPreferences.
@@ -137,9 +109,10 @@ func (s *Server) SetNotificationPreferences(ctx context.Context, req SetNotifica
 		return SetNotificationPreferencesdefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
 	}
 	b := req.Body
-	in := alerts.PrefsUpdate{DigestTime: b.DigestTime, LeadDays: b.LeadDays, QuietStart: b.QuietStart, QuietEnd: b.QuietEnd, LowAlerts: b.LowAlerts}
+	in := alerts.PrefsUpdate{DigestTime: b.DigestTime, LeadDays: b.LeadDays, LowAlerts: b.LowAlerts}
 	if err := s.alerts.SetPrefs(ctx, user, in); err != nil {
-		if pr, ok := alertsProblem(ctx, err); ok {
+		if errors.Is(err, alerts.ErrInvalid) {
+			pr := problemCtx(ctx, http.StatusUnprocessableEntity, CodeInvalidValue, err.Error())
 			return SetNotificationPreferencesdefaultApplicationProblemPlusJSONResponse{Body: pr, StatusCode: pr.Status}, nil
 		}
 		return nil, err
@@ -149,79 +122,4 @@ func (s *Server) SetNotificationPreferences(ctx context.Context, req SetNotifica
 		return nil, err
 	}
 	return SetNotificationPreferences200JSONResponse(prefsOut(prefs)), nil
-}
-
-// GetTelegramConnection serves getTelegramConnection.
-func (s *Server) GetTelegramConnection(ctx context.Context, _ GetTelegramConnectionRequestObject) (GetTelegramConnectionResponseObject, error) {
-	user, p := s.alertsUser(ctx)
-	if p != nil {
-		return GetTelegramConnectiondefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
-	}
-	st, err := s.alerts.Telegram(ctx, user)
-	if err != nil {
-		return nil, err
-	}
-	return GetTelegramConnection200JSONResponse(TelegramConnection{
-		Available: st.Available, BotUsername: optString(st.BotUsername), Linked: st.Linked, Enabled: st.Enabled,
-		Username: optString(st.Username), LinkedAt: st.LinkedAt, LastError: optString(st.LastError),
-	}), nil
-}
-
-// DisconnectTelegram serves disconnectTelegram.
-func (s *Server) DisconnectTelegram(ctx context.Context, _ DisconnectTelegramRequestObject) (DisconnectTelegramResponseObject, error) {
-	user, p := s.alertsUser(ctx)
-	if p != nil {
-		return DisconnectTelegramdefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
-	}
-	if err := s.alerts.Unlink(ctx, user); err != nil {
-		return nil, err
-	}
-	return DisconnectTelegram204Response{}, nil
-}
-
-// StartTelegramLink serves startTelegramLink.
-func (s *Server) StartTelegramLink(ctx context.Context, _ StartTelegramLinkRequestObject) (StartTelegramLinkResponseObject, error) {
-	user, p := s.alertsUser(ctx)
-	if p != nil {
-		return StartTelegramLinkdefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
-	}
-	l, err := s.alerts.StartLink(ctx, user)
-	if err != nil {
-		if pr, ok := alertsProblem(ctx, err); ok {
-			return StartTelegramLinkdefaultApplicationProblemPlusJSONResponse{Body: pr, StatusCode: pr.Status}, nil
-		}
-		return nil, err
-	}
-	return StartTelegramLink201JSONResponse(TelegramLink{Url: l.URL, ExpiresAt: l.ExpiresAt}), nil
-}
-
-// TestTelegramConnection serves testTelegramConnection.
-func (s *Server) TestTelegramConnection(ctx context.Context, _ TestTelegramConnectionRequestObject) (TestTelegramConnectionResponseObject, error) {
-	user, p := s.alertsUser(ctx)
-	if p != nil {
-		return TestTelegramConnectiondefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
-	}
-	if err := s.alerts.SendTest(ctx, user); err != nil {
-		if pr, ok := alertsProblem(ctx, err); ok {
-			return TestTelegramConnectiondefaultApplicationProblemPlusJSONResponse{Body: pr, StatusCode: pr.Status}, nil
-		}
-		return nil, err
-	}
-	return TestTelegramConnection204Response{}, nil
-}
-
-// GetAdminTelegram serves getAdminTelegram.
-func (s *Server) GetAdminTelegram(ctx context.Context, _ GetAdminTelegramRequestObject) (GetAdminTelegramResponseObject, error) {
-	if s.alerts == nil {
-		p := problemCtx(ctx, http.StatusServiceUnavailable, CodeNotFound, "Notifications are not available in this build.")
-		return GetAdminTelegramdefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
-	}
-	st, err := s.alerts.Admin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return GetAdminTelegram200JSONResponse(AdminTelegram{
-		Status: AdminTelegramStatus(st.Bot.Status), BotUsername: optString(st.Bot.Username), Detail: optString(st.Bot.Detail),
-		LinkedChats: st.LinkedChats, Polling: st.Polling, LastPollAt: st.LastPollAt, LastError: optString(st.LastError),
-	}), nil
 }

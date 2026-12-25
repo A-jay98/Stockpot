@@ -1,12 +1,9 @@
 package alerts
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -14,8 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/a-jay98/stockpot/internal/settings"
-	"github.com/a-jay98/stockpot/internal/telegram"
-	"github.com/a-jay98/stockpot/internal/telegram/telegramtest"
 	"github.com/a-jay98/stockpot/internal/testdb"
 )
 
@@ -24,17 +19,11 @@ func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }
 type env struct {
 	pool  *pgxpool.Pool
 	store *settings.Store
-	tg    *telegramtest.Server
 	svc   *Service
-
-	mu     sync.Mutex
-	now    time.Time
-	sleeps []time.Duration
+	now   time.Time
 }
 
 func (e *env) setNow(s string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
 		panic(err)
@@ -49,28 +38,9 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.SetValue(t.Context(), store, telegram.SettingBotToken, telegramtest.Token, nil); err != nil {
-		t.Fatal(err)
-	}
-	tg := telegramtest.New(t)
-	e := &env{pool: pool, store: store, tg: tg}
+	e := &env{pool: pool, store: store}
 	e.setNow("2026-11-27T13:00:00Z") // 08:00 in Toronto (EST)
-	e.svc = NewService(Deps{
-		Pool: pool, Settings: store,
-		Telegram:  telegram.New(func() string { return telegram.SettingBotToken.Get(store) }, telegram.WithBaseURL(tg.URL)),
-		PublicURL: "https://stockpot.example",
-		Now: func() time.Time {
-			e.mu.Lock()
-			defer e.mu.Unlock()
-			return e.now
-		},
-		Sleep: func(ctx context.Context, d time.Duration) error {
-			e.mu.Lock()
-			e.sleeps = append(e.sleeps, d)
-			e.mu.Unlock()
-			return ctx.Err()
-		},
-	})
+	e.svc = NewService(Deps{Pool: pool, Settings: store, Now: func() time.Time { return e.now }})
 	return e
 }
 
@@ -112,12 +82,6 @@ func (e *env) item(t *testing.T, hh uuid.UUID, name, expires string, low bool) u
 		VALUES ($1, $2, $3, (SELECT id FROM location WHERE household_id = $2 AND kind = 'fridge'), 1, 'pc', $4::date, $5)`,
 		id, hh, product, exp, low)
 	return id
-}
-
-func (e *env) link(t *testing.T, user uuid.UUID, chat int64) {
-	t.Helper()
-	e.exec(t, `INSERT INTO notification_channel (user_id, kind, chat_id, username, linked_at)
-		VALUES ($1, 'telegram', $2, 'kim', '2026-01-01')`, user, chat)
 }
 
 func (e *env) notifications(t *testing.T, user uuid.UUID) []Notification {
@@ -327,14 +291,14 @@ func TestPreferencesValidateAndMerge(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t, "Kim")
 	def, err := e.svc.GetPrefs(t.Context(), u)
-	if err != nil || def.DigestTime != "08:00" || def.LeadDays != 2 || def.QuietStart != "22:00" || def.QuietEnd != "07:00" {
+	if err != nil || def.DigestTime != "08:00" || def.LeadDays != 2 {
 		t.Fatalf("defaults %+v %v", def, err)
 	}
 	for _, bad := range []PrefsUpdate{
 		{DigestTime: ptr("8:00")},
 		{LeadDays: ptr(31)},
 		{LeadDays: ptr(-1)},
-		{QuietStart: ptr("25:00")},
+		{DigestTime: ptr("25:00")},
 	} {
 		if err := e.svc.SetPrefs(t.Context(), u, bad); err == nil {
 			t.Errorf("accepted %+v", bad)
@@ -347,186 +311,19 @@ func TestPreferencesValidateAndMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := e.svc.GetPrefs(t.Context(), u)
-	if got.DigestTime != "06:45" || got.LeadDays != 4 || got.QuietStart != "22:00" {
+	if got.DigestTime != "06:45" || got.LeadDays != 4 {
 		t.Fatalf("got %+v", got)
 	}
 	// Fields never set keep following the system default.
-	if err := settings.SetValue(t.Context(), e.store, SettingQuietStart, "21:00", nil); err != nil {
+	if err := settings.SetValue(t.Context(), e.store, SettingLeadDays, 5, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := e.svc.GetPrefs(t.Context(), u); got.QuietStart != "21:00" || got.DigestTime != "06:45" {
+	other := e.user(t, "Sam")
+	if err := e.svc.SetPrefs(t.Context(), other, PrefsUpdate{DigestTime: ptr("09:00")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.svc.GetPrefs(t.Context(), other); got.LeadDays != 5 || got.DigestTime != "09:00" {
 		t.Fatalf("default change not followed: %+v", got)
-	}
-}
-
-func TestDeliverySendsOnceAndLinksBack(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-	for i := 0; i < 2; i++ {
-		if err := e.svc.Run(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	msgs := e.tg.Messages()
-	if len(msgs) != 1 || msgs[0].ChatID != "555" {
-		t.Fatalf("messages %+v", msgs)
-	}
-	for _, want := range []string{"1 expiring soon", "• Milk (Fridge), today", "https://stockpot.example/kitchen"} {
-		if !strings.Contains(msgs[0].Text, want) {
-			t.Errorf("message lacks %q:\n%s", want, msgs[0].Text)
-		}
-	}
-	if n := e.notifications(t, u)[0]; n.ReadAt != nil {
-		t.Error("sending to Telegram must not mark the inbox entry read")
-	}
-}
-
-func TestQuietHoursHoldTelegramNotInbox(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-	if err := e.svc.SetPrefs(t.Context(), u, PrefsUpdate{QuietStart: ptr("07:00"), QuietEnd: ptr("09:00")}); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.svc.Run(t.Context()); err != nil { // 08:00: quiet
-		t.Fatal(err)
-	}
-	if len(e.notifications(t, u)) != 1 || len(e.tg.Messages()) != 0 {
-		t.Fatalf("in quiet hours: inbox %d, telegram %d", len(e.notifications(t, u)), len(e.tg.Messages()))
-	}
-	e.setNow("2026-11-27T14:00:00Z") // 09:00: quiet is over
-	if err := e.svc.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.tg.Messages()) != 1 {
-		t.Fatalf("held message not sent after quiet hours: %d", len(e.tg.Messages()))
-	}
-}
-
-func TestDeliveryRetriesWithBackoff(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-
-	// A rate limit and a server error, then success: waits follow Telegram's
-	// retry_after, then the exponential backoff.
-	e.tg.Fail = func(method string, n int) (int, int) {
-		switch {
-		case method != "sendMessage":
-			return 0, 0
-		case n == 1:
-			return 429, 3
-		case n == 2:
-			return 500, 0
-		}
-		return 0, 0
-	}
-	if err := e.svc.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := e.tg.Calls("sendMessage"); got != 3 || len(e.tg.Messages()) != 1 {
-		t.Fatalf("sendMessage calls %d, delivered %d", got, len(e.tg.Messages()))
-	}
-	if len(e.sleeps) != 2 || e.sleeps[0] != 3*time.Second || e.sleeps[1] != 2*time.Second {
-		t.Fatalf("waits %v", e.sleeps)
-	}
-}
-
-func TestDeliveryGivesUpThenRetriesNextRun(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-	down := true
-	e.tg.Fail = func(method string, _ int) (int, int) {
-		if method == "sendMessage" && down {
-			return 502, 0
-		}
-		return 0, 0
-	}
-	if err := e.svc.Run(t.Context()); err != nil { // an outage is not a job failure
-		t.Fatal(err)
-	}
-	if e.tg.Calls("sendMessage") != sendAttempts || len(e.tg.Messages()) != 0 {
-		t.Fatalf("calls %d", e.tg.Calls("sendMessage"))
-	}
-	down = false
-	e.setNow("2026-11-27T13:15:00Z")
-	if err := e.svc.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.tg.Messages()) != 1 {
-		t.Fatal("next run did not deliver")
-	}
-	// Past the delivery window nothing is sent any more.
-	e2 := newEnv(t)
-	u2 := e2.user(t, "Kim")
-	hh2 := e2.household(t, "Home", u2)
-	e2.item(t, hh2, "Milk", "2026-11-27", false)
-	e2.link(t, u2, 556)
-	e2.tg.Fail = func(m string, _ int) (int, int) { return map[bool]int{true: 502}[m == "sendMessage"], 0 }
-	_ = e2.svc.Run(t.Context())
-	e2.tg.Fail = nil
-	e2.setNow("2026-11-28T14:00:00Z")
-	e2.exec(t, `UPDATE digest_run SET day = day - 1`) // keep the new day's digest from existing
-	if err := e2.svc.deliver(t.Context(), e2.now); err != nil {
-		t.Fatal(err)
-	}
-	if len(e2.tg.Messages()) != 0 {
-		t.Fatal("sent a notification older than the delivery window")
-	}
-}
-
-func TestRefusedChatIsDisabled(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-	e.tg.Fail = func(method string, _ int) (int, int) {
-		if method == "sendMessage" {
-			return 403, 0 // bot was blocked by the user
-		}
-		return 0, 0
-	}
-	if err := e.svc.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	st, err := e.svc.Telegram(t.Context(), u)
-	if err != nil || !st.Linked || st.Enabled || st.LastError == "" {
-		t.Fatalf("%+v %v", st, err)
-	}
-	calls := e.tg.Calls("sendMessage")
-	e.setNow("2026-11-27T13:15:00Z")
-	_ = e.svc.Run(t.Context())
-	if e.tg.Calls("sendMessage") != calls {
-		t.Fatal("kept sending to a refused chat")
-	}
-}
-
-func TestNotificationsBeforeLinkingAreNotSent(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	if err := e.svc.Run(t.Context()); err != nil { // digest exists, no channel yet
-		t.Fatal(err)
-	}
-	e.exec(t, `INSERT INTO notification_channel (user_id, kind, chat_id) VALUES ($1, 'telegram', 555)`, u) // linked now
-	e.setNow("2026-11-27T13:15:00Z")
-	if err := e.svc.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.tg.Messages()) != 0 {
-		t.Fatal("sent a digest created before the chat was linked")
 	}
 }
 
@@ -535,90 +332,12 @@ func TestDisabledUserGetsNothing(t *testing.T) {
 	u := e.user(t, "Kim")
 	hh := e.household(t, "Home", u)
 	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-	if err := e.svc.Run(t.Context()); err != nil { // digest created, sending held below
-		t.Fatal(err)
-	}
-	if len(e.tg.Messages()) != 1 {
-		t.Fatalf("setup: %d", len(e.tg.Messages()))
-	}
-	// A second, unsent notification, then the admin disables the user.
-	e.exec(t, `INSERT INTO notification (user_id, household_id, kind, title, body, dedupe_key) VALUES ($1, $2, 'expiry_digest', 't', 'b', 'x')`, u, hh)
 	e.exec(t, `UPDATE app_user SET status = 'disabled' WHERE id = $1`, u)
-	if err := e.svc.deliver(t.Context(), e.now); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.tg.Messages()) != 1 {
-		t.Fatal("delivered to a disabled user")
-	}
-	reply, err := e.svc.cmdExpiring(t.Context(), 555)
-	if err != nil || !strings.Contains(reply, "isn't connected") || strings.Contains(reply, "Milk") {
-		t.Fatalf("/expiring for a disabled user: %q %v", reply, err)
-	}
-	// A code issued before the user was disabled cannot be redeemed.
-	e.exec(t, `UPDATE app_user SET status = 'active' WHERE id = $1`, u)
-	l, _ := e.svc.StartLink(t.Context(), u)
-	e.exec(t, `UPDATE app_user SET status = 'disabled' WHERE id = $1`, u)
-	if _, err := e.svc.completeLink(t.Context(), strings.TrimPrefix(l.URL, "https://t.me/stockpot_test_bot?start="), 999, ""); !errors.Is(err, ErrLinkNotFound) {
-		t.Fatalf("redeemed for a disabled user: %v", err)
-	}
-	// A disabled user gets no new digest either.
-	e.setNow("2026-11-28T13:00:00Z")
 	if err := e.svc.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(e.notifications(t, u)); n != 2 {
+	if n := len(e.notifications(t, u)); n != 0 {
 		t.Fatalf("notifications = %d", n)
-	}
-}
-
-func TestOnlyChatErrorsDisableTheChannel(t *testing.T) {
-	e := newEnv(t)
-	u := e.user(t, "Kim")
-	hh := e.household(t, "Home", u)
-	e.item(t, hh, "Milk", "2026-11-27", false)
-	e.link(t, u, 555)
-	// A message-level 400 leaves the channel on.
-	e.tg.Fail = func(method string, _ int) (int, int) { return map[bool]int{true: 400}[method == "sendMessage"], 0 }
-	if err := e.svc.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := e.svc.Telegram(t.Context(), u)
-	if !st.Enabled || st.LastError != "" {
-		t.Fatalf("a 400 about the message disabled the chat: %+v", st)
-	}
-}
-
-func TestLongMessagesAreTruncated(t *testing.T) {
-	long := strings.Repeat("é", 5000)
-	if got := truncate(long, maxMessageRunes); len([]rune(got)) != maxMessageRunes || !strings.HasSuffix(got, "…") {
-		t.Fatalf("len %d", len([]rune(got)))
-	}
-	if truncate("short", maxMessageRunes) != "short" {
-		t.Fatal("changed a short message")
-	}
-}
-
-func TestHeldMessagesDoNotStarveOthers(t *testing.T) {
-	e := newEnv(t)
-	quiet, other := e.user(t, "Quiet"), e.user(t, "Other")
-	hh := e.household(t, "Home", quiet, other)
-	e.link(t, quiet, 1)
-	e.link(t, other, 2)
-	e.exec(t, `INSERT INTO notification (user_id, household_id, kind, title, body, dedupe_key, created_at)
-		SELECT $1, $2, 'expiry_digest', 't', 'b', 'k' || g, now() - interval '1 hour' FROM generate_series(1, 250) g`, quiet, hh)
-	e.exec(t, `INSERT INTO notification (user_id, household_id, kind, title, body, dedupe_key) VALUES ($1, $2, 'expiry_digest', 't', 'b', 'mine')`, other, hh)
-	e.exec(t, `UPDATE notification_channel SET linked_at = '2026-01-01'`)
-	e.setNow(time.Now().UTC().Format(time.RFC3339))
-	e.exec(t, `UPDATE notification SET created_at = now() - interval '1 hour' WHERE user_id = $1`, other)
-	// The quiet user is always quiet; the other never is.
-	_ = e.svc.SetPrefs(t.Context(), quiet, PrefsUpdate{QuietStart: ptr("00:00"), QuietEnd: ptr("23:59")})
-	_ = e.svc.SetPrefs(t.Context(), other, PrefsUpdate{QuietStart: ptr("00:00"), QuietEnd: ptr("00:00")})
-	if err := e.svc.deliver(t.Context(), e.now); err != nil {
-		t.Fatal(err)
-	}
-	if e.tg.Calls("sendMessage") != 1 {
-		t.Fatalf("sendMessage calls = %d, want only the other user's", e.tg.Calls("sendMessage"))
 	}
 }
 

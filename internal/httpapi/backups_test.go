@@ -4,32 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/a-jay98/stockpot/internal/backup"
-	"github.com/a-jay98/stockpot/internal/telegram"
 )
 
 type fakeBackups struct {
-	runErr, testErr error
-	ran, tested     int
+	runErr error
+	ran    int
 }
 
 func (f *fakeBackups) Status(context.Context) (backup.Status, error) {
 	fin := time.Date(2026, 11, 27, 8, 31, 0, 0, time.UTC)
 	return backup.Status{
-		Enabled: true, Configured: true, Time: "03:30", Timezone: backup.Location, Keep: 14, HasToken: true,
-		ChatID: "-100123", HasRecipient: true, Recipient: "age1x",
-		Channel: backup.ChannelStatus{Status: "ok", BotUsername: "bot"},
-		Runs:    []backup.Run{{ID: uuid.New(), Trigger: "manual", Status: "ok", StartedAt: fin.Add(-time.Minute), FinishedAt: &fin, SizeBytes: 42, Parts: 2}},
+		Enabled: true, Configured: true, Time: "03:30", Timezone: backup.Location,
+		Runs: []backup.Run{{ID: uuid.New(), Trigger: "manual", Status: "ok", StartedAt: fin.Add(-time.Minute), FinishedAt: &fin, SizeBytes: 42}},
 	}, nil
 }
-func (f *fakeBackups) RunNow(context.Context) error      { f.ran++; return f.runErr }
-func (f *fakeBackups) TestChannel(context.Context) error { f.tested++; return f.testErr }
+func (f *fakeBackups) RunNow(context.Context) error { f.ran++; return f.runErr }
 
 func backupsHandler(t *testing.T, b BackupAdmin, az Authorizer) http.Handler {
 	t.Helper()
@@ -42,7 +37,7 @@ func backupsHandler(t *testing.T, b BackupAdmin, az Authorizer) http.Handler {
 
 func TestBackupsAdminNeedsAdmin(t *testing.T) {
 	h := backupsHandler(t, &fakeBackups{}, nil)
-	for _, c := range [][2]string{{http.MethodGet, "/api/v1/admin/backups"}, {http.MethodPost, "/api/v1/admin/backups/run"}, {http.MethodPost, "/api/v1/admin/backups/test"}} {
+	for _, c := range [][2]string{{http.MethodGet, "/api/v1/admin/backups"}, {http.MethodPost, "/api/v1/admin/backups/run"}} {
 		if rec := do(h, llmRequest(t, c[0], c[1], "")); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%v: %d", c, rec.Code)
 		}
@@ -59,12 +54,12 @@ func TestBackupsStatus(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
 		t.Fatal(err)
 	}
-	if !b.Enabled || b.Channel.Status != "ok" || len(b.Runs) != 1 || b.Runs[0].SizeBytes != 42 || b.Time != "03:30" {
+	if !b.Enabled || !b.Configured || len(b.Runs) != 1 || b.Runs[0].SizeBytes != 42 || b.Time != "03:30" {
 		t.Fatalf("%+v", b)
 	}
 }
 
-func TestBackupsRunAndTestErrors(t *testing.T) {
+func TestBackupsRunErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		err    error
@@ -90,16 +85,7 @@ func TestBackupsRunAndTestErrors(t *testing.T) {
 			}
 		})
 	}
-	f := &fakeBackups{testErr: &telegram.Error{Method: "sendMessage", Code: 400, Description: "chat not found"}}
-	rec := do(backupsHandler(t, f, allowAll{}), llmRequest(t, http.MethodPost, "/api/v1/admin/backups/test", ""))
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "chat not found") {
-		t.Fatalf("%d %s", rec.Code, rec.Body)
-	}
-	rec = do(backupsHandler(t, &fakeBackups{}, allowAll{}), llmRequest(t, http.MethodPost, "/api/v1/admin/backups/test", ""))
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("%d", rec.Code)
-	}
-	rec = do(backupsHandler(t, nil, allowAll{}), llmRequest(t, http.MethodGet, "/api/v1/admin/backups", ""))
+	rec := do(backupsHandler(t, nil, allowAll{}), llmRequest(t, http.MethodGet, "/api/v1/admin/backups", ""))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unwired: %d", rec.Code)
 	}

@@ -22,7 +22,7 @@ func attach(t *testing.T, e *env) *jobs.Client {
 }
 
 func TestRunNowQueuesAJob(t *testing.T) {
-	e := newEnv(t, 16<<10)
+	e := newEnv(t)
 	attach(t, e)
 	if err := e.svc.RunNow(t.Context()); err != nil {
 		t.Fatal(err)
@@ -40,16 +40,14 @@ func TestRunNowQueuesAJob(t *testing.T) {
 	}
 
 	// Unconfigured: refused up front.
-	if err := e.store.Reset(t.Context(), SettingAgeRecipient.Key()); err != nil {
-		t.Fatal(err)
-	}
+	e.svc.d.SpoolDir = ""
 	if err := e.svc.RunNow(t.Context()); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestScheduledRunHonoursFlag(t *testing.T) {
-	e := newEnv(t, 16<<10)
+	e := newEnv(t)
 	w := &Worker{svc: e.svc}
 	job := &river.Job[Args]{JobRow: &rivertype.JobRow{ID: 1}, Args: Args{Trigger: TriggerScheduled}}
 	if err := w.Work(t.Context(), job); err != nil { // flag.backups defaults to off
@@ -65,7 +63,7 @@ func TestScheduledRunHonoursFlag(t *testing.T) {
 	if err := w.Work(t.Context(), job); err != nil {
 		t.Fatal(err)
 	}
-	if r := e.lastRun(t); r.Status != "ok" || r.Trigger != TriggerScheduled {
+	if r := e.lastRun(t); r.Status != "shipping" || r.Trigger != TriggerScheduled {
 		t.Fatalf("run = %+v", r)
 	}
 }

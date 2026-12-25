@@ -31,7 +31,3 @@ export function useBackupNow() {
     },
   })
 }
-
-export function useBackupChannelTest() {
-  return useMutation({ mutationFn: () => unwrap(api.POST('/v1/admin/backups/test')) })
-}

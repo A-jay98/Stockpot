@@ -151,10 +151,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Backup status, channel check and recent runs
-         * @description Includes a live check of the Telegram bot (getMe) when a token is set.
-         */
+        /** Backup status and recent runs */
         get: operations["getAdminBackups"];
         put?: never;
         post?: never;
@@ -178,26 +175,6 @@ export interface paths {
          * @description Queues a backup job. Answers 409 `backup_not_configured` or `backup_running`.
          */
         post: operations["runAdminBackup"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/backups/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a test message to the backup channel
-         * @description Proves the bot can post there. Answers 409 `backup_not_configured`, or 502 `telegram_error` with Telegram's reason.
-         */
-        post: operations["testAdminBackupChannel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1717,84 +1694,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/notifications/telegram": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Whether the bot is available and this user is connected */
-        get: operations["getTelegramConnection"];
-        put?: never;
-        post?: never;
-        /** Disconnect Telegram */
-        delete: operations["disconnectTelegram"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/notifications/telegram/link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start connecting Telegram
-         * @description Returns a deep link that opens the bot with a single-use code (valid 15 minutes). Answers 409 `telegram_not_configured` while no working bot token is set.
-         */
-        post: operations["startTelegramLink"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/notifications/telegram/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a test message to the user's Telegram
-         * @description Answers 409 `telegram_not_connected`, or 502 `telegram_error` with Telegram's reason.
-         */
-        post: operations["testTelegramConnection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/telegram": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Telegram bot status for Admin → Settings
-         * @description Checks the token with getMe (cached for a minute) and reports linked chats and the poller's health.
-         */
-        get: operations["getAdminTelegram"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/sync": {
         parameters: {
             query?: never;
@@ -2126,49 +2025,13 @@ export interface components {
             digestTime: string;
             /** @description Items expiring within this many days count as expiring soon. */
             leadDays: number;
-            /** @description Telegram messages are held between quietStart and quietEnd. Equal values turn quiet hours off. */
-            quietStart: string;
-            quietEnd: string;
             /** @description Include running-low items in the digest (once per low episode, never while on the shopping list). */
             lowAlerts: boolean;
         };
         NotificationPreferencesUpdate: {
             digestTime?: string;
             leadDays?: number;
-            quietStart?: string;
-            quietEnd?: string;
             lowAlerts?: boolean;
-        };
-        TelegramConnection: {
-            /** @description A working bot token is set, so Connect Telegram can be offered. */
-            available: boolean;
-            botUsername?: string;
-            linked: boolean;
-            /** @description Messages are being sent (false after Telegram refused the chat). */
-            enabled: boolean;
-            /** @description The connected Telegram account, when it has a username. */
-            username?: string;
-            /** Format: date-time */
-            linkedAt?: string;
-            lastError?: string;
-        };
-        TelegramLink: {
-            /** @description t.me deep link that opens the bot with the code. */
-            url: string;
-            /** Format: date-time */
-            expiresAt: string;
-        };
-        AdminTelegram: {
-            /** @enum {string} */
-            status: "ok" | "not_configured" | "error";
-            botUsername?: string;
-            detail?: string;
-            linkedChats: number;
-            /** @description The long-poll worker is running in the server. */
-            polling: boolean;
-            /** Format: date-time */
-            lastPollAt?: string;
-            lastError?: string;
         };
         BarcodeLookup: {
             code: components["schemas"]["BarcodeCode"];
@@ -2773,7 +2636,7 @@ export interface components {
         AdminBackups: {
             /** @description The nightly schedule is on (flag.backups). */
             enabled: boolean;
-            /** @description At least one destination is set up (the Telegram channel or sealpost). */
+            /** @description A sealpost spool is set up. */
             configured: boolean;
             /** @description Nightly time, HH:MM. */
             time: string;
@@ -2783,20 +2646,6 @@ export interface components {
              * @description Absent while the schedule is off.
              */
             nextRunAt?: string;
-            keep: number;
-            hasToken: boolean;
-            chatId?: string;
-            hasRecipient: boolean;
-            /** @description The age public key (not secret). */
-            recipient?: string;
-            channel: {
-                /** @enum {string} */
-                status: "ok" | "not_configured" | "error";
-                botUsername?: string;
-                detail?: string;
-            };
-            /** @description Backups are also handed to sealpost. */
-            sealpost: boolean;
             /** @description Newest first. */
             runs: components["schemas"]["AdminBackupRun"][];
         };
@@ -2806,8 +2655,6 @@ export interface components {
             /** @enum {string} */
             trigger: "scheduled" | "manual";
             /** @enum {string} */
-            destination: "telegram" | "sealpost";
-            /** @enum {string} */
             status: "running" | "shipping" | "ok" | "failed";
             /** Format: date-time */
             startedAt: string;
@@ -2815,14 +2662,10 @@ export interface components {
             finishedAt?: string;
             /** Format: int64 */
             sizeBytes: number;
-            parts: number;
             appVersion?: string;
             /** Format: int64 */
             schemaVersion?: number;
             error?: string;
-            /** @description Retention already removed (or tried to remove) its Telegram messages. */
-            pruned: boolean;
-            deleteNote?: string;
         };
         /** @description Backup health for the overview. */
         AdminBackupsToday: {
@@ -5440,25 +5283,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    testAdminBackupChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Sent */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     getAdminRecipes: {
         parameters: {
             query?: never;
@@ -7394,107 +7218,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationPreferences"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getTelegramConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Connection */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TelegramConnection"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    disconnectTelegram: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Disconnected (also when it was not connected) */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    startTelegramLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Link */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TelegramLink"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    testTelegramConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Sent */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getAdminTelegram: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bot status */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminTelegram"];
                 };
             };
             default: components["responses"]["Problem"];

@@ -39,8 +39,8 @@ type Config struct {
 	LogLevel slog.Level
 	// BlobDir holds uploaded files (receipt photos, …).
 	BlobDir string
-	// BackupSpoolDir, when set, is this app's sealpost job directory: each
-	// backup is also written there for sealpost to encrypt and ship.
+	// BackupSpoolDir is this app's sealpost job directory: each backup is
+	// written there for sealpost to encrypt and ship. Empty: no backups.
 	BackupSpoolDir string
 }
 
