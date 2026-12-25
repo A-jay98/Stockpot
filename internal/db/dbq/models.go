@@ -91,15 +91,9 @@ type BackupRun struct {
 	StartedAt     time.Time
 	FinishedAt    *time.Time
 	SizeBytes     int64
-	Parts         int32
 	AppVersion    string
 	SchemaVersion *int64
 	Error         *string
-	Manifest      []byte
-	MessageIds    []int64
-	PrunedAt      *time.Time
-	DeleteNote    *string
-	Destination   string
 }
 
 type BarcodeInfo struct {
@@ -476,35 +470,22 @@ type Membership struct {
 }
 
 type Notification struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	HouseholdID    uuid.UUID
-	Kind           string
-	Title          string
-	Body           string
-	Payload        []byte
-	DedupeKey      string
-	CreatedAt      time.Time
-	ReadAt         *time.Time
-	SentTelegramAt *time.Time
-}
-
-type NotificationChannel struct {
-	UserID    uuid.UUID
-	Kind      string
-	ChatID    int64
-	Username  *string
-	Enabled   bool
-	LastError *string
-	LinkedAt  time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	HouseholdID uuid.UUID
+	Kind        string
+	Title       string
+	Body        string
+	Payload     []byte
+	DedupeKey   string
+	CreatedAt   time.Time
+	ReadAt      *time.Time
 }
 
 type NotificationPref struct {
 	UserID     uuid.UUID
 	DigestTime *string
 	LeadDays   *int32
-	QuietStart *string
-	QuietEnd   *string
 	UpdatedAt  time.Time
 	LowAlerts  *bool
 }
@@ -929,17 +910,6 @@ type Substitution struct {
 	Note         *string
 	RecipeID     *uuid.UUID
 	Source       string
-}
-
-type TelegramLink struct {
-	CodeHash  []byte
-	UserID    uuid.UUID
-	ExpiresAt time.Time
-}
-
-type TelegramPoll struct {
-	ID           bool
-	UpdateOffset int64
 }
 
 type UserOnboarding struct {
