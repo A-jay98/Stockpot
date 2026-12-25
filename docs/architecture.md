@@ -12,7 +12,7 @@ Browser PWA (React, IndexedDB outbox)
 Caddy ── /api/* ──► stockpot serve (socket-activated, sandboxed, static binary)
    │                    ├── Postgres (peer auth, /run/postgresql)
    └── web/ (static)    ├── River job workers (same process)
-                        └── outbound HTTPS: LLM providers, Open Food Facts, recipe sites, Telegram
+                        └── outbound HTTPS: LLM providers, Open Food Facts, recipe sites
 ```
 
 ## 2. Hosting contract (from nixConfig `modules/hosted/apps`)
@@ -134,7 +134,7 @@ All household-owned tables carry `household_id, created_at, updated_at, rev, del
 
 - **Catalog (M1)**: `category` (product type for grouping, seeded, household-extensible), `product` (name, category, default unit, default shelf life per location kind, image blob, `off_code`/OFF json snapshot), `product_barcode` (barcode → product, unique per household), `unit` (code, dimension mass/volume/count, factor to base; metric with Canadian common units), `product_unit_conversion` (e.g. 1 can = 400 g).
 - **Inventory (M1)**: `location` (name, kind fridge|freezer|pantry|other, sort), `stock_item` (product, location, quantity numeric, unit, expires_on, opened_on, best_before kind, note, source capture/shopping/cook), `stock_event` ledger (item, kind add|consume|discard|move|adjust, delta qty, unit, reason, cook_session_id, actor) — waste tracking later reads `discard` events.
-- **Alerts (M1)**: `notification_channel` (user, kind telegram|inapp, config/link state), `notification` (user, kind, payload, read_at, sent_at), periodic job `expiry-alerts` per household with settings for lead days.
+- **Alerts (M1)**: `notification` (user, kind, payload, read_at), periodic job `expiry-alerts` per household with settings for lead days.
 - **Capture (M2)**: `capture` (kind barcode|receipt|text|voice, blob, raw text, parse result jsonb, status, provider used), `capture_line` (proposed product/qty/unit/location/expiry, accepted → stock_item).
 - **Shopping (M3)**: `store` (name, sort), `store_category_order` (aisle order per store), `shopping_list`, `shopping_item` (product or free text, qty, unit, category, preferred store, checked_at, checked_by, moved_to stock_item).
 - **Recipes (M4)**: `recipe` (title, source_url, servings, prep/cook time, instructions jsonb, image, raw JSON-LD, origin manual|url|llm), `recipe_ingredient` (raw text, product nullable, qty, unit, optional flag, group), `recipe_tag`, `cook_session` (recipe, servings cooked, portions eaten now, leftover portions, leftover stock_item id, cooked_by), deductions recorded as `stock_event`s. Suggestions = SQL match of recipe ingredients against stock (expiring-first ranking), LLM only for substitutions and free-form ideas.
@@ -156,4 +156,3 @@ M0a (already running): scaffold + release pipeline + nixConfig PR. Then:
 
 1. On cardea: `head -c 32 /dev/urandom | base64 | install -Dm600 /dev/stdin /var/lib/credentials/stockpot/secret-key`. Sign-in (Dec 2026): put the Pocket ID client secret and API key in `oidc-client-secret` and `pocketid-api-key` beside it (see the Pocket ID PR for the Pocket ID setup).
 2. Get free LLM keys and paste them in Admin → LLM: Google AI Studio API key (aistudio.google.com/apikey) and a Groq key (console.groq.com/keys). Both need an account login, so Claude can't create them.
-3. Later (M1, alerts): create a Telegram bot with @BotFather for Stockpot (Rally's bot can't be shared because both would consume its updates) and paste the token in Admin → Settings.

@@ -16,7 +16,7 @@ const move = (path: string, to: (p: Params) => string): RouteObject => ({
 
 /**
  * Old paths from before the A+ navigation (architecture-ux-aplus §1), so bookmarks, the
- * installed PWA's share target and links in old Telegram messages keep working.
+ * installed PWA's share target and old links keep working.
  */
 export const legacyRedirects: RouteObject[] = [
   move('shopping', () => '/'),

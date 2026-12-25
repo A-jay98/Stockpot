@@ -1,6 +1,6 @@
 package backup
 
-// The sealpost destination: a backup is exported as plain files into this
+// A backup is exported as plain files into this
 // app's sealpost spool, and sealpost compresses, encrypts and ships them,
 // then writes the outcome back under status/. The app holds no key or token.
 // Contract: https://github.com/a-jay98/sealpost/blob/master/docs/design.md
@@ -22,12 +22,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/a-jay98/stockpot/internal/buildinfo"
-)
-
-// Destinations of a run.
-const (
-	DestinationTelegram = "telegram"
-	DestinationSealpost = "sealpost"
 )
 
 // Files of an export.
@@ -84,7 +78,7 @@ func exportFile(ctx context.Context, path string, produce func(context.Context, 
 // runSpool makes one backup into the spool. It leaves the run 'shipping';
 // syncShipping records how sealpost got on.
 func (s *Service) runSpool(ctx context.Context, trigger string, jobID *int64) error {
-	id, err := startRun(ctx, s.d.Pool, DestinationSealpost, trigger, jobID, s.d.Now())
+	id, err := startRun(ctx, s.d.Pool, trigger, jobID, s.d.Now())
 	if err != nil {
 		return err
 	}

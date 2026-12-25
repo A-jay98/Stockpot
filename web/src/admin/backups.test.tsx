@@ -10,37 +10,24 @@ const backups: Backups = {
   time: '03:30',
   timezone: 'America/Toronto',
   nextRunAt: '2026-11-28T08:30:00Z',
-  keep: 14,
-  hasToken: true,
-  chatId: '-1001234567890',
-  hasRecipient: true,
-  recipient: 'age1abcdefghijklmnopqrstuvwxyz',
-  channel: { status: 'ok', botUsername: 'stockpot_bot' },
-  sealpost: false,
   runs: [
     {
       id: '3d6f0a2e-0000-4000-8000-000000000003',
       trigger: 'scheduled',
-      destination: 'telegram',
       status: 'failed',
       startedAt: '2026-11-27T08:30:00Z',
       sizeBytes: 0,
-      parts: 0,
-      error: 'upload failed: telegram sendDocument: 400 chat not found',
-      pruned: true,
+      error: 'sealpost: upload refused',
     },
     {
       id: '3d6f0a2e-0000-4000-8000-000000000002',
       trigger: 'manual',
-      destination: 'telegram',
       status: 'ok',
       startedAt: '2026-11-26T20:00:00Z',
       finishedAt: '2026-11-26T20:01:00Z',
       sizeBytes: 5_000_000,
-      parts: 3,
       appVersion: 'r12',
       schemaVersion: 4,
-      pruned: false,
     },
   ],
 }
@@ -67,14 +54,14 @@ const base: Record<string, Handler> = {
     jsonResponse({
       items: [
         {
-          key: 'backup.keep',
-          kind: 'int',
+          key: 'backup.time',
+          kind: 'string',
           scope: 'system',
-          description: 'How many backups to keep in the channel.',
+          description: 'Time of the nightly backup.',
           secret: false,
           isSet: false,
-          default: 14,
-          value: 14,
+          default: '03:30',
+          value: '03:30',
         },
         {
           key: 'log.level',
@@ -95,15 +82,12 @@ afterEach(() => vi.unstubAllGlobals())
 test('shows status, runs with a failure alert, and only backup settings', async () => {
   mockApi(base)
   renderApp('/admin/backups')
-  expect(await screen.findByRole('alert')).toHaveTextContent('chat not found')
-  expect(screen.getByRole('region', { name: 'Telegram channel' })).toHaveTextContent(
-    '@stockpot_bot',
-  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('upload refused')
   expect(screen.getByRole('region', { name: 'Schedule' })).toHaveTextContent('Nightly 03:30')
   const rows = within(screen.getByRole('table', { name: 'Backup runs' })).getAllByRole('row')
   expect(rows).toHaveLength(3) // header + 2
   expect(rows[2]).toHaveTextContent('r12')
-  expect(await screen.findByText('How many backups to keep in the channel.')).toBeInTheDocument()
+  expect(await screen.findByText('Time of the nightly backup.')).toBeInTheDocument()
   expect(screen.queryByText('Log level')).not.toBeInTheDocument()
 })
 
@@ -118,15 +102,13 @@ test('Back up now queues a run; disabled until configured', async () => {
   expect(calls).toContain('POST /v1/admin/backups/run')
 })
 
-test('Back up now is disabled while the channel is not configured', async () => {
+test('Back up now is disabled while no spool is configured', async () => {
   mockApi({
     ...base,
     'GET /v1/admin/backups': () =>
       jsonResponse({
         ...backups,
         configured: false,
-        hasToken: false,
-        channel: { status: 'not_configured', detail: 'No bot token set (telegram.bot_token).' },
         runs: [],
       }),
   })

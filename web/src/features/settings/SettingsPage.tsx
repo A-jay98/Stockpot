@@ -59,7 +59,7 @@ export function SettingsPage() {
           asChild
           leading={<Bell />}
           title="Notifications"
-          subtitle="Expiry digest, Telegram"
+          subtitle="Expiry digest, running low"
         >
           <Link to="/settings/notifications" />
         </ListItem>

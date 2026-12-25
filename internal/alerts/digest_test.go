@@ -56,27 +56,6 @@ func TestDigestDay(t *testing.T) {
 	}
 }
 
-func TestInQuietHours(t *testing.T) {
-	for _, tc := range []struct {
-		now, start, end string
-		quiet           bool
-	}{
-		{"2026-01-15T03:00:00Z", "22:00", "07:00", true},  // 22:00 EST, wraps midnight
-		{"2026-01-15T05:00:00Z", "22:00", "07:00", true},  // 00:00
-		{"2026-01-15T11:59:00Z", "22:00", "07:00", true},  // 06:59
-		{"2026-01-15T12:00:00Z", "22:00", "07:00", false}, // 07:00 (end is exclusive)
-		{"2026-01-15T14:00:00Z", "22:00", "07:00", false}, // 09:00
-		{"2026-01-15T02:59:00Z", "22:00", "07:00", false}, // 21:59
-		{"2026-01-15T19:00:00Z", "13:00", "15:00", true},  // 14:00, same-day window
-		{"2026-01-15T14:00:00Z", "13:00", "15:00", false}, // 09:00
-		{"2026-01-15T05:00:00Z", "07:00", "07:00", false}, // equal: off
-	} {
-		if got := InQuietHours(at(t, tc.now), tc.start, tc.end); got != tc.quiet {
-			t.Errorf("InQuietHours(%s, %s-%s) = %v", tc.now, tc.start, tc.end, got)
-		}
-	}
-}
-
 func date(s string) *time.Time {
 	t, _ := time.Parse(time.DateOnly, s)
 	return &t

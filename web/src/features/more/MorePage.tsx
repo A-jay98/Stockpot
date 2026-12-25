@@ -177,7 +177,7 @@ export function MorePage() {
       <Section
         label="App"
         rows={[
-          { icon: Bell, title: 'Alerts & Telegram', to: '/settings/notifications' },
+          { icon: Bell, title: 'Alerts', to: '/settings/notifications' },
           { icon: SlidersHorizontal, title: 'Settings', to: '/settings' },
           { icon: Sparkles, title: 'What’s new', to: '/settings/whats-new' },
           {

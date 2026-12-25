@@ -14,16 +14,14 @@ import (
 // skipped rather than sending a stale "good morning".
 const catchUp = 6 * time.Hour
 
-// maxListed caps each group in a message.
+// maxListed caps each group in the body.
 const maxListed = 8
 
 // Prefs are a user's resolved preferences (their own, else the system's).
 type Prefs struct {
 	DigestTime string // HH:MM
 	LeadDays   int
-	QuietStart string // HH:MM
-	QuietEnd   string // HH:MM
-	LowAlerts  bool   // include "Running low" in the digest
+	LowAlerts  bool // include "Running low" in the digest
 }
 
 func hm(s string) (h, m int) {
@@ -52,23 +50,6 @@ func DigestDay(now time.Time, digestTime string) (day string, due bool) {
 		}
 	}
 	return l.Format(time.DateOnly), false
-}
-
-// InQuietHours reports whether Telegram messages are held at now. The window
-// may wrap midnight; equal start and end mean no quiet hours.
-func InQuietHours(now time.Time, start, end string) bool {
-	if start == end {
-		return false
-	}
-	l := now.In(location())
-	t := l.Hour()*60 + l.Minute()
-	sh, sm := hm(start)
-	eh, em := hm(end)
-	s, e := sh*60+sm, eh*60+em
-	if s < e {
-		return t >= s && t < e
-	}
-	return t >= s || t < e
 }
 
 // Item is one stock item in a digest.
@@ -220,7 +201,7 @@ func group(b *strings.Builder, title string, items []Item) {
 	}
 }
 
-// Body is the plain-text list shown in the inbox and sent to Telegram.
+// Body is the plain-text list shown in the inbox.
 func (d Digest) Body() string {
 	var b strings.Builder
 	group(&b, "Expired", d.Expired)

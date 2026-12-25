@@ -54,7 +54,6 @@ import (
 	"github.com/a-jay98/stockpot/internal/shopping"
 	"github.com/a-jay98/stockpot/internal/storelogo"
 	"github.com/a-jay98/stockpot/internal/syncdb"
-	"github.com/a-jay98/stockpot/internal/telegram"
 )
 
 // shutdownTimeout bounds each shutdown stage (HTTP drain, job drain).
@@ -246,11 +245,8 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	go func() { access.Run(accessCtx); close(accessDone) }()
 	defer func() { stopAccess(); <-accessDone }()
 
-	// Telegram: one bot for backups (and alerts); the token is a live setting.
-	tg := telegram.New(func() string { return telegram.SettingBotToken.Get(store) },
-		telegram.WithHTTPClient(&http.Client{Transport: llmHTTPClient().Transport}))
 	backups := backup.NewService(backup.Deps{
-		Pool: pool, Settings: store, Telegram: tg, BlobDir: cfg.BlobDir, DatabaseURL: cfg.DatabaseURL,
+		Pool: pool, Settings: store, BlobDir: cfg.BlobDir, DatabaseURL: cfg.DatabaseURL,
 		SpoolDir: cfg.BackupSpoolDir,
 		SchemaVersion: func(ctx context.Context) (int64, error) {
 			v, err := schema.Versions(ctx)
@@ -258,7 +254,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		},
 	})
 
-	alertSvc := alerts.NewService(alerts.Deps{Pool: pool, Settings: store, Telegram: tg, PublicURL: publicURL(cfg)})
+	alertSvc := alerts.NewService(alerts.Deps{Pool: pool, Settings: store})
 
 	sweepers := []jobs.Sweeper{jobs.AppLogSweeper(pool)}
 	sweepers = append(sweepers, audit.Sweepers(pool)...)
@@ -360,7 +356,6 @@ func Serve(ctx context.Context, cfg config.Config) error {
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return store.Run(gctx) })
-	g.Go(func() error { return alertSvc.RunBot(gctx) })
 	g.Go(func() error {
 		// River's own context must outlive gctx so Stop can drain gracefully.
 		if err := jobClient.Start(context.WithoutCancel(gctx)); err != nil {

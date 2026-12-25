@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { jsonResponse, renderApp } from '../../test-utils'
-import type { Notification, Preferences, TelegramConnection } from './api'
+import type { Notification, Preferences } from './api'
 
 type Handler = (req: Request) => Response | Promise<Response>
 
@@ -60,67 +60,16 @@ const prefs: Preferences = {
   digestTime: '08:00',
   leadDays: 2,
   lowAlerts: true,
-  quietStart: '22:00',
-  quietEnd: '07:00',
-}
-const unlinked: TelegramConnection = {
-  available: true,
-  botUsername: 'stockpot_bot',
-  linked: false,
-  enabled: false,
 }
 
-test('connect Telegram opens the deep link and waits', async () => {
-  const open = vi.fn()
-  vi.stubGlobal('open', open)
-  mockApi({
-    'GET /v1/notifications': () => jsonResponse({ items: [], unread: 0 }),
-    'GET /v1/notifications/preferences': () => jsonResponse(prefs),
-    'GET /v1/notifications/telegram': () => jsonResponse(unlinked),
-    'POST /v1/notifications/telegram/link': () =>
-      jsonResponse(
-        {
-          url: 'https://t.me/stockpot_bot?start=abc',
-          expiresAt: new Date(Date.now() + 60_000).toISOString(),
-        },
-        201,
-      ),
-  })
-  renderApp('/settings/notifications')
-  await userEvent.click(await screen.findByRole('button', { name: 'Connect Telegram' }))
-  expect(open).toHaveBeenCalledWith(
-    'https://t.me/stockpot_bot?start=abc',
-    '_blank',
-    'noopener,noreferrer',
-  )
-  expect(await screen.findByText(/Waiting for you to press Start/)).toBeInTheDocument()
-})
-
-test('without a bot token the connect button is disabled and explains why', async () => {
-  mockApi({
-    'GET /v1/notifications': () => jsonResponse({ items: [], unread: 0 }),
-    'GET /v1/notifications/preferences': () => jsonResponse(prefs),
-    'GET /v1/notifications/telegram': () => jsonResponse({ ...unlinked, available: false }),
-  })
-  renderApp('/settings/notifications')
-  expect(await screen.findByText(/isn't set up on this server yet/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Connect Telegram' })).toBeDisabled()
-})
-
-test('a connected user can disconnect, and preferences save', async () => {
+test('preferences save, sending only what changed', async () => {
   const calls = mockApi({
     'GET /v1/notifications': () => jsonResponse({ items: [], unread: 0 }),
     'GET /v1/notifications/preferences': () => jsonResponse(prefs),
     'PUT /v1/notifications/preferences': (r) =>
       r.json().then((b) => jsonResponse({ ...prefs, ...b })),
-    'GET /v1/notifications/telegram': () =>
-      jsonResponse({ ...unlinked, linked: true, enabled: true, username: 'kim' }),
-    'DELETE /v1/notifications/telegram': () => new Response(null, { status: 204 }),
   })
   renderApp('/settings/notifications')
-  expect(await screen.findByText('Connected')).toBeInTheDocument()
-  expect(screen.getByText(/@kim/)).toBeInTheDocument()
-
   const days = await screen.findByLabelText(/Expiring soon means within/)
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await userEvent.clear(days)
@@ -133,22 +82,4 @@ test('a connected user can disconnect, and preferences save', async () => {
       lowAlerts: false,
     }),
   )
-
-  await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
-  await waitFor(() =>
-    expect(calls.some((c) => c.key === 'DELETE /v1/notifications/telegram')).toBe(true),
-  )
-})
-
-test('admin settings show the bot status', async () => {
-  mockApi({
-    'GET /v1/admin/settings': () => jsonResponse({ items: [] }),
-    'GET /v1/admin/telegram': () =>
-      jsonResponse({ status: 'ok', botUsername: 'stockpot_bot', linkedChats: 2, polling: true }),
-    'GET /v1/notifications': () => jsonResponse({ items: [], unread: 0 }),
-  })
-  renderApp('/admin/settings')
-  expect(await screen.findByText('@stockpot_bot')).toBeInTheDocument()
-  expect(screen.getByText('2 linked chats')).toBeInTheDocument()
-  expect(screen.getByText('Listening for messages')).toBeInTheDocument()
 })
