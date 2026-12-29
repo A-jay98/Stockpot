@@ -330,6 +330,23 @@ func TestCheckIntoInventory(t *testing.T) {
 	}
 }
 
+func TestTakeBackATick(t *testing.T) {
+	e := newEnv(t)
+	id := e.addItem(t, map[string]any{"text": "Bread"})
+	stock := uuid.New()
+	e.mustDo(t, "shopping.item.check", map[string]any{"id": id, "inventory": map[string]any{"stockItemId": stock}})
+	e.mustDo(t, "shopping.item.delete", map[string]any{"id": id})
+	back := map[string]any{"id": id, "stockItemId": stock}
+	e.mustDo(t, "shopping.item.take_back", back)
+	e.mustDo(t, "shopping.item.take_back", back) // a second time is a no-op
+	var live, purchases int
+	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM stock_item WHERE id = $1 AND deleted_at IS NULL`, stock).Scan(&live)
+	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM purchase WHERE shopping_item_id = $1`, id).Scan(&purchases)
+	if live != 0 || purchases != 0 {
+		t.Fatalf("after take back: %d stock, %d purchases", live, purchases)
+	}
+}
+
 func TestListAndItemLifecycle(t *testing.T) {
 	e := newEnv(t)
 	if r := e.do(t, "shopping.item.add", map[string]any{"id": uuid.New(), "listId": e.list}); r.Status != commands.StatusRejected {
