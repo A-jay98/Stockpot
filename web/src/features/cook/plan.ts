@@ -26,6 +26,8 @@ export type Take =
   | { kind: 'exact'; quantity: string }
   | { kind: 'portions'; portions: number }
   | { kind: 'level'; level: StockLevel | 'finished' }
+  /** An item with no amount recorded: used up or not. */
+  | { kind: 'whole'; finished: boolean }
 
 export type Suggestion = {
   take: Take
@@ -122,7 +124,8 @@ export function suggest(
   const scaled = need ? mul(need, ratio) : null
   switch (it.amountKind) {
     case 'exact': {
-      const have = it.quantity ?? '0'
+      const have = it.quantity
+      if (have == null) return { take: { kind: 'whole', finished: false }, needsAmount: false }
       const got =
         scaled && it.unit
           ? convert(scaled, lineUnit, it.unit, ...conversionSets(it, line, cat))
@@ -150,6 +153,7 @@ export function suggest(
 /** The item as it is after a take (null when it's all used): what the next line sees. */
 export function applyTake(it: StockItem, t: Take): StockItem | null {
   if (usesAll(it, t)) return null
+  if (t.kind === 'whole') return it
   if (t.kind === 'exact') return { ...it, quantity: sub(it.quantity ?? '0', t.quantity) }
   if (t.kind === 'portions') return { ...it, portions: (it.portions ?? 0) - t.portions }
   return t.level === 'finished' ? null : { ...it, level: t.level }
@@ -157,6 +161,7 @@ export function applyTake(it: StockItem, t: Take): StockItem | null {
 
 /** Whether a take uses everything the item has. */
 export function usesAll(it: StockItem, t: Take): boolean {
+  if (t.kind === 'whole') return t.finished
   if (t.kind === 'exact') return !!it.quantity && cmp(t.quantity, it.quantity) >= 0
   if (t.kind === 'portions') return t.portions >= (it.portions ?? 0)
   return t.level === 'finished'
@@ -164,7 +169,7 @@ export function usesAll(it: StockItem, t: Take): boolean {
 
 /** What stays in stock after a take ("500 g", "2 portions", "Half"), or null when it's all used. */
 export function leftAfter(it: StockItem, t: Take): string | null {
-  if (usesAll(it, t)) return null
+  if (usesAll(it, t) || t.kind === 'whole') return null
   if (t.kind === 'exact') {
     const left = sub(it.quantity ?? '0', t.quantity)
     return isZero(left) ? null : left

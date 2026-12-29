@@ -154,7 +154,7 @@ function Hero({
         </Badge>
       </div>
       <div className="flex flex-col gap-2.5 p-4">
-        <h2 className="m-0 font-display text-[22px] leading-[28px]">{title}</h2>
+        <h2 className="m-0 font-display text-[22px] leading-[28px] font-bold">{title}</h2>
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
           <NeedChip lines={lines} light={!found?.recipe} />
           <span>{meta.join(' · ')}</span>

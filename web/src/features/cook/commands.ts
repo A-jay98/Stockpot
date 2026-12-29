@@ -143,6 +143,9 @@ async function applyUse(
     rec.finished = isZero(left)
     next = rec.finished ? null : { ...it, quantity: left }
     ev.delta = `-${taken}`
+  } else if (it.amountKind === 'exact') {
+    // No amount recorded: it can only be used up.
+    if (u.finished) next = null
   } else if (it.amountKind === 'portions' && it.portions != null) {
     const taken = u.finished ? it.portions : Math.min(u.portions ?? 0, it.portions)
     rec.portions = taken

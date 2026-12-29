@@ -230,6 +230,18 @@ describe('plan', () => {
   })
 })
 
+describe('an item with no amount', () => {
+  const it0 = item('s', 'p', { amountKind: 'exact', quantity: null, unit: null })
+  test('can only be left or finished', () => {
+    const left = { kind: 'whole', finished: false } as const
+    const done = { kind: 'whole', finished: true } as const
+    expect(applyTake(it0, left)).toBe(it0)
+    expect(usesAll(it0, left)).toBe(false)
+    expect(applyTake(it0, done)).toBeNull()
+    expect(usesAll(it0, done)).toBe(true)
+  })
+})
+
 describe('reducers', () => {
   const db = new StockpotDB('cook-test')
   const location = (id: string, kind: Location['kind']): Location => ({

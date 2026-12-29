@@ -540,6 +540,9 @@ func (h *handlers) consume(ctx context.Context, tx pgx.Tx, p StockConsume) error
 	}
 	switch it.Kind {
 	case "exact":
+		if it.Quantity == nil {
+			return commands.Invalid("this item has no amount; use it up instead")
+		}
 		if p.Quantity == nil || p.Portions != nil {
 			return commands.Invalid("consume a quantity from an exact amount")
 		}
@@ -547,8 +550,8 @@ func (h *handlers) consume(ctx context.Context, tx pgx.Tx, p StockConsume) error
 		if err != nil || isZero(q) {
 			return commands.Invalid("quantity must be above zero")
 		}
-		if p.Unit != nil && *p.Unit != *it.Unit {
-			return commands.Invalid("unit must be %s", *it.Unit)
+		if err := sameUnit(p.Unit, it.Unit); err != nil {
+			return err
 		}
 		p.Quantity = &q
 	case "portions":
@@ -563,6 +566,19 @@ func (h *handlers) consume(ctx context.Context, tx pgx.Tx, p StockConsume) error
 		return err
 	}
 	return writeEvent(ctx, tx, hh, event{ID: p.EventID, Item: p.ID, Kind: "consume", Delta: delta(true, t.Quantity, t.Portions), Unit: it.Unit, From: it.LocationID, Reason: p.Reason})
+}
+
+// sameUnit rejects a unit other than the item's.
+func sameUnit(got, has *string) error {
+	switch {
+	case got == nil:
+		return nil
+	case has == nil:
+		return commands.Invalid("this item has no unit")
+	case *got != *has:
+		return commands.Invalid("unit must be %s", *has)
+	}
+	return nil
 }
 
 // taken is what a consume took from an exact or portions item.
@@ -580,6 +596,11 @@ func take(ctx context.Context, tx pgx.Tx, it *item, qty *string, portions *int, 
 	var err error
 	switch it.Kind {
 	case "exact":
+		if it.Quantity == nil {
+			// No amount recorded: it can only be used up.
+			t.Finished = all
+			break
+		}
 		want := *it.Quantity
 		if !all {
 			want = *qty
@@ -623,6 +644,9 @@ func (h *handlers) restock(ctx context.Context, tx pgx.Tx, p StockRestock) error
 	ev := event{ID: p.EventID, Item: p.ID, Kind: "adjust", Unit: it.Unit, To: it.LocationID}
 	switch it.Kind {
 	case "exact":
+		if it.Quantity == nil {
+			return commands.Invalid("this item has no amount; set one first")
+		}
 		if p.Quantity == nil || p.Portions != nil {
 			return commands.Invalid("restock a quantity onto an exact amount")
 		}
@@ -630,8 +654,8 @@ func (h *handlers) restock(ctx context.Context, tx pgx.Tx, p StockRestock) error
 		if err != nil || isZero(q) {
 			return commands.Invalid("quantity must be above zero")
 		}
-		if p.Unit != nil && *p.Unit != *it.Unit {
-			return commands.Invalid("unit must be %s", *it.Unit)
+		if err := sameUnit(p.Unit, it.Unit); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_item SET quantity = quantity + $2::text::numeric WHERE id = $1`, p.ID, q); err != nil {
 			return err
@@ -673,7 +697,7 @@ func (h *handlers) adjust(ctx context.Context, tx pgx.Tx, p StockAdjust) error {
 	ev := event{ID: p.EventID, Item: p.ID, Kind: "adjust", Unit: it.Unit}
 	var zero bool
 	if it.Kind == "exact" {
-		if err := tx.QueryRow(ctx, `SELECT ($1::text::numeric - $2::text::numeric)::text`, *next.Quantity, *it.Quantity).Scan(&ev.Delta); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT ($1::text::numeric - $2::text::numeric)::text`, *next.Quantity, it.Quantity).Scan(&ev.Delta); err != nil {
 			return err
 		}
 		zero = isZero(*next.Quantity)

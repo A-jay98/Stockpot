@@ -412,3 +412,16 @@ func TestGlobalWaitsWhenAdminChangedItAfterTheReport(t *testing.T) {
 		t.Fatalf("status %s", e.status(t, id))
 	}
 }
+
+func TestSubmitOnStockItem(t *testing.T) {
+	e := newEnv(t, nil, 10)
+	_, product := e.item(t, "Salt", "salt", "g", nil)
+	id := uuid.New()
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO stock_item (id, household_id, product_id, amount_kind, quantity, unit)
+		SELECT $1, household_id, id, 'exact', 5, 'g' FROM product WHERE id = $2`, id, product); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Submit(e.ctx, reports.Input{Kind: reports.KindWrongUnit, Source: reports.SourceStockItem, SubjectID: id, Suggested: "kg"}); err != nil {
+		t.Fatal(err)
+	}
+}
