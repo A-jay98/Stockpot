@@ -1,4 +1,5 @@
 import { v5 } from 'uuid'
+import type { CommandPayloads } from '../../offline/commands'
 import type { StockpotDB } from '../../offline/db'
 import { applyReducer, registerReducer } from '../../offline/reducers'
 import type { CookSession, StockEvent, StockItem } from '../../offline/replica'
@@ -104,7 +105,7 @@ type Use = {
 async function applyUse(
   db: StockpotDB,
   session: string,
-  recipeId: string,
+  recipeId: string | undefined,
   u: Use,
   prior: CookUseRecord | undefined,
   clientTime: string,
@@ -202,15 +203,19 @@ async function untouchedSince(db: StockpotDB, itemId: string, eventId: string, s
   )
 }
 
-/** The recipe's leftover product: the existing one, else a new one under `want`. */
+/** The leftover product of a recipe or meal: the existing one, else a new one under `want`. */
 async function ensureLeftover(
   db: StockpotDB,
-  recipeId: string,
+  owner: { recipeId: string } | { mealId: string },
   title: string,
   want: string,
   clientTime: string,
 ): Promise<string> {
-  const existing = await db.product.filter((p) => p.recipeId === recipeId).first()
+  const existing = await db.product
+    .filter((p) =>
+      'recipeId' in owner ? p.recipeId === owner.recipeId : p.mealId === owner.mealId,
+    )
+    .first()
   if (existing) return existing.id
   const leftovers = await db.category.filter((c) => c.slug === 'leftovers').first()
   await applyReducer(
@@ -225,8 +230,57 @@ async function ensureLeftover(
   )
   const p = await db.product.get(want)
   if (p)
-    await db.product.put({ ...p, recipeId, enrichState: 'skipped', defaultLocationKind: 'fridge' })
+    await db.product.put({
+      ...p,
+      ...owner,
+      enrichState: 'skipped',
+      defaultLocationKind: 'fridge',
+    })
   return want
+}
+
+/** The leftover portions of a cook, as stock of its leftover product. */
+async function storePortions(
+  db: StockpotDB,
+  session: string,
+  productId: string,
+  store: CommandPayloads['recipe.cook']['store'],
+  cookedOn: string,
+  clientTime: string,
+): Promise<CookStoreRecord[]> {
+  const stored: CookStoreRecord[] = []
+  for (const s of store) {
+    if (!(await db.stock_item.get(s.stockItemId))) {
+      await applyReducer(
+        db,
+        'inventory.stock.add',
+        {
+          id: s.stockItemId,
+          eventId: s.eventId,
+          productId,
+          locationId: s.locationId,
+          amountKind: 'portions',
+          portions: s.portions,
+          source: 'cook',
+          on: cookedOn,
+        },
+        clientTime,
+      )
+      const it = await db.stock_item.get(s.stockItemId)
+      if (it) await db.stock_item.put({ ...it, cookSessionId: session })
+      const ev = await db.stock_event.get(s.eventId)
+      if (ev) await db.stock_event.put({ ...ev, cookSessionId: session })
+    }
+    const it = await db.stock_item.get(s.stockItemId)
+    stored.push({
+      location_id: s.locationId,
+      portions: s.portions,
+      stock_item_id: s.stockItemId,
+      event_id: s.eventId,
+      expires_on: it?.expiresOn ?? undefined,
+    })
+  }
+  return stored
 }
 
 /** "Leftover chicken curry" (the server adds " (2)" when that name is taken). */
@@ -268,47 +322,17 @@ registerReducer(
     for (const u of p.uses) {
       uses.push(await applyUse(db, p.id, p.recipeId, u, priorUses.get(u.eventId), clientTime))
     }
-    const stored: CookStoreRecord[] = []
+    let stored: CookStoreRecord[] = []
     let leftoverProductId: string | null = prev?.leftoverProductId ?? null
     if (p.store.length > 0 && p.leftoverProductId) {
       leftoverProductId = await ensureLeftover(
         db,
-        recipe.id,
+        { recipeId: recipe.id },
         recipe.title,
         p.leftoverProductId,
         clientTime,
       )
-      for (const s of p.store) {
-        if (!(await db.stock_item.get(s.stockItemId))) {
-          await applyReducer(
-            db,
-            'inventory.stock.add',
-            {
-              id: s.stockItemId,
-              eventId: s.eventId,
-              productId: leftoverProductId,
-              locationId: s.locationId,
-              amountKind: 'portions',
-              portions: s.portions,
-              source: 'cook',
-              on: p.cookedOn,
-            },
-            clientTime,
-          )
-          const it = await db.stock_item.get(s.stockItemId)
-          if (it) await db.stock_item.put({ ...it, cookSessionId: p.id })
-          const ev = await db.stock_event.get(s.eventId)
-          if (ev) await db.stock_event.put({ ...ev, cookSessionId: p.id })
-        }
-        const it = await db.stock_item.get(s.stockItemId)
-        stored.push({
-          location_id: s.locationId,
-          portions: s.portions,
-          stock_item_id: s.stockItemId,
-          event_id: s.eventId,
-          expires_on: it?.expiresOn ?? undefined,
-        })
-      }
+      stored = await storePortions(db, p.id, leftoverProductId, p.store, p.cookedOn, clientTime)
     }
     for (const ph of p.photos ?? []) {
       await applyReducer(
@@ -327,6 +351,7 @@ registerReducer(
     const session: CookSession = {
       ...(prev ?? (await base(db, p.id, clientTime))),
       recipeId: p.recipeId,
+      planEntryId: p.planEntryId ?? null,
       versionId: p.versionId,
       cookedOn: p.cookedOn,
       cookedBy: prev?.cookedBy ?? null,
@@ -343,6 +368,47 @@ registerReducer(
   },
   { blobs: (p) => (p.photos ?? []).map((x) => x.blobRef) },
 )
+
+registerReducer('meal.cook', async (db, p, { clientTime }) => {
+  const meal = await db.meal.get(p.mealId)
+  if (!meal) return
+  const prev = await db.cook_session.get(p.id)
+  if (prev?.undoneAt) return
+  const priorUses = new Map(((prev?.uses ?? []) as CookUseRecord[]).map((u) => [u.event_id, u]))
+  const uses: CookUseRecord[] = []
+  for (const f of p.finished) {
+    const use = { ...f, finished: true }
+    uses.push(await applyUse(db, p.id, undefined, use, priorUses.get(f.eventId), clientTime))
+  }
+  let stored: CookStoreRecord[] = []
+  let leftoverProductId: string | null = prev?.leftoverProductId ?? null
+  if (p.store.length > 0 && p.leftoverProductId) {
+    leftoverProductId = await ensureLeftover(
+      db,
+      { mealId: meal.id },
+      meal.name,
+      p.leftoverProductId,
+      clientTime,
+    )
+    stored = await storePortions(db, p.id, leftoverProductId, p.store, p.cookedOn, clientTime)
+  }
+  await db.cook_session.put({
+    ...(prev ?? (await base(db, p.id, clientTime))),
+    recipeId: null,
+    mealId: meal.id,
+    planEntryId: p.planEntryId ?? null,
+    versionId: null,
+    cookedOn: p.cookedOn,
+    cookedBy: prev?.cookedBy ?? null,
+    portionsMade: p.portionsMade,
+    stored,
+    uses,
+    subs: [],
+    leftoverProductId,
+    note: null,
+    undoneAt: null,
+  })
+})
 
 registerReducer('recipe.cook.undo', async (db, p, { clientTime }) => {
   const s = await db.cook_session.get(p.id)
