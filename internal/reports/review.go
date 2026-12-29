@@ -163,7 +163,15 @@ func (s *Service) reviewBatch(ctx context.Context, items []openReport, r *RunRes
 		})
 	}
 	body, _ := json.Marshal(prompt)
+	names := map[string]string{} // by ref, for the LLM log
+	question := make([]string, 0, len(prompt.Items))
+	for _, it := range prompt.Items {
+		names[it.Ref] = it.Item
+		question = append(question, it.Item+": "+strings.ReplaceAll(it.Kind, "_", " "))
+	}
 	resp, err := s.d.LLM.Complete(ctx, llm.Request{
+		Ask:        "Is this problem report right?\n" + strings.Join(question, "\n"),
+		Names:      names,
 		Feature:    llm.Feature{Name: "report_review"},
 		Priority:   llm.Background,
 		Schema:     reviewSchema,
@@ -190,6 +198,7 @@ func (s *Service) reviewBatch(ctx context.Context, items []openReport, r *RunRes
 	for i, it := range items {
 		a, ok := answers[fmt.Sprintf("r%d", i+1)]
 		if !ok || !a.valid(it.kind) {
+			resp.Log.Note(ctx, llm.LogNote{Text: names[fmt.Sprintf("r%d", i+1)] + ": not used, the answer was missing or invalid"})
 			s.fail(ctx, it.id, r)
 			continue
 		}

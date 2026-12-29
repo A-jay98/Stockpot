@@ -72,6 +72,7 @@ var guessSchema = json.RawMessage(`{"type":"object","additionalProperties":false
 func (f *Finder) guess(ctx context.Context, name, region string) (Guess, error) {
 	in, _ := json.Marshal(map[string]string{"store": name, "region": region})
 	resp, err := f.LLM.Complete(ctx, llm.Request{
+		Ask:        fmt.Sprintf("Which store is %q?", name),
 		Feature:    llm.Feature{Name: "store_logo", CacheTTL: cacheTTL},
 		Priority:   llm.Background,
 		Schema:     guessSchema,

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -666,5 +667,26 @@ func TestEnrichAddsForOneFamilyUntilApproved(t *testing.T) {
 	}
 	if !resolves(other) {
 		t.Fatal("approved ingredient does not reach the other family")
+	}
+}
+
+func TestEnrichLogsWhyAnAnswerWasNotUsed(t *testing.T) {
+	e := newEnrichEnv(t, map[string]map[string]any{
+		"Pigs in a blanket": {"new_ingredient": map[string]any{"name": "Pigs in a blanket", "plural": "", "parent_slug": "no-such-thing", "category_slug": "", "aliases": []string{}}},
+	}, 0)
+	pigs := e.product(t, "Pigs in a blanket")
+	if e.row(t, pigs).state != "pending" {
+		t.Fatal("the rules matched it")
+	}
+	if err := e.en.Run(t.Context(), catalog.TriggerManual, nil); err != nil {
+		t.Fatal(err)
+	}
+	var ask, notes string
+	var problem bool
+	if err := e.pool.QueryRow(t.Context(), `SELECT ask, notes::text, problem FROM llm_log ORDER BY id LIMIT 1`).Scan(&ask, &notes, &problem); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ask, "Pigs in a blanket") || !strings.Contains(notes, "Pigs in a blanket: not used") || !problem {
+		t.Fatalf("ask %q, notes %s, problem %v", ask, notes, problem)
 	}
 }

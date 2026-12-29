@@ -87,6 +87,7 @@ func request(v version, turns []turn, cooks []cookNote, text string) llm.Request
 	}
 	msgs = append(msgs, llm.Message{Role: llm.RoleUser, Text: text})
 	return llm.Request{
+		Ask:        c.Title + ":\n" + text,
 		Feature:    Feature,
 		Messages:   msgs,
 		Schema:     schema,

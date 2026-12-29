@@ -1,5 +1,6 @@
 import { Sparkles } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError } from '../api/problem'
 import { Badge, type BadgeProps, Button, Input, toast } from '../ui'
 import { type Setting, useSettings } from './api'
@@ -319,7 +320,12 @@ export function CatalogPage() {
                 {c.review.map((p) => (
                   <tr key={p.id}>
                     <td>
-                      {p.name}
+                      <Link
+                        to={`/admin/llm-log?q=${encodeURIComponent(p.name)}`}
+                        title="What the LLM was asked and answered"
+                      >
+                        {p.name}
+                      </Link>
                       {p.brand && <span className="text-ink-muted"> · {p.brand}</span>}
                     </td>
                     <td>{p.household}</td>

@@ -85,6 +85,10 @@ test('shows the queue, deferred runs and the review lists', async () => {
     /Kumquat.*کامکوات.*Citrus.*niche.*Persian/,
   )
   expect(screen.getByRole('table', { name: 'Products to review' })).toHaveTextContent('80%')
+  expect(screen.getByRole('link', { name: 'Zorbo fruit' })).toHaveAttribute(
+    'href',
+    '/admin/llm-log?q=Zorbo%20fruit',
+  )
 })
 
 test('Run now, Retry failed, make global and merge call the API', async () => {

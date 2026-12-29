@@ -612,11 +612,12 @@ func (s *Service) parseReel(ctx context.Context, text string, frames []string, p
 			msg.Images = append(msg.Images, llm.Image{Ref: blob.Ref(f), MIME: "image/jpeg"})
 		}
 		resp, err := s.complete(ctx, StepParse, llm.Request{
+			Ask:     fmt.Sprintf("Read the recipe in this reel (%d frames):\n%s", len(frames), truncate(text, maxAskText)),
 			Feature: FeatureReel, Schema: parseSchema, SchemaName: "recipe", Priority: prio, MaxTokens: 6144,
 			Messages: []llm.Message{{Role: llm.RoleSystem, Text: reelSystem}, msg},
 		})
 		if err == nil {
-			return decodeParsed(resp.JSON, "reel")
+			return parsedReply(ctx, resp, "reel")
 		}
 		if ctx.Err() != nil {
 			return nil, err
@@ -743,6 +744,7 @@ func (s *Service) transcribeReel(ctx context.Context, r row, reel Reel, caption 
 		for _, it := range audios {
 			var t llm.Transcription
 			t, err = s.d.LLM.Transcribe(ctx, llm.TranscribeRequest{
+				Ask:     "Write down what is said in this reel:\n" + truncate(reel.Title, 200),
 				Feature: FeatureTranscribe, Audio: it.Audio, Filename: "audio.m4a", MIME: "audio/mp4",
 				Prompt: truncate(reel.Title, 200), Priority: prio,
 			})

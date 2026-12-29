@@ -1616,6 +1616,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/llm/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What features asked the LLM and what came back, newest first
+         * @description One entry per request, including those no provider took. Kept for
+         *     `retention.llm_log_days`. `before` pages to older entries.
+         */
+        get: operations["listLLMLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/llm/log/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One logged LLM request with its full prompt and raw bodies */
+        get: operations["getLLMLogEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/llm/test": {
         parameters: {
             query?: never;
@@ -3161,6 +3199,94 @@ export interface components {
         LLMUsage: {
             tz: string;
             rows: components["schemas"]["LLMUsageRow"][];
+        };
+        LLMLogEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            time: string;
+            feature: string;
+            /** @description The question in plain words. */
+            ask: string;
+            /** @enum {string} */
+            status: "ok" | "bad_output" | "unavailable" | "deferred" | "cancelled" | "error";
+            /** @description It failed, or the feature could not use (part of) the reply. */
+            problem: boolean;
+            /** @description Who gave the reply shown. */
+            provider?: string;
+            model?: string;
+            cached: boolean;
+            background: boolean;
+            /** Format: uuid */
+            userId?: string;
+            userName?: string;
+            /** Format: uuid */
+            householdId?: string;
+            /** @description API request it belongs to, for the system logs. */
+            requestId?: string;
+            /** @description All attempts together. */
+            latencyMs: number;
+            tokensIn: number;
+            tokensOut: number;
+            error?: string;
+            /** @description The reply: a JSON document or text. The last unusable one when it failed. */
+            reply?: string;
+            /** @description What the feature did with the reply. */
+            notes: components["schemas"]["LLMLogNote"][];
+            /** @description What the refs in the prompt and reply stand for. */
+            names: {
+                [key: string]: string;
+            };
+            /** @description Providers tried or skipped, in order. */
+            attempts: components["schemas"]["LLMLogAttempt"][];
+        };
+        LLMLogNote: {
+            ok: boolean;
+            text: string;
+        };
+        LLMLogAttempt: {
+            provider: string;
+            model?: string;
+            /** @enum {string} */
+            status: "ok" | "quota" | "bad_output" | "rejected" | "error" | "skipped";
+            error?: string;
+            /** Format: int64 */
+            latencyMs: number;
+            tokensIn: number;
+            tokensOut: number;
+        };
+        LLMLogPage: {
+            items: components["schemas"]["LLMLogEntry"][];
+            /**
+             * Format: int64
+             * @description Pass as `before` for older entries; absent on the last page.
+             */
+            nextBefore?: number;
+        };
+        LLMLogMessage: {
+            /** @description system, user or assistant. */
+            role: string;
+            text: string;
+            /** @description How many pictures were attached. */
+            images: number;
+        };
+        /** @description HTTP bodies of one attempt; pictures and audio are replaced by their size. */
+        LLMLogBodies: {
+            request?: string;
+            response?: string;
+        };
+        LLMLogDetail: {
+            entry: components["schemas"]["LLMLogEntry"];
+            messages: components["schemas"]["LLMLogMessage"][];
+            /** @description JSON Schema the reply had to match. */
+            schema?: unknown;
+            schemaName?: string;
+            maxTokens?: number;
+            /** Format: double */
+            temperature?: number;
+            pinnedProvider?: string;
+            /** @description One per attempt, in the same order. */
+            bodies: components["schemas"]["LLMLogBodies"][];
         };
         LLMTestRequest: {
             prompt: string;
@@ -7501,6 +7627,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LLMUsage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLLMLog: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive text in the question, reply, error or notes. */
+                q?: string;
+                /** @description Also look for q in the full prompts and raw bodies. */
+                deep?: boolean;
+                feature?: string;
+                /** @description Only requests that failed or whose reply was not used. */
+                problems?: boolean;
+                /** @description Only entries with a smaller id (`nextBefore` of the previous page). */
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the log */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMLogPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLLMLogEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMLogDetail"];
                 };
             };
             default: components["responses"]["Problem"];

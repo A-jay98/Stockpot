@@ -234,6 +234,13 @@ var (
 		Validate:    settings.Between(7, 3650),
 		Description: "Days to keep LLM call metering rows.",
 	})
+	// SettingLogDays is how long llm_log rows are kept.
+	SettingLogDays = settings.Define(settings.Def[int]{
+		Key:         "retention.llm_log_days",
+		Default:     30,
+		Validate:    settings.Between(1, 365),
+		Description: "Days to keep the LLM log: every question, prompt and reply, as shown in Admin → LLM log.",
+	})
 )
 
 func usageLocation(s *settings.Store) *time.Location {

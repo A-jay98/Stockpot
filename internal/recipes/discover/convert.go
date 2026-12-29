@@ -147,7 +147,7 @@ func (s *Service) convertSome(ctx context.Context, sources []string, calls int) 
 		for _, r := range batch {
 			seen = append(seen, r.id)
 		}
-		answers, err := s.ask(ctx, batch, slugs)
+		answers, log, err := s.ask(ctx, batch, slugs)
 		if errors.Is(err, llm.ErrUnavailable) {
 			return nil
 		}
@@ -155,7 +155,7 @@ func (s *Service) convertSome(ctx context.Context, sources []string, calls int) 
 			return err
 		}
 		for i, r := range batch {
-			if err := s.apply(ctx, r, answers[ref(i)], slugs); err != nil {
+			if err := s.apply(ctx, r, answers[ref(i)], slugs, log); err != nil {
 				return err
 			}
 		}
@@ -221,7 +221,7 @@ func (s *Service) unconverted(ctx context.Context, sources []string, seen []uuid
 }
 
 // ask returns the answers by ref; a recipe may be missing.
-func (s *Service) ask(ctx context.Context, batch []source, slugs map[string]uuid.UUID) (map[string]conversion, error) {
+func (s *Service) ask(ctx context.Context, batch []source, slugs map[string]uuid.UUID) (map[string]conversion, llm.LogRef, error) {
 	type ingredient struct {
 		N    int    `json:"n"`
 		Text string `json:"text"`
@@ -249,26 +249,34 @@ func (s *Service) ask(ctx context.Context, batch []source, slugs map[string]uuid
 	}
 	body, err := json.Marshal(in)
 	if err != nil {
-		return nil, err
+		return nil, llm.LogRef{}, err
+	}
+	names := map[string]string{} // by ref, for the LLM log
+	question := make([]string, 0, len(in.Recipes))
+	for _, r := range in.Recipes {
+		names[r.Ref] = r.Title
+		question = append(question, r.Title)
 	}
 	resp, err := s.d.LLM.Complete(ctx, llm.Request{
+		Ask:     "Put this recipe in our format:\n" + strings.Join(question, "\n"),
+		Names:   names,
 		Feature: FeatureConvert, Priority: llm.Background, Schema: convertSchema, SchemaName: "recipes", MaxTokens: 6144,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: convertSystem}, {Role: llm.RoleUser, Text: string(body)}},
 	})
 	if err != nil {
-		return nil, err
+		return nil, llm.LogRef{}, err
 	}
 	var reply struct {
 		Recipes []conversion `json:"recipes"`
 	}
 	if err := json.Unmarshal(resp.JSON, &reply); err != nil {
-		return nil, fmt.Errorf("%w: %w", llm.ErrBadOutput, err)
+		return nil, resp.Log, fmt.Errorf("%w: %w", llm.ErrBadOutput, err)
 	}
 	out := map[string]conversion{}
 	for _, c := range reply.Recipes {
 		out[c.Ref] = c
 	}
-	return out, nil
+	return out, resp.Log, nil
 }
 
 func sortedKeys(m map[string]uuid.UUID) []string {
@@ -281,10 +289,11 @@ func sortedKeys(m map[string]uuid.UUID) []string {
 }
 
 // apply stores c for r, or counts a failed attempt when it isn't usable.
-func (s *Service) apply(ctx context.Context, r source, c conversion, slugs map[string]uuid.UUID) error {
+func (s *Service) apply(ctx context.Context, r source, c conversion, slugs map[string]uuid.UUID, log llm.LogRef) error {
 	ls, steps, err := c.merge(r, slugs)
 	if err != nil {
 		s.d.Logger.WarnContext(ctx, "discover: conversion not usable", "recipe", r.id, "err", err)
+		log.Note(ctx, llm.LogNote{Text: r.title + ": not used, " + err.Error()})
 		_, err := s.d.Pool.Exec(ctx, `UPDATE discover_recipe SET convert_attempts = convert_attempts + 1 WHERE id = $1`, r.id)
 		return err
 	}

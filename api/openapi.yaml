@@ -1957,6 +1957,83 @@ paths:
                 $ref: "#/components/schemas/LLMUsage"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/admin/llm/log:
+    get:
+      operationId: listLLMLog
+      summary: What features asked the LLM and what came back, newest first
+      description: |
+        One entry per request, including those no provider took. Kept for
+        `retention.llm_log_days`. `before` pages to older entries.
+      tags: [llm]
+      x-roles: [admin]
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive text in the question, reply, error or notes.
+          schema:
+            type: string
+            maxLength: 200
+        - name: deep
+          in: query
+          description: Also look for q in the full prompts and raw bodies.
+          schema:
+            type: boolean
+        - name: feature
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: problems
+          in: query
+          description: Only requests that failed or whose reply was not used.
+          schema:
+            type: boolean
+        - name: before
+          in: query
+          description: Only entries with a smaller id (`nextBefore` of the previous page).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        "200":
+          description: A page of the log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMLogPage"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/llm/log/{id}:
+    get:
+      operationId: getLLMLogEntry
+      summary: One logged LLM request with its full prompt and raw bodies
+      tags: [llm]
+      x-roles: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: The request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMLogDetail"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/admin/llm/test:
     post:
       operationId: testLLMPrompt
@@ -4637,6 +4714,160 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LLMUsageRow"
+    LLMLogEntry:
+      type: object
+      required: [id, time, feature, ask, status, problem, cached, background, latencyMs, tokensIn, tokensOut, notes, names, attempts]
+      properties:
+        id:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+        feature:
+          type: string
+        ask:
+          type: string
+          description: The question in plain words.
+        status:
+          type: string
+          enum: [ok, bad_output, unavailable, deferred, cancelled, error]
+        problem:
+          type: boolean
+          description: "It failed, or the feature could not use (part of) the reply."
+        provider:
+          type: string
+          description: Who gave the reply shown.
+        model:
+          type: string
+        cached:
+          type: boolean
+        background:
+          type: boolean
+        userId:
+          type: string
+          format: uuid
+        userName:
+          type: string
+        householdId:
+          type: string
+          format: uuid
+        requestId:
+          type: string
+          description: "API request it belongs to, for the system logs."
+        latencyMs:
+          type: integer
+          description: All attempts together.
+        tokensIn:
+          type: integer
+        tokensOut:
+          type: integer
+        error:
+          type: string
+        reply:
+          type: string
+          description: "The reply: a JSON document or text. The last unusable one when it failed."
+        notes:
+          type: array
+          description: What the feature did with the reply.
+          items:
+            $ref: "#/components/schemas/LLMLogNote"
+        names:
+          type: object
+          description: What the refs in the prompt and reply stand for.
+          additionalProperties:
+            type: string
+        attempts:
+          type: array
+          description: Providers tried or skipped, in order.
+          items:
+            $ref: "#/components/schemas/LLMLogAttempt"
+    LLMLogNote:
+      type: object
+      required: [ok, text]
+      properties:
+        ok:
+          type: boolean
+        text:
+          type: string
+    LLMLogAttempt:
+      type: object
+      required: [provider, status, latencyMs, tokensIn, tokensOut]
+      properties:
+        provider:
+          type: string
+        model:
+          type: string
+        status:
+          type: string
+          enum: [ok, quota, bad_output, rejected, error, skipped]
+        error:
+          type: string
+        latencyMs:
+          type: integer
+          format: int64
+        tokensIn:
+          type: integer
+        tokensOut:
+          type: integer
+    LLMLogPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMLogEntry"
+        nextBefore:
+          type: integer
+          format: int64
+          description: Pass as `before` for older entries; absent on the last page.
+    LLMLogMessage:
+      type: object
+      required: [role, text, images]
+      properties:
+        role:
+          type: string
+          description: system, user or assistant.
+        text:
+          type: string
+        images:
+          type: integer
+          description: How many pictures were attached.
+    LLMLogBodies:
+      type: object
+      description: HTTP bodies of one attempt; pictures and audio are replaced by their size.
+      properties:
+        request:
+          type: string
+        response:
+          type: string
+    LLMLogDetail:
+      type: object
+      required: [entry, messages, bodies]
+      properties:
+        entry:
+          $ref: "#/components/schemas/LLMLogEntry"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMLogMessage"
+        schema:
+          description: JSON Schema the reply had to match.
+        schemaName:
+          type: string
+        maxTokens:
+          type: integer
+        temperature:
+          type: number
+          format: double
+        pinnedProvider:
+          type: string
+        bodies:
+          type: array
+          description: One per attempt, in the same order.
+          items:
+            $ref: "#/components/schemas/LLMLogBodies"
     LLMTestRequest:
       type: object
       required: [prompt]

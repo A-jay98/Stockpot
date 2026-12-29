@@ -337,6 +337,9 @@ func (s *Service) Post(ctx context.Context, hh, user, recipe uuid.UUID, text str
 		return nil, fmt.Errorf("%w: empty reply", llm.ErrBadOutput)
 	}
 	prop, propErr := merge(v, r.Proposal)
+	if propErr != nil {
+		resp.Log.Note(ctx, llm.LogNote{Text: "Proposed version not used: " + *propErr})
+	}
 
 	userMsg := Message{ID: uuid.Must(uuid.NewV7()), Role: RoleUser, Text: text, State: StateNone, UserID: &user}
 	aiMsg := Message{ID: uuid.Must(uuid.NewV7()), Role: RoleAssistant, Text: r.Reply, Proposal: prop, State: StateNone, ProposalError: propErr}

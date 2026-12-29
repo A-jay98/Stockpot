@@ -218,6 +218,35 @@ export function useLLMKey() {
   })
 }
 
+export type LLMLogEntry = S['LLMLogEntry']
+export type LLMLogDetail = S['LLMLogDetail']
+export type LLMLogFilters = { q?: string; deep?: boolean; feature?: string; problems?: boolean }
+
+/** What features asked the LLM and got back, newest first. */
+export function useLLMLog(filters: LLMLogFilters) {
+  return useInfiniteQuery({
+    queryKey: [...llmKeys.all, 'log', filters],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/v1/admin/llm/log', { params: { query: { ...filters, before: pageParam } } }),
+      ),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextBefore,
+    placeholderData: keepPreviousData,
+    // Older pages don't change; only watch while the newest one is all there is.
+    refetchInterval: (q) => ((q.state.data?.pages.length ?? 1) > 1 ? false : 10_000),
+  })
+}
+
+export function useLLMLogEntry(id: number | null) {
+  return useQuery({
+    queryKey: [...llmKeys.all, 'log-entry', id],
+    queryFn: () =>
+      unwrap(api.GET('/v1/admin/llm/log/{id}', { params: { path: { id: id as number } } })),
+    enabled: id !== null,
+  })
+}
+
 export function useLLMTest() {
   const qc = useQueryClient()
   return useMutation({

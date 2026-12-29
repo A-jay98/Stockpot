@@ -79,6 +79,7 @@ func (s *Service) readVision(ctx context.Context, photos []photo, prio llm.Prior
 		msg.Images = append(msg.Images, llm.Image{Ref: p.Ref, MIME: p.MIME})
 	}
 	resp, err := s.complete(ctx, StepRead, llm.Request{
+		Ask:     fmt.Sprintf("Read this receipt (%d photo(s))", len(photos)),
 		Feature: FeatureVision, Schema: readSchema, SchemaName: "receipt", Priority: prio, MaxTokens: 8192,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: visionSystem}, msg},
 		Check:    checkReceipt,
@@ -92,6 +93,7 @@ func (s *Service) readVision(ctx context.Context, photos []photo, prio llm.Prior
 
 func (s *Service) readText(ctx context.Context, text string, prio llm.Priority) (Receipt, error) {
 	resp, err := s.complete(ctx, StepReadText, llm.Request{
+		Ask:     "Read this receipt from its scanned text",
 		Feature: FeatureText, Schema: readSchema, SchemaName: "receipt", Priority: prio, MaxTokens: 8192,
 		Messages: []llm.Message{
 			{Role: llm.RoleSystem, Text: textSystem},
