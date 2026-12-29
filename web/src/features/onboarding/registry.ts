@@ -72,6 +72,7 @@ export type TipId =
   | 'tip.recipes.community'
   | 'tip.recipes.discover'
   | 'tip.recipes.all'
+  | 'tip.plan.week'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -121,6 +122,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'My recipes and all recipes',
     body: 'My recipes are the ones your family saved. All recipes has hundreds more to search and save from.',
   },
+  'tip.plan.week': {
+    added: '2026-12-29',
+    title: 'A name is enough',
+    body: 'Add any meal to a day, even just its name. Shop for this shows what to buy before anything goes on the List.',
+  },
   'tip.recipes.community': {
     added: '2026-12-13',
     title: 'Recipes from everyone',
@@ -138,6 +144,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-29-meal-planning',
+    title: 'Plan your meals',
+    body: 'Cook now has a plan for breakfast, lunch and dinner. A name is enough, or pick a recipe or let Plan it for me fill the week, then shop for it.',
+    link: { to: '/cook/plan', label: 'Open the plan' },
+  },
   {
     id: '2026-12-29-tick-puts-away',
     title: 'Cross it off and it’s put away',

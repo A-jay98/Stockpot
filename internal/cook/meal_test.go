@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/a-jay98/stockpot/internal/commands"
 )
 
 // count runs a SELECT count(*).
@@ -99,5 +101,30 @@ func TestRecipeCookLinksPlanEntry(t *testing.T) {
 		if n := e.count(t, `SELECT count(*) FROM cook_session WHERE id = $1 AND plan_entry_id IS NOT NULL`, session); n != c.linked {
 			t.Fatalf("linked %d, want %d", n, c.linked)
 		}
+	}
+}
+
+// Stock bought off the List often has no amount; finishing it must work and undo.
+func TestMealCookFinishesItemWithoutAmount(t *testing.T) {
+	e := newEnv(t)
+	meal, session := uuid.New(), uuid.New()
+	e.ok(t, "meal.create", map[string]any{"id": meal, "name": "Toast"})
+	bread := e.add(t, "Bread", map[string]any{"amountKind": "exact", "quantity": "100", "unit": "g"})
+	// Put away from the List, an item has no amount.
+	if _, err := e.pool.Exec(t.Context(), `UPDATE stock_item SET quantity = NULL, unit = NULL WHERE id = $1`, bread); err != nil {
+		t.Fatal(err)
+	}
+	e.rejected(t, "inventory.stock.consume", map[string]any{"id": bread, "eventId": uuid.New(), "quantity": "1", "reason": "cook"}, commands.CodeInvalid)
+	e.ok(t, "meal.cook", map[string]any{
+		"id": session, "mealId": meal, "cookedOn": time.Now().Format("2006-01-02"), "portionsMade": 2,
+		"finished": []any{map[string]any{"stockItemId": bread, "eventId": uuid.New()}},
+		"store":    []any{},
+	})
+	if n := e.count(t, `SELECT count(*) FROM stock_item WHERE id = $1 AND deleted_at IS NOT NULL`, bread); n != 1 {
+		t.Fatal("bread not finished")
+	}
+	e.ok(t, "recipe.cook.undo", map[string]any{"id": session})
+	if n := e.count(t, `SELECT count(*) FROM stock_item WHERE id = $1 AND deleted_at IS NULL`, bread); n != 1 {
+		t.Fatal("bread not back")
 	}
 }

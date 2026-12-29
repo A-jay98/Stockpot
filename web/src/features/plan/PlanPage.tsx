@@ -18,6 +18,7 @@ import { Badge, Button, cn } from '../../ui'
 import { useMe } from '../auth/session'
 import { initials, type Member, useMembers } from '../household/members'
 import { addDays } from '../inventory/dates'
+import { Tip } from '../onboarding'
 import { RecipeCover } from '../recipes/look'
 import { Avatar } from '../shopping/list/ListParts'
 import { dayOfMonth, plural, SLOT_NAMES, weekday } from './labels'
@@ -142,6 +143,7 @@ function Week({ plan, drafts }: { plan: PlanData; drafts: DraftControls }) {
         <p className="t-body-sm -mt-3 m-0 text-ink-muted">
           {weekday(start)} {dayOfMonth(start)} to {weekday(end)} {dayOfMonth(end)}
         </p>
+        <Tip id="tip.plan.week" />
         {drafts.drafts.length ? (
           <p className="t-body-sm m-0 text-ink-muted">
             Suggestions only. Nothing is saved until you tap Use plan.

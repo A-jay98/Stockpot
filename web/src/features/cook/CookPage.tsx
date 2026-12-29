@@ -251,6 +251,7 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
     const item = resolved[l.line_id]?.item
     if (!s || !item || !s.take || s.skip) return []
     if (s.take.kind === 'exact' && cmp(s.take.quantity, '0') <= 0) return []
+    if (s.take.kind === 'whole' && !s.take.finished) return []
     return [{ line: l, item, s, take: s.take }]
   })
 
@@ -273,7 +274,7 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
           lineId: line.line_id,
           stockItemId: item.id,
           eventId: v7(),
-          ...(all
+          ...(all || take.kind === 'whole'
             ? { finished: true }
             : take.kind === 'exact'
               ? { quantity: take.quantity }
@@ -555,7 +556,7 @@ function UseRow({
     >
       <div className="flex items-center justify-between gap-2.5">
         {header}
-        {s?.skip ? null : take.kind === 'level' ? null : (
+        {s?.skip ? null : take.kind === 'level' || take.kind === 'whole' ? null : (
           <Stepper
             label={line.name}
             value={take.kind === 'exact' ? qtyLabel(take.quantity, unit) : `${take.portions}`}
@@ -614,6 +615,17 @@ function UseRow({
           ]}
         />
       ) : null}
+      {take.kind === 'whole' && !s?.skip ? (
+        <Segmented
+          aria-label={`${line.name} after cooking`}
+          value={take.finished ? 'finished' : 'left'}
+          onValueChange={(v) => setTake({ kind: 'whole', finished: v === 'finished' })}
+          options={[
+            { value: 'left', label: 'Some left' },
+            { value: 'finished', label: 'Finished' },
+          ]}
+        />
+      ) : null}
       {s?.needsAmount && !s.skip ? (
         <Badge tone="soon" className="self-start">
           Set amount: recipe says {recipeAmount || 'to taste'}
@@ -631,6 +643,8 @@ function UseRow({
               onCheckedChange={(on) => onChange({ toList: on, itemId: item.id })}
             />
           </span>
+        ) : take.kind === 'whole' ? (
+          <span>Stays in stock</span>
         ) : (
           <span>
             Leaves{' '}

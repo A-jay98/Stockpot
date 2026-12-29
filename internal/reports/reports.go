@@ -215,7 +215,7 @@ func snapshot(ctx context.Context, tx pgx.Tx, hh uuid.UUID, source string, subje
 		err = tx.QueryRow(ctx, `SELECT text, qty::text, unit, product_id FROM shopping_item WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`,
 			subject, hh).Scan(&c.ItemText, &qty, &unit, &product)
 	case SourceStockItem:
-		err = tx.QueryRow(ctx, `SELECT qty::text, unit, product_id FROM stock_item WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`,
+		err = tx.QueryRow(ctx, `SELECT quantity::text, unit, product_id FROM stock_item WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`,
 			subject, hh).Scan(&qty, &unit, &product)
 	case SourceProduct:
 		product = &subject

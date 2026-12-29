@@ -23,7 +23,7 @@ Settled choices: typed meal → saved, then key items are offered; the plan is a
 - Server handlers follow `internal/cook` and `internal/shopping`: strict payloads, household from the session, references checked against the household, `commands.Gone/Invalid`. Creates are idempotent.
 - Reducers set fields, so replaying them after a pull is harmless.
 - Dates are local calendar days, `YYYY-MM-DD` (`features/inventory/dates.ts`).
-- **Flag:** `flag.meal_planning` (default **off**) is exposed as `Me.mealPlanning`, which is cached for offline use through `lastMe`. Every entry point and the thaw job check it, because each merge to main is released. The last piece turns the default on.
+- **Flag:** `flag.meal_planning` (default **on** since mp-9) is exposed as `Me.mealPlanning`, which is cached for offline use through `lastMe`. Every entry point and the thaw job check it, because each merge to main is released. An admin can switch it off again.
 - With the flag off or an empty plan, Cook, List, Kitchen and the cook sheet behave exactly as today.
 
 ## 3. Data model (one migration, all in mp-1)
@@ -152,7 +152,7 @@ It only steers suggestions. Search always finds everything.
 
 **`rankFor(slot, …)`**, best first: `1 - missing/lines + 0.5 × (lines using food that expires within 3 days of that date) - 0.4 if cooked in the last 14 days - 0.15 if from All recipes - 2 if longer than the weekday limit on Monday to Thursday - 3 if it doesn't suit the slot`. Something already in the plan is left out, except at breakfast. Each result carries at most two reasons, in the mockup's words: "New from All recipes", "Uses up spinach", "Nothing to buy", "Needs feta and pasta", "Needs 4 things", "Not cooked for 5 weeks", "Just a name".
 
-**`autoPlan(slots, prefs, skip, kept)`** → drafts. Go through the chosen empty slots in order; leftovers of a draft fill slots as they do in `derive`. Take candidate `skip % min(4, n)`; Reshuffle raises `skip` and keeps the kept ones. At most one recipe from All recipes per plan, dinners only, and only if online.
+**`autoPlan(slots, prefs, skip, kept)`** → drafts. Go through the chosen empty slots in order; leftovers of a draft fill slots as they do in `derive`. Take candidate `skip % min(4, n)`; Reshuffle raises `skip` and keeps the kept ones. At most one recipe from All recipes per plan, dinners only, and only if online. The candidates are a shortlist of the 4 with most already in the Kitchen (`logic/shortlist.ts`), loaded when the sheet opens; ranking alone rarely reached one, so every other Reshuffle makes it the second dinner.
 
 **`thawNeeded(entry, …)`**: an uncooked cook needs thawing when one of its lines or key items in category `meat` or `seafood` has live matching stock in a freezer and none usable outside it. A `freezer` note always does. Shared fixture `internal/plan/testdata/thaw.json` keeps Go and TypeScript the same. Frozen peas and bread never trigger it.
 
@@ -162,7 +162,7 @@ It only steers suggestions. Search always finds everything.
 - Opened without `?plan` while that recipe is planned: link by itself when the entry is for today. If it is planned for a later day within 7 days, show a switch "Counts as Thursday's dinner", default on. When on, also move the entry to today if today's same slot is free.
 - **Light:** `/cook/plan/:entryId/cook`, "I cooked this": tap the key items you finished, portions made, how many go in the fridge or freezer. Command `meal.cook {id, mealId, planEntryId?, cookedOn, portionsMade, leftoverProductId?, finished: [{stockItemId, eventId, toShopping?}], store: [...]}` in `internal/cook`, sharing the helpers of `recipe.cook`. `recipe.cook.undo` undoes both kinds.
 - Leftover product for a meal: `LeftoverName(meal.name)`, one per meal through `product.meal_id`. Every place that treats `product.recipeId` as "this is a leftover" must also check `mealId` (`cook/plan.ts` `matchingItems`, `match/missing.ts`, `cook/commands.ts`, `CookPage.tsx`).
-- **Ate it** on a leftover night: `inventory.stock.consume` of min(people, what's left) portions, soonest expiry first, then `plan.entry.add` with note `leftovers_eaten` in that slot. Undo reverses both. A `freezer` note works the same way on its stock item.
+- **Ate it** on a leftover night: takes min(people, what's left) portions, soonest expiry first (`inventory.stock.consume`, or `use_up` for an item it empties, so Undo can restore it), then `plan.entry.add` with note `leftovers_eaten` in that slot. Undo reverses both. A `freezer` note works the same way on its stock item.
 - Recipe history, cooked counts and "Cooked lately" stay about recipes. Readers must accept a session without a recipe.
 
 ## 7. Screens
@@ -209,6 +209,8 @@ Both are Interactive, need a tap and send only names and the text the person typ
 - Pure logic: fixtures for leftovers around notes, breakfasts and lunch leftovers, real portions after a cook, a second cook without onions, food that expires first, partial amounts, unit mismatch, a hand-edited List row.
 - Go: every command replayed, on another household's ids, and on deleted rows; revive; both phones creating the same meal; cook and undo for light meals; apply skipping ticked rows.
 - E2E: plan offline → reload → sync; type a meal → key items → review → List → tick → put away → cook → leftovers tomorrow.
+
+An item without an amount (put away from the List) can only be used up: finishing it works and undoes, a partial `consume` is rejected.
 
 ## 12. Pieces and order
 

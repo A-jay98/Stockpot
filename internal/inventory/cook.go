@@ -146,9 +146,12 @@ func UndoCookUse(ctx context.Context, tx pgx.Tx, hh, session, eventID uuid.UUID,
 	switch u.Kind {
 	case "exact":
 		if u.Quantity == nil {
-			return false, nil
-		}
-		if deleted {
+			// No amount recorded: finishing it is all there is to undo.
+			if !deleted {
+				return false, nil
+			}
+			_, err = tx.Exec(ctx, `UPDATE stock_item SET deleted_at = NULL WHERE id = $1`, u.Item)
+		} else if deleted {
 			_, err = tx.Exec(ctx, `UPDATE stock_item SET deleted_at = NULL, quantity = $2::text::numeric WHERE id = $1`, u.Item, *u.Quantity)
 		} else {
 			_, err = tx.Exec(ctx, `UPDATE stock_item SET quantity = quantity + $2::text::numeric WHERE id = $1`, u.Item, *u.Quantity)
