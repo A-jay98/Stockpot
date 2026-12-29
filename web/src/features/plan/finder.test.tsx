@@ -148,6 +148,19 @@ test('Describe it without AI keeps the words in the notes', async () => {
   })
 })
 
+test('closing Describe it while it thinks stays put', async () => {
+  let answer: (r: Response) => void = () => {}
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (answer = resolve)))
+  const router = await show(RecipeFinder)
+  await userEvent.click(screen.getByRole('button', { name: 'Describe it' }))
+  await userEvent.type(screen.getByRole('textbox'), 'Boil.')
+  await userEvent.click(screen.getByRole('button', { name: 'Turn into a recipe' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  answer(jsonResponse({ recipes: [] }))
+  await new Promise((r) => setTimeout(r, 50))
+  expect(router.state.location.pathname).toBe('/')
+})
+
 test('saving a draft attaches it to the meal', async () => {
   const { router } = renderApp('/cook')
   await router.navigate('/recipes/new', { state: { mealId: MEAL, draft: { title: 'Quick mac' } } })

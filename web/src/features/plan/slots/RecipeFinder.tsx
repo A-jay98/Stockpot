@@ -1,7 +1,8 @@
 import { Link2, Mic, Plus, Search, Sparkles } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '../../../api/client'
+import { db } from '../../../offline/db'
 import { dispatch } from '../../../offline/outbox'
 import type { Meal } from '../../../offline/replica'
 import { Button, Field, List, ListItem, Sheet, SheetContent, Textarea, toast } from '../../../ui'
@@ -66,13 +67,15 @@ function Heading({ children }: { children: ReactNode }) {
 
 /** Attaches a saved recipe to the meal; the planned days don't move. */
 async function attach(meal: Meal, recipeId: string, title: string) {
+  // Undo goes back to the old recipe only if it still exists; a deleted one can't be attached.
+  const before = meal.recipeId && (await db.recipe.get(meal.recipeId)) ? meal.recipeId : null
   await dispatch('meal.set_recipe', { mealId: meal.id, recipeId })
   toast({
     title: `${title} added to ${meal.name}.`,
     tone: 'success',
     action: {
       label: 'Undo',
-      onClick: () => void dispatch('meal.set_recipe', { mealId: meal.id, recipeId: meal.recipeId }),
+      onClick: () => void dispatch('meal.set_recipe', { mealId: meal.id, recipeId: before }),
     },
   })
 }
@@ -170,9 +173,10 @@ function AiSuggestions({ meal }: { meal: Meal }) {
       {drafts ? (
         <>
           <List aria-label="AI suggestions">
-            {drafts.map((d) => (
+            {drafts.map((d, i) => (
               <Row
-                key={d.title}
+                // biome-ignore lint/suspicious/noArrayIndexKey: two drafts can share a title
+                key={i}
                 leading={<Sparkles aria-hidden />}
                 title={d.title}
                 subtitle={[d.totalMinutes ? `${d.totalMinutes} min` : '', d.subtitle]
@@ -238,6 +242,14 @@ function DescribeSheet({ meal }: { meal: Meal }) {
   const navigate = useNavigate()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // Closing the sheet cancels: a late answer must not pull the user into the editor.
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
 
   const submit = async () => {
     setBusy(true)
@@ -250,9 +262,11 @@ function DescribeSheet({ meal }: { meal: Meal }) {
         keyItems: meal.keyItems.map((i) => i.name),
         description,
       })
+      if (!open.current) return
       if (draft) state = editorState(draft, meal.id)
       else toast({ title: "AI couldn't turn that into a recipe. Your words are in the notes." })
     } catch (err) {
+      if (!open.current) return
       toast({ title: `${whyNot(err)} Your description is in the notes.`, tone: 'error' })
     }
     navigate('/recipes/new', { state })
