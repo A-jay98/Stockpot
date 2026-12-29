@@ -95,6 +95,8 @@ export type Product = Base & {
   conversions?: Conversions
   /** Set on leftover products ("Leftover chili"): one per recipe. */
   recipeId?: string | null
+  /** Set on leftovers of a meal without a recipe: one per meal. */
+  mealId?: string | null
   /** Front image from Open Food Facts (a blob ref), used when no food icon fits. Absent before M3. */
   imageBlob?: string | null
 }
@@ -188,9 +190,15 @@ export type ShoppingItem = Base & {
   origin?: ShoppingOrigin
   /** The stock item that ran low or out (origin low/out). */
   originStockId?: string | null
+  /** What a row added from the meal plan stands for (`i:<ingredient>`, `p:<product>`, `n:<name>`). */
+  planKey?: string | null
+  /** The plan entries the row is for. Absent on rows synced before meal planning. */
+  planEntryIds?: string[]
+  /** Added from the plan and not edited since, so a later review may change or remove it. */
+  planManaged?: boolean
 }
 
-export type ShoppingOrigin = 'manual' | 'recipe' | 'low' | 'out' | 'staple' | 'capture'
+export type ShoppingOrigin = 'manual' | 'recipe' | 'low' | 'out' | 'staple' | 'capture' | 'plan'
 
 export type RecipeSourceKind = 'manual' | 'url' | 'instagram' | 'photo' | 'text' | 'idea'
 
@@ -272,7 +280,11 @@ export type RecipePhoto = Base & {
 }
 
 export type CookSession = Base & {
-  recipeId: string
+  /** Null for a meal cooked without a recipe (`mealId` is set then). */
+  recipeId: string | null
+  mealId?: string | null
+  /** The plan entry this cook was for. */
+  planEntryId?: string | null
   versionId: string | null
   cookedOn: string
   cookedBy: string | null
@@ -305,6 +317,8 @@ export type RecipeImport = Base & {
   recipeId: string | null
   attempts: number
   detectedLang: string | null
+  /** The meal that gets the imported recipe. */
+  mealId?: string | null
 }
 
 export type Substitution = Base & {
@@ -418,6 +432,53 @@ export type StoreCategoryOrder = Base & { storeId: string; categoryId: string; p
 /** A user's last put-away spot for a product; the next put-away starts there. */
 export type LocationPref = Base & { userId: string; productId: string; locationId: string }
 
+export type PlanSlot = 'breakfast' | 'lunch' | 'dinner'
+export type PlanNoteKind = 'eating_out' | 'takeaway' | 'freezer' | 'leftovers_eaten'
+
+/** One of a meal's key items (snake_case jsonb, as the server writes it). */
+export type MealKeyItem = {
+  id: string
+  name: string
+  ingredient_id?: string
+  product_id?: string
+}
+
+/** A remembered typed meal; `id` is `mealId(household, name)`. */
+export type Meal = Base & { name: string; recipeId: string | null; keyItems: MealKeyItem[] }
+
+/** One thing in one slot of the plan. Two entries may share a slot (two phones offline). */
+export type PlanEntry = Base & {
+  date: string
+  slot: PlanSlot
+  kind: 'cook' | 'note'
+  /** Name when planned; shown if the recipe is deleted later. */
+  title: string
+  /** A cook entry has exactly one of `mealId` and `recipeId`. */
+  mealId: string | null
+  recipeId: string | null
+  noteKind: PlanNoteKind | null
+  /** `freezer` note: the portions to eat. */
+  stockItemId: string | null
+  /** Meals one cook covers, itself included (1-4). */
+  span: number
+  /** Slot the leftovers go to; null = the cook's own. */
+  leftoverSlot: 'lunch' | 'dinner' | null
+  people: number
+  /** Key item id → the tap that overrules the Kitchen. */
+  keyState: Record<string, 'have' | 'need'>
+  /** Plan keys someone chose not to buy for this entry. */
+  declinedKeys: string[]
+  createdBy: string | null
+}
+
+/** One row per household (`id` = household id). No row means the defaults. */
+export type PlanPref = Base & {
+  people: number
+  dinnerSpan: number
+  /** null = any length. */
+  weekdayMaxMinutes: number | null
+}
+
 /** Server table name → row type. Keep in step with `syncdb.Tables`. */
 export type ReplicaTables = {
   category: Category
@@ -442,6 +503,9 @@ export type ReplicaTables = {
   shopping_trip: ShoppingTrip
   store_category_order: StoreCategoryOrder
   location_pref: LocationPref
+  meal: Meal
+  plan_entry: PlanEntry
+  plan_pref: PlanPref
 }
 
 export type ReplicaTable = keyof ReplicaTables
@@ -469,6 +533,9 @@ export const replicaTables: ReplicaTable[] = [
   'shopping_trip',
   'store_category_order',
   'location_pref',
+  'meal',
+  'plan_entry',
+  'plan_pref',
 ]
 
 const snake = /_([a-z])/g
