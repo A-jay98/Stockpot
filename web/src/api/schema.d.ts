@@ -2044,11 +2044,11 @@ export interface components {
             /** Format: uuid */
             householdId: string;
             /** @enum {string} */
-            kind: "expiry_digest";
+            kind: "expiry_digest" | "plan_thaw";
             title: string;
             /** @description Plain text, one item per line. */
             body: string;
-            /** @description Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists). */
+            /** @description Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists; for `plan_thaw`, `entryId`, `date` and `names`). */
             payload?: {
                 [key: string]: unknown;
             };
@@ -2071,11 +2071,14 @@ export interface components {
             leadDays: number;
             /** @description Include running-low items in the digest (once per low episode, never while on the shopping list). */
             lowAlerts: boolean;
+            /** @description Remind to take planned meat or fish out of the freezer the day before. */
+            thawAlerts: boolean;
         };
         NotificationPreferencesUpdate: {
             digestTime?: string;
             leadDays?: number;
             lowAlerts?: boolean;
+            thawAlerts?: boolean;
         };
         BarcodeLookup: {
             code: components["schemas"]["BarcodeCode"];

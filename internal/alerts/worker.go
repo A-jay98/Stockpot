@@ -44,7 +44,7 @@ type Worker struct {
 // Timeout bounds one run.
 func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 10 * time.Minute }
 
-// Work creates the due digests.
+// Work creates the due digests and thaw reminders.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error {
 	if !FlagEnabled.Get(w.svc.d.Settings) {
 		return nil
@@ -66,7 +66,7 @@ func PeriodicJob() *river.PeriodicJob {
 	)
 }
 
-// Run creates the digests that are due. Per-recipient failures are logged and
+// Run creates the digests and thaw reminders that are due. Per-recipient failures are logged and
 // do not stop the others; database errors fail the run (River retries).
 func (s *Service) Run(ctx context.Context) error { return s.generate(ctx, s.d.Now()) }
 
@@ -77,7 +77,7 @@ type recipient struct {
 
 func (s *Service) recipients(ctx context.Context) ([]recipient, error) {
 	rows, err := s.d.Pool.Query(ctx, `
-		SELECT m.user_id, m.household_id, p.digest_time, p.lead_days, p.low_alerts
+		SELECT m.user_id, m.household_id, p.digest_time, p.lead_days, p.low_alerts, p.thaw_alerts
 		FROM membership m
 		JOIN app_user u ON u.id = m.user_id AND u.status = 'active'
 		LEFT JOIN notification_pref p ON p.user_id = m.user_id
@@ -88,11 +88,11 @@ func (s *Service) recipients(ctx context.Context) ([]recipient, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (rc recipient, err error) {
 		var digest *string
 		var lead *int
-		var low *bool
-		if err = r.Scan(&rc.user, &rc.household, &digest, &lead, &low); err != nil {
+		var low, thaw *bool
+		if err = r.Scan(&rc.user, &rc.household, &digest, &lead, &low, &thaw); err != nil {
 			return
 		}
-		rc.prefs = s.resolve(digest, lead, low)
+		rc.prefs = s.resolve(digest, lead, low, thaw)
 		return
 	})
 }
@@ -161,7 +161,7 @@ func (s *Service) generate(ctx context.Context, now time.Time) error {
 			slog.ErrorContext(ctx, "alerts: digest failed", "user", rc.user, "household", rc.household, "err", err)
 		}
 	}
-	return nil
+	return s.remindThaw(ctx, now, rcs)
 }
 
 func (s *Service) generateOne(ctx context.Context, rc recipient, day string) error {
