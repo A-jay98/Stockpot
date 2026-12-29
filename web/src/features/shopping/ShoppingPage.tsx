@@ -38,6 +38,10 @@ import { today as todayOf } from '../inventory/dates'
 import { placeContext } from '../inventory/place'
 import { freshness } from '../inventory/status'
 import { Tip } from '../onboarding'
+import { useMealPlanning } from '../plan/flag'
+import { slotKey } from '../plan/logic/slots'
+import { ThawLine } from '../plan/slots/ThawLine'
+import { usePlan } from '../plan/usePlan'
 import { useRecipeTitles } from '../recipes/hooks'
 import { cookTonight } from '../recipes/match/rank'
 import { useRankedRecipes } from '../recipes/match/useKitchen'
@@ -113,12 +117,16 @@ export function ShoppingPage() {
   const members = useMembers()
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members])
   const seenAt = useListSeen(me?.user.id)
+  const planning = useMealPlanning()
+  const plan = usePlan(planning)
+  const planEntries = useMemo(() => new Map(plan?.entries.map((e) => [e.id, e])), [plan])
   const [now] = useState(() => new Date())
   const originCtx = {
     meId: me?.user.id,
     meName: me?.user.displayName,
     members: memberById,
     recipeTitles,
+    planEntries,
     now,
   }
   const isNew = (r: Row) => isNewSince(r, seenAt, me?.user.id)
@@ -129,7 +137,11 @@ export function ShoppingPage() {
     return f === 'soon' || f === 'expired'
   }).length
   const ranked = useRankedRecipes()
-  const tonight = ranked ? cookTonight(ranked) : undefined
+  // Tonight's dinner comes from the plan when there is one, else it's today's suggestion.
+  const dinner = plan?.derived.slots.get(slotKey(today, 'dinner'))
+  const planned = dinner?.entries[0]?.title ?? (dinner?.leftoverOf ? 'leftovers' : undefined)
+  const suggested = ranked ? cookTonight(ranked)?.recipe.title : undefined
+  const tonight = planned ?? suggested
 
   const guesses = useMemo(
     () => guessList({ products, stats, stockItems: stock, shoppingItems: allItems }),
@@ -289,6 +301,9 @@ export function ShoppingPage() {
       ...(r.recipeId ? { recipeId: r.recipeId } : {}),
       ...(r.origin ? { origin: r.origin } : {}),
       ...(r.originStockId ? { originStockId: r.originStockId } : {}),
+      ...(r.planKey
+        ? { planKey: r.planKey, planEntryIds: r.planEntryIds, planManaged: r.planManaged }
+        : {}),
       ...(r.categoryId ? { categoryId: r.categoryId } : {}),
       storeIds: r.storeIds,
       ...(r.note ? { note: r.note } : {}),
@@ -600,7 +615,8 @@ export function ShoppingPage() {
               : undefined
           }
           useSoon={useSoon}
-          tonight={tonight && { title: tonight.recipe.title }}
+          tonight={tonight ? { title: tonight } : undefined}
+          thaw={planning ? <ThawLine /> : undefined}
           presence={
             shopper && (
               <span className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="presence">

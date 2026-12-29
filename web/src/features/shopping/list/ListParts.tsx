@@ -78,13 +78,15 @@ export type SummaryParts = {
   tonight?: { title: string }
   /** ux-7: "Sam is shopping at Lidl now" replaces the row when a member shares a trip. */
   presence?: ReactNode
+  /** With meal planning on: the thaw line, first in the row. It may render nothing. */
+  thaw?: ReactNode
 }
 
 /**
  * The one summary line under the field (never a stack of cards): who added what since you
  * looked, what to use soon (→ Kitchen) and tonight's recipe (→ Cook). Hidden when empty.
  */
-export function SummaryRow({ added, useSoon, tonight, presence }: SummaryParts) {
+export function SummaryRow({ added, useSoon, tonight, presence, thaw }: SummaryParts) {
   const parts: [string, ReactNode][] = []
   if (added)
     parts.push([
@@ -124,19 +126,24 @@ export function SummaryRow({ added, useSoon, tonight, presence }: SummaryParts) 
         <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-muted" />
       </Link>,
     ])
-  if (!presence && parts.length === 0) return null
+  if (!presence && !thaw && parts.length === 0) return null
   return (
     <section
       aria-label="Summary"
-      className="flex min-h-11 items-center gap-1.5 overflow-hidden rounded-md border border-border bg-surface px-2.5 py-2 text-[13px]"
+      className="flex min-h-11 items-center gap-1.5 overflow-hidden rounded-md border border-border bg-surface px-2.5 py-2 text-[13px] empty:hidden"
     >
-      {presence ??
-        parts.map(([key, node], i) => (
-          <Fragment key={key}>
-            {i > 0 && sep}
-            {node}
-          </Fragment>
-        ))}
+      {presence ?? (
+        <>
+          {thaw}
+          {parts.map(([key, node], i) => (
+            <Fragment key={key}>
+              {/* Before the first part only when the thaw line drew something. */}
+              {i > 0 ? sep : thaw && <span className="text-border first:hidden">·</span>}
+              {node}
+            </Fragment>
+          ))}
+        </>
+      )}
     </section>
   )
 }
