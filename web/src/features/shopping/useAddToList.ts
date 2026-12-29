@@ -42,8 +42,11 @@ export type AddToList = (
  * household buys rice as "Basmati" (ingredient matching is for recipes, not for naming list items).
  * When the same product or ingredient is already open on the list, it asks first: a toast with
  * "Add anyway" (two brands of one thing are fine). Writes no aliases.
+ *
+ * The options are required on purpose: a caller on (or opened from) the List must pass what it
+ * shows (`listId`, `storeId`), or its adds ignore the store filter. See addStore.test.tsx.
  */
-export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToList {
+export function useAddToList({ listId, storeId }: AddToListOptions): AddToList {
   const lists = useShoppingLists()
   const list = lists.find((l) => l.id === listId) ?? lists[0]
   const items = useShoppingItems(list?.id)
