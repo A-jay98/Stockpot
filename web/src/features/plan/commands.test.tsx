@@ -111,6 +111,14 @@ test('update merges key states, and a swap clears them', async () => {
   })
 })
 
+test('replaying a key tap and then the swap leaves no stale state', async () => {
+  await add('e', '2026-12-29')
+  await run('plan.entry.update', { id: 'e', keyState: { a: 'have' } })
+  await run('plan.entry.update', { id: 'e', mealId: 'm', title: 'Soup' })
+  await replay()
+  expect((await db.plan_entry.get('e'))?.keyState).toEqual({})
+})
+
 test('a move with a swap trades places, however often it is replayed', async () => {
   await add('a', '2026-12-29')
   await add('b', '2026-12-30')

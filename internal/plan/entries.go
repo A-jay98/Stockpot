@@ -281,9 +281,8 @@ func lockEntry(ctx context.Context, tx pgx.Tx, hh, id uuid.UUID) (entry, error) 
 	return e, json.Unmarshal(state, &e.keyState)
 }
 
-func same(a, b *uuid.UUID) bool { return a != nil && b != nil && *a == *b }
-
-// swap puts another meal or recipe in the entry.
+// swap puts another meal or recipe in the entry. What was tapped or declined
+// goes even if it is the same one: the client can't tell when it replays.
 func (e *entry) swap(ctx context.Context, tx pgx.Tx, hh uuid.UUID, p EntryUpdate) error {
 	if p.MealID != nil && p.RecipeID != nil || p.Title == nil {
 		return commands.Invalid("a swap is a meal or a recipe, with its title")
@@ -293,9 +292,6 @@ func (e *entry) swap(ctx context.Context, tx pgx.Tx, hh uuid.UUID, p EntryUpdate
 		return err
 	}
 	e.title = title
-	if same(p.MealID, e.mealID) || same(p.RecipeID, e.recipeID) {
-		return nil
-	}
 	if p.MealID != nil {
 		if err := checkMeal(ctx, tx, hh, *p.MealID); err != nil {
 			return err
@@ -352,6 +348,9 @@ func entryUpdate(ctx context.Context, tx pgx.Tx, p EntryUpdate) error {
 	}
 	if len(e.keyState) > maxKeyStates {
 		return commands.Invalid("too many key items")
+	}
+	if e.kind == kindNote {
+		e.span, e.leftoverSlot = 1, nil
 	}
 	state, err := json.Marshal(e.keyState)
 	if err != nil {

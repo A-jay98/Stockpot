@@ -268,7 +268,8 @@ func TestEntryChecks(t *testing.T) {
 	e.ok(t, "plan.entry.add", add(obj{"date": day(-59)}))
 	id := uuid.New()
 	e.ok(t, "plan.entry.add", add(obj{"id": id, "kind": "note", "recipeId": nil, "noteKind": "eating_out", "leftoverSlot": "lunch"}))
-	want(t, e.pull(t, "plan_entry", id), obj{"span": 1, "leftover_slot": nil, "note_kind": "eating_out"})
+	e.ok(t, "plan.entry.update", obj{"id": id, "span": 3, "leftoverSlot": "lunch", "people": 4})
+	want(t, e.pull(t, "plan_entry", id), obj{"span": 1, "leftover_slot": nil, "note_kind": "eating_out", "people": 4})
 }
 
 func TestPrefs(t *testing.T) {

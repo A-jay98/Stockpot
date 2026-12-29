@@ -93,20 +93,18 @@ registerReducer('plan.entry.update', async (db, p) => {
   const e = await db.plan_entry.get(p.id)
   if (!e) return
   const next: PlanEntry = { ...e, keyState: { ...e.keyState } }
-  if (p.mealId || p.recipeId) {
-    next.title = p.title?.trim() ?? e.title
-    const same = p.mealId ? p.mealId === e.mealId : p.recipeId === e.recipeId
-    if (!same)
-      Object.assign(next, {
-        kind: 'cook',
-        mealId: p.mealId ?? null,
-        recipeId: p.recipeId ?? null,
-        noteKind: null,
-        stockItemId: null,
-        keyState: {},
-        declinedKeys: [],
-      } satisfies Partial<PlanEntry>)
-  }
+  // A swap always clears, so replaying an earlier key tap before it leaves nothing behind.
+  if (p.mealId || p.recipeId)
+    Object.assign(next, {
+      kind: 'cook',
+      title: p.title?.trim() ?? e.title,
+      mealId: p.mealId ?? null,
+      recipeId: p.recipeId ?? null,
+      noteKind: null,
+      stockItemId: null,
+      keyState: {},
+      declinedKeys: [],
+    } satisfies Partial<PlanEntry>)
   if (p.span != null) next.span = p.span
   if (p.people != null) next.people = p.people
   if (p.leftoverSlot !== undefined) next.leftoverSlot = p.leftoverSlot
@@ -114,6 +112,7 @@ registerReducer('plan.entry.update', async (db, p) => {
     if (state) next.keyState[item] = state
     else delete next.keyState[item]
   }
+  if (next.kind === 'note') Object.assign(next, { span: 1, leftoverSlot: null })
   await db.plan_entry.put(next)
 })
 
