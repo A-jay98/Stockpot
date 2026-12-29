@@ -451,7 +451,15 @@ func (e *Enricher) callAndApply(ctx context.Context, items []pending, st *runSta
 		prompt.Items = append(prompt.Items, pi)
 	}
 	body, _ := json.Marshal(prompt)
+	names := map[string]string{} // by ref, for the LLM log
+	question := make([]string, 0, len(prompt.Items))
+	for _, pi := range prompt.Items {
+		names[pi.Ref] = strings.TrimSpace(pi.Brand + " " + pi.Name)
+		question = append(question, names[pi.Ref])
+	}
 	resp, err := e.d.LLM.Complete(ctx, llm.Request{
+		Ask:        "Which ingredient is this?\n" + strings.Join(question, "\n"),
+		Names:      names,
 		Feature:    llm.Feature{Name: "catalog_enrich"},
 		Priority:   llm.Background,
 		Schema:     enrichSchema,
@@ -480,23 +488,28 @@ func (e *Enricher) callAndApply(ctx context.Context, items []pending, st *runSta
 	for _, a := range reply.Items {
 		answers[a.Ref] = a
 	}
+	var notes []llm.LogNote
+	defer func() { resp.Log.Note(ctx, notes...) }()
 	for _, g := range groups {
 		ans, ok := answers[g[0].ref]
 		cacheable := false
+		note := llm.LogNote{OK: true, Text: names[g[0].ref] + ": not needed any more"}
 		for _, it := range g {
 			applied := false
 			var aerr error
 			if ok {
 				applied, aerr = e.applyOne(ctx, it, ans)
 			} else {
-				aerr = errInvalid
+				aerr = fmt.Errorf("%w: the reply left it out", errInvalid)
 			}
 			switch {
 			case aerr == nil && applied:
+				note = llm.LogNote{OK: true, Text: names[it.ref] + ": matched"}
 				st.applied++
 				cacheable = true
 			case aerr == nil, errors.Is(aerr, errSkip):
 			case errors.Is(aerr, errInvalid):
+				note = llm.LogNote{Text: names[it.ref] + ": not used, " + aerr.Error()}
 				if ferr := e.failAttempt(ctx, it); ferr != nil {
 					return ferr
 				}
@@ -505,6 +518,7 @@ func (e *Enricher) callAndApply(ctx context.Context, items []pending, st *runSta
 				return aerr
 			}
 		}
+		notes = append(notes, note)
 		if cacheable {
 			raw, _ := json.Marshal(ans)
 			if _, err := e.d.Pool.Exec(ctx, `INSERT INTO enrich_cache (key, result) VALUES ($1, $2)

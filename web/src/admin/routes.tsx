@@ -10,6 +10,7 @@ import { DefaultsPage } from './DefaultsPage'
 import { FamiliesPage } from './FamiliesPage'
 import { FoodRulesPage } from './FoodRulesPage'
 import { JobsPage } from './JobsPage'
+import { LLMLogPage } from './LLMLogPage'
 import { LLMPage } from './LLMPage'
 import { LogsPage } from './LogsPage'
 import { OverviewPage } from './OverviewPage'
@@ -36,6 +37,7 @@ export const adminRoutes: RouteObject = {
     { path: 'jobs', Component: JobsPage },
     { path: 'settings', Component: SettingsPage },
     { path: 'llm', Component: LLMPage },
+    { path: 'llm-log', Component: LLMLogPage },
     { path: 'backups', Component: BackupsPage },
     { path: 'food-rules', Component: FoodRulesPage },
     { path: 'catalog', Component: CatalogPage },

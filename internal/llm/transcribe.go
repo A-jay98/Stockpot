@@ -22,6 +22,8 @@ const allowedAudioMIMEs = "audio/mp4 audio/m4a audio/x-m4a audio/mpeg audio/ogg 
 // TranscribeRequest is one speech-to-text request.
 type TranscribeRequest struct {
 	Feature Feature
+	// Ask is the request in plain words, for the admin's LLM log.
+	Ask string
 	// Audio is the recording; Filename's extension tells the provider its format.
 	Audio    []byte
 	Filename string
@@ -46,6 +48,8 @@ type Transcription struct {
 	Model        string
 	Latency      time.Duration
 	Cached       bool
+	// Log lets the feature note in the LLM log what it did with the text.
+	Log LogRef `json:"-"`
 }
 
 // Transcriber is implemented by providers that can transcribe audio. The
@@ -63,6 +67,13 @@ func (c ProviderConfig) CanTranscribe() bool { return c.TranscriptionModel != ""
 // metered in llm_call (tokens 0) and count against the same daily request
 // caps as chat.
 func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcription, error) {
+	x := transcribeExchange(&req, r.now())
+	t, err := r.transcribe(ctx, req, x)
+	t.Log = r.writeLog(ctx, x, err)
+	return t, err
+}
+
+func (r *Router) transcribe(ctx context.Context, req TranscribeRequest, x *exchange) (Transcription, error) {
 	if err := validateTranscribe(req); err != nil {
 		return Transcription{}, err
 	}
@@ -77,6 +88,7 @@ func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 			if err := json.Unmarshal(resp.JSON, &t); err == nil {
 				t.Provider, t.Model, t.Cached = resp.Provider, resp.Model, true
 				r.record(ctx, req.Feature, resp.Provider, resp.Model, Response{}, nil, true)
+				x.answer(Response{Text: t.Text, Provider: t.Provider, Model: t.Model, Cached: true})
 				return t, nil
 			}
 		}
@@ -104,15 +116,18 @@ func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 			return Transcription{}, err
 		}
 		if st.state != stateReady {
+			x.skip(pc.ID, st.detail)
 			reasons = append(reasons, pc.ID+": "+st.detail)
 			continue
 		}
 		if why := r.audioBlocked(pc, st.key, now); why != "" {
+			x.skip(pc.ID, why)
 			reasons = append(reasons, pc.ID+": "+why)
 			continue
 		}
 		if req.Priority == Background {
 			if why := reserveShortfall(pc, st.usage, reservePct(r.settings), 1); why != "" {
+				x.skip(pc.ID, reserveWhy+why)
 				reasons = append(reasons, pc.ID+": "+reserveWhy+why)
 				deferred = true
 				continue
@@ -120,29 +135,34 @@ func (r *Router) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 		}
 		p, err := r.factories[pc.Kind](pc, st.key)
 		if err != nil {
+			x.skip(pc.ID, "misconfigured: "+err.Error())
 			reasons = append(reasons, pc.ID+": misconfigured: "+err.Error())
 			continue
 		}
 		tr, ok := p.(Transcriber)
 		if !ok {
+			x.skip(pc.ID, "adapter cannot transcribe")
 			reasons = append(reasons, pc.ID+": adapter cannot transcribe")
 			continue
 		}
 		attempted = true
 		start := r.now()
-		t, err := tr.Transcribe(ctx, pc.TranscriptionModel, req)
-		meter := Response{Latency: t.Latency}
+		wctx, w := withWire(ctx)
+		t, err := tr.Transcribe(wctx, pc.TranscriptionModel, req)
+		meter := Response{Text: t.Text, Latency: t.Latency}
 		if meter.Latency == 0 {
 			meter.Latency = r.now().Sub(start)
 		}
 		if ctx.Err() != nil {
 			r.record(ctx, req.Feature, pc.ID, pc.TranscriptionModel, meter, ctx.Err(), false)
+			x.attempt(pc.ID, pc.TranscriptionModel, meter, w, ctx.Err())
 			return Transcription{}, ctx.Err()
 		}
 		if err == nil && strings.TrimSpace(t.Text) == "" {
 			err = &ProviderError{Err: ErrBadOutput, Message: "empty transcript"}
 		}
 		r.record(ctx, req.Feature, pc.ID, pc.TranscriptionModel, meter, err, false)
+		x.attempt(pc.ID, pc.TranscriptionModel, meter, w, err)
 		if err == nil {
 			t.Provider, t.Model = pc.ID, pc.TranscriptionModel
 			if ckey != nil {

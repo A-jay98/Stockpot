@@ -259,6 +259,7 @@ func (a *Assistant) Substitute(ctx context.Context, hh, recipe uuid.UUID, versio
 	// Don't hold a connection (or a lock) while the model thinks.
 	_ = tx.Rollback(ctx)
 	resp, err := a.LLM.Complete(ctx, llm.Request{
+		Ask:     fmt.Sprintf("What in stock can replace %q in %s?", line.Raw, title),
 		Feature: FeatureSubstitute, Schema: substituteSchema, SchemaName: "recipes_substitute", MaxTokens: 800,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: substituteSystem}, {Role: llm.RoleUser, Text: string(prompt)}},
 	})
@@ -445,7 +446,12 @@ func (a *Assistant) Ideas(ctx context.Context, hh uuid.UUID, user *uuid.UUID, no
 		Note    string   `json:"note,omitempty"`
 	}{have, soon, staples, avoid, note})
 	_ = tx.Rollback(ctx)
+	question := "What could we cook with what is in stock?"
+	if note != "" {
+		question += "\n" + note
+	}
 	resp, err := a.LLM.Complete(ctx, llm.Request{
+		Ask:     question,
 		Feature: FeatureIdeas, Schema: ideasSchema, SchemaName: "recipes_ideas", MaxTokens: 3000,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: ideasSystem}, {Role: llm.RoleUser, Text: string(prompt)}},
 	})

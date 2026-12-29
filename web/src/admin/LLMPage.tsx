@@ -1,5 +1,6 @@
 import { Bot, Gauge, KeyRound, Send, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError } from '../api/problem'
 import { Badge, type BadgeProps, Button, Field, Input, Segmented, Textarea, toast } from '../ui'
 import {
@@ -34,7 +35,12 @@ export function LLMPage() {
   return (
     <AdminPage
       title="LLM"
-      intro="Providers are tried in order. When none has quota left, LLM features fall back to manual entry."
+      intro={
+        <>
+          Providers are tried in order. When none has quota left, LLM features fall back to manual
+          entry. What was asked and answered is in the <Link to="/admin/llm-log">LLM log</Link>.
+        </>
+      }
     >
       {error && <ErrorNote error={error} />}
       {st && (

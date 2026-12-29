@@ -2,8 +2,9 @@
 // models. Features build a Request and call Router.Complete; the router
 // picks a configured provider (settings "llm.providers", keys
 // "llm.api_key.<id>") that has the needed capability and quota left, fails
-// over on quota and outages, meters every call (table llm_call) and caches
-// responses (table llm_cache).
+// over on quota and outages, meters every call (table llm_call), caches
+// responses (table llm_cache) and logs what was asked and answered (table
+// llm_log, for the admin).
 //
 // Every LLM feature must have a manual path: when Complete returns
 // ErrUnavailable (or ErrBadOutput), the API answers 503 llm_unavailable and
@@ -128,7 +129,14 @@ type Image struct {
 
 // Request is one completion request.
 type Request struct {
-	Feature  Feature
+	Feature Feature
+	// Ask is the question in plain words, for the admin's LLM log ("Which
+	// ingredient is this? Pigs in a blanket"). It is not sent to the model.
+	// Default: the last user message.
+	Ask string
+	// Names says what the refs used in the prompt and reply stand for
+	// ("i1": "Milk"), so the log can show the names. Not sent either.
+	Names    map[string]string
 	Messages []Message
 	// Schema, when set, is a JSON Schema the reply must satisfy; the reply
 	// is then a JSON document (Response.JSON).
@@ -181,6 +189,8 @@ type Response struct {
 	Latency  time.Duration
 	// Cached is true when the response came from llm_cache.
 	Cached bool
+	// Log lets the feature note in the LLM log what it did with the reply.
+	Log LogRef `json:"-"`
 }
 
 // Capabilities describe what a provider (model) can take.

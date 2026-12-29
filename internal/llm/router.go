@@ -64,6 +64,7 @@ const (
 // apply and trigger failover.
 type Router struct {
 	q         *dbq.Queries
+	pool      *pgxpool.Pool
 	settings  *settings.Store
 	blobs     blob.Store
 	factories map[string]Factory
@@ -99,6 +100,7 @@ func NewRouter(d Deps) *Router {
 	return &Router{
 		write:     d.WriteSetting,
 		q:         dbq.New(d.Pool),
+		pool:      d.Pool,
 		settings:  d.Settings,
 		blobs:     d.Blobs,
 		factories: d.Factories,
@@ -113,6 +115,13 @@ func NewRouter(d Deps) *Router {
 // every provider tried replied with invalid output, ErrInvalidRequest for a
 // malformed request, or the context's error.
 func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
+	x := chatExchange(&req, r.now())
+	resp, err := r.complete(ctx, req, x)
+	resp.Log = r.writeLog(ctx, x, err)
+	return resp, err
+}
+
+func (r *Router) complete(ctx context.Context, req Request, x *exchange) (Response, error) {
 	if err := validateRequest(&req); err != nil {
 		return Response{}, err
 	}
@@ -132,6 +141,7 @@ func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
 		ckey = cacheKey(req)
 		if resp, ok := r.cacheGet(ctx, ckey, req.Schema != nil); ok {
 			r.record(ctx, req.Feature, resp.Provider, resp.Model, resp, nil, true)
+			x.answer(resp)
 			return resp, nil
 		}
 	}
@@ -157,6 +167,7 @@ func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
 			return Response{}, err
 		}
 		if p == nil {
+			x.skip(pc.ID, why)
 			reasons = append(reasons, pc.ID+": "+why)
 			deferred = deferred || strings.HasPrefix(why, reserveWhy)
 			continue
@@ -169,10 +180,12 @@ func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
 		}
 
 		attempted = true
-		resp, err := p.Complete(ctx, req)
+		wctx, w := withWire(ctx)
+		resp, err := p.Complete(wctx, req)
 		if ctx.Err() != nil {
 			// The provider may still bill it: meter it anyway.
 			r.record(ctx, req.Feature, pc.ID, p.Model(), resp, ctx.Err(), false)
+			x.attempt(pc.ID, p.Model(), resp, w, ctx.Err())
 			return Response{}, ctx.Err()
 		}
 		if err == nil && schema != nil {
@@ -188,6 +201,7 @@ func (r *Router) Complete(ctx context.Context, req Request) (Response, error) {
 			}
 		}
 		r.record(ctx, req.Feature, pc.ID, p.Model(), resp, err, false)
+		x.attempt(pc.ID, p.Model(), resp, w, err)
 		if err == nil {
 			if ckey != nil {
 				r.cachePut(ctx, ckey, req.Feature, resp)

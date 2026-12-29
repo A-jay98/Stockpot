@@ -323,19 +323,32 @@ func textGroups(lines []string) []group {
 // ErrNotARecipe means the LLM read the content and found no recipe.
 var ErrNotARecipe = fmt.Errorf("no recipe found")
 
+// maxAskText is how much of an import's text the LLM log shows as the question.
+const maxAskText = 300
+
 func (s *Service) parseText(ctx context.Context, text, hint string, prio llm.Priority) (*Draft, error) {
 	user := text
 	if hint != "" {
 		user = hint + "\n\n" + text
 	}
 	resp, err := s.complete(ctx, StepParse, llm.Request{
+		Ask:     "Read the recipe in this text:\n" + truncate(text, maxAskText),
 		Feature: FeatureParse, Schema: parseSchema, SchemaName: "recipe", Priority: prio, MaxTokens: 4096,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: parseSystem}, {Role: llm.RoleUser, Text: capText(user, maxLLMText)}},
 	})
 	if err != nil {
 		return nil, err
 	}
-	return decodeParsed(resp.JSON, "llm")
+	return parsedReply(ctx, resp, "llm")
+}
+
+// parsedReply decodes a reply and notes in the LLM log when it isn't used.
+func parsedReply(ctx context.Context, resp llm.Response, via string) (*Draft, error) {
+	d, err := decodeParsed(resp.JSON, via)
+	if err != nil {
+		resp.Log.Note(ctx, llm.LogNote{Text: "Not used: " + err.Error()})
+	}
+	return d, err
 }
 
 func decodeParsed(raw json.RawMessage, via string) (*Draft, error) {
@@ -365,13 +378,14 @@ func (s *Service) parsePhotos(ctx context.Context, photos []Photo, prio llm.Prio
 		msg.Images = append(msg.Images, llm.Image{Ref: p.Ref, MIME: p.MIME})
 	}
 	resp, err := s.complete(ctx, StepParse, llm.Request{
+		Ask:     fmt.Sprintf("Read the recipe in %d photo(s)", len(photos)),
 		Feature: FeaturePhoto, Schema: parseSchema, SchemaName: "recipe", Priority: prio, MaxTokens: 4096,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: photoSystem}, msg},
 	})
 	if err != nil {
 		return nil, err
 	}
-	return decodeParsed(resp.JSON, "photo")
+	return parsedReply(ctx, resp, "photo")
 }
 
 // Original is version.original: the untranslated recipe (architecture-m2 §3).
@@ -411,6 +425,7 @@ func (s *Service) translate(ctx context.Context, d *Draft, prio llm.Priority) (*
 		return en, nil
 	}
 	resp, err := s.complete(ctx, StepTranslate, llm.Request{
+		Ask:     fmt.Sprintf("Translate this recipe into English:\n%s", d.Title),
 		Feature: FeatureTranslate, Schema: translateSchema, SchemaName: "recipe_en", Priority: prio, MaxTokens: 6144,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: translateSystem}, {Role: llm.RoleUser, Text: string(body)}},
 		// Checked inside the router so a reply that drops a line isn't cached.

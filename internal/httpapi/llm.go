@@ -17,6 +17,8 @@ type LLMGateway interface {
 	Usage(ctx context.Context, days int) ([]llm.UsageRow, string, error)
 	TestPrompt(ctx context.Context, provider, prompt string) (llm.Response, error)
 	SetAPIKey(ctx context.Context, id, key string) error
+	Log(ctx context.Context, q llm.LogQuery) ([]llm.LogEntry, bool, error)
+	LogEntry(ctx context.Context, id int64) (llm.LogEntry, error)
 }
 
 var _ LLMGateway = (*llm.Router)(nil)
