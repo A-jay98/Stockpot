@@ -109,6 +109,13 @@ func TestThawWaitsForDigestTimeAndStopsAtMidnight(t *testing.T) {
 	}
 }
 
+func TestThawDayWithALateDigestTime(t *testing.T) {
+	// 23:30 Toronto is the latest the reminder waits for.
+	if _, due := thawDay(at(t, "2026-11-28T04:30:00Z"), "23:50"); !due {
+		t.Fatal("not due at 23:30")
+	}
+}
+
 // The clocks change on 2026-03-08 and 2026-11-01 (Toronto).
 func TestThawAcrossClockChanges(t *testing.T) {
 	for _, tc := range []struct{ name, date, early, due, late string }{

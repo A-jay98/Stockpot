@@ -26,7 +26,7 @@ func TestThawSharedFixture(t *testing.T) {
 			}
 			Stock []struct {
 				Name, Ingredient, ExpiresOn string
-				Freezer, Empty              bool
+				Freezer, Empty, Leftover    bool
 			}
 			Want bool
 		}
@@ -46,7 +46,7 @@ func TestThawSharedFixture(t *testing.T) {
 			}
 			for n, s := range c.Stock {
 				id := fmt.Sprint(n)
-				k.Products[id] = ThawProduct{Name: s.Name, IngredientIDs: []string{s.Ingredient}}
+				k.Products[id] = ThawProduct{Name: s.Name, IngredientID: s.Ingredient, Leftover: s.Leftover}
 				if !s.Empty {
 					k.Stock = append(k.Stock, ThawStock{ProductID: id, Frozen: s.Freezer, ExpiresOn: s.ExpiresOn})
 				}

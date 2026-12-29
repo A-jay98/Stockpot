@@ -25,6 +25,11 @@ func thawDay(now time.Time, digestTime string) (day string, due bool) {
 	loc := location()
 	l := now.In(loc)
 	h, m := hm(digestTime)
+	// The job runs every 15 minutes: a later time could fall between the last
+	// run of the day and midnight.
+	if h == 23 {
+		m = min(m, 30)
+	}
 	due = !l.Before(time.Date(l.Year(), l.Month(), l.Day(), h, m, 0, 0, loc))
 	return l.AddDate(0, 0, 1).Format(time.DateOnly), due
 }
@@ -230,13 +235,7 @@ func (s *Service) thawKitchen(ctx context.Context, household uuid.UUID) (plan.Th
 		      WHEN 'exact' THEN coalesce(s.quantity, 1) > 0 ELSE true END`, func(r pgx.Rows) error {
 		var p plan.ThawProduct
 		var st plan.ThawStock
-		var own string
-		var extra []string
-		err := r.Scan(&st.ProductID, &p.Name, &own, &extra, &p.CategoryID, &p.Leftover, &st.Frozen, &st.ExpiresOn)
-		if own != "" {
-			p.IngredientIDs = append(p.IngredientIDs, own)
-		}
-		p.IngredientIDs = append(p.IngredientIDs, extra...)
+		err := r.Scan(&st.ProductID, &p.Name, &p.IngredientID, &p.ExtraIDs, &p.CategoryID, &p.Leftover, &st.Frozen, &st.ExpiresOn)
 		k.Products[st.ProductID] = p
 		k.Stock = append(k.Stock, st)
 		return err

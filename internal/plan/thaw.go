@@ -36,10 +36,11 @@ type ThawIngredient struct {
 
 // ThawProduct is the part of a product the rule reads.
 type ThawProduct struct {
-	Name          string
-	IngredientIDs []string // the primary one first
-	CategoryID    string
-	Leftover      bool
+	Name         string
+	IngredientID string   // the primary one
+	ExtraIDs     []string // other ingredients it also is
+	CategoryID   string
+	Leftover     bool
 }
 
 // ThawStock is one stock item that is not used up.
@@ -112,7 +113,7 @@ func (k ThawKitchen) matching(ingredient string) []ThawStock {
 	pick := func(ok func(own string) bool) (out []ThawStock) {
 		for _, s := range k.Stock {
 			p, found := k.Products[s.ProductID]
-			if found && !p.Leftover && slices.ContainsFunc(p.IngredientIDs, ok) {
+			if found && !p.Leftover && (p.IngredientID != "" && ok(p.IngredientID) || slices.ContainsFunc(p.ExtraIDs, ok)) {
 				out = append(out, s)
 			}
 		}
@@ -145,8 +146,8 @@ func (k ThawKitchen) ancestry(id string) []string {
 func (k ThawKitchen) thaws(l ThawWant, s ThawStock) bool {
 	p := k.Products[s.ProductID]
 	category := k.Ingredients[l.IngredientID].CategoryID
-	if category == "" && len(p.IngredientIDs) > 0 {
-		category = k.Ingredients[p.IngredientIDs[0]].CategoryID
+	if category == "" {
+		category = k.Ingredients[p.IngredientID].CategoryID
 	}
 	if category == "" {
 		category = p.CategoryID

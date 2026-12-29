@@ -23,7 +23,8 @@ export function thawItems(w: PlanWorld, e: PlanEntry, cooked = false): string[] 
     recipe && version
       ? version.ingredients.filter((l) => !l.optional && !l.staple)
       : (meal?.keyItems ?? []).filter((k) => e.keyState[k.id] !== 'need')
-  const live = w.stock.filter(isLive)
+  // Leftovers of a meal are not an ingredient (matchingItems only leaves out a recipe's).
+  const live = w.stock.filter((s) => isLive(s) && !w.products.get(s.productId)?.mealId)
   const freezers = new Set(w.locations.filter((l) => l.kind === 'freezer').map((l) => l.id))
   const frozen = (s: StockItem) => !!s.locationId && freezers.has(s.locationId)
 
@@ -33,10 +34,7 @@ export function thawItems(w: PlanWorld, e: PlanEntry, cooked = false): string[] 
       items = live.filter((s) => {
         const p = w.products.get(s.productId)
         return (
-          p &&
-          !p.recipeId &&
-          !p.mealId &&
-          (s.productId === l.product_id || mealKey(p.name) === mealKey(l.name))
+          p && !p.recipeId && (s.productId === l.product_id || mealKey(p.name) === mealKey(l.name))
         )
       })
     const thaws = (s: StockItem) => {
