@@ -1,7 +1,8 @@
 // Package cook is "I cooked this" (architecture-m2 §9): one recipe.cook
 // command deducts what was used, stores leftover portions, adds used-up
-// items to the shopping list and records the cook session; recipe.cook.undo
-// reverses it within 24 hours.
+// items to the shopping list and records the cook session; meal.cook does
+// the same for a planned meal without a recipe (architecture-meal-planning
+// §6); recipe.cook.undo reverses either within 24 hours.
 package cook
 
 import (
@@ -80,6 +81,29 @@ type Cook struct {
 	Subs              []Sub      `json:"subs"`
 	Photos            []Photo    `json:"photos"`
 	Note              *string    `json:"note"`
+	// PlanEntryID is the planned meal this cook was for.
+	PlanEntryID *uuid.UUID `json:"planEntryId"`
+}
+
+// Finished is a stock item a meal used up.
+type Finished struct {
+	StockItemID uuid.UUID   `json:"stockItemId"`
+	EventID     uuid.UUID   `json:"eventId"`
+	ToShopping  *ToShopping `json:"toShopping"`
+}
+
+// MealCook is meal.cook: a meal cooked without a recipe. ID is the cook
+// session's id.
+type MealCook struct {
+	ID           uuid.UUID  `json:"id"`
+	MealID       uuid.UUID  `json:"mealId"`
+	PlanEntryID  *uuid.UUID `json:"planEntryId"`
+	CookedOn     string     `json:"cookedOn"`
+	PortionsMade int        `json:"portionsMade"`
+	// LeftoverProductID is used only when the meal has no leftover product.
+	LeftoverProductID *uuid.UUID `json:"leftoverProductId"`
+	Finished          []Finished `json:"finished"`
+	Store             []Store    `json:"store"`
 }
 
 // Undo is recipe.cook.undo.
@@ -123,10 +147,11 @@ const (
 
 type handlers struct{}
 
-// Register adds recipe.cook and recipe.cook.undo to r.
+// Register adds recipe.cook, meal.cook and recipe.cook.undo to r.
 func Register(r *commands.Registry) {
 	h := &handlers{}
 	commands.Register(r, "recipe.cook", h.cook)
+	commands.Register(r, "meal.cook", h.cookMeal)
 	commands.Register(r, "recipe.cook.undo", h.undo)
 }
 
@@ -199,12 +224,8 @@ func (h *handlers) cook(ctx context.Context, tx pgx.Tx, p Cook) error {
 	if err != nil {
 		return err
 	}
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cook_session WHERE id = $1)`, p.ID).Scan(&exists); err != nil {
+	if err := checkNewSession(ctx, tx, p.ID); err != nil {
 		return err
-	}
-	if exists {
-		return commands.Invalid("id already in use")
 	}
 	var title string
 	err = tx.QueryRow(ctx, `SELECT r.title FROM recipe r JOIN recipe_version v ON v.recipe_id = r.id
@@ -234,59 +255,38 @@ func (h *handlers) cook(ctx context.Context, tx pgx.Tx, p Cook) error {
 			return commands.Invalid("unknown photo")
 		}
 	}
-	user := identity.PrincipalFrom(ctx)
-	var cookedBy *uuid.UUID
-	if user != nil {
-		cookedBy = &user.UserID
+	cookedBy := cook(ctx)
+	entry, err := livePlanEntry(ctx, tx, hh, p.PlanEntryID)
+	if err != nil {
+		return err
 	}
 	// The session row first: events and items reference it.
 	subs, _ := json.Marshal(subRecords(p.Subs))
-	if _, err := tx.Exec(ctx, `INSERT INTO cook_session (id, household_id, recipe_id, version_id, cooked_on, cooked_by, portions_made, subs, note)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, p.ID, hh, p.RecipeID, p.VersionID, on, cookedBy, p.PortionsMade, subs, p.Note); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO cook_session (id, household_id, recipe_id, version_id, cooked_on, cooked_by, portions_made, subs, note, plan_entry_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, p.ID, hh, p.RecipeID, p.VersionID, on, cookedBy, p.PortionsMade, subs, p.Note, entry); err != nil {
 		return err
 	}
 
 	uses := make([]UseRecord, 0, len(p.Uses))
 	for _, u := range p.Uses {
-		rec, err := h.use(ctx, tx, hh, p.ID, p.RecipeID, u)
+		rec, err := h.use(ctx, tx, hh, p.ID, &p.RecipeID, u)
 		if err != nil {
 			return err
 		}
 		uses = append(uses, rec)
 	}
 
-	stored := make([]StoreRecord, 0, len(p.Store))
 	var leftover *uuid.UUID
 	if len(p.Store) > 0 {
-		id, err := ensureLeftover(ctx, tx, hh, p.RecipeID, title, *p.LeftoverProductID)
+		id, err := ensureLeftover(ctx, tx, hh, "recipe_id", p.RecipeID, title, *p.LeftoverProductID)
 		if err != nil {
 			return err
 		}
 		leftover = &id
-		for _, s := range p.Store {
-			rec := StoreRecord{LocationID: s.LocationID, Portions: s.Portions, StockItemID: s.StockItemID, EventID: s.EventID}
-			loc, ok, err := liveLocation(ctx, tx, hh, s.LocationID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				rec.Skipped = true
-				stored = append(stored, rec)
-				continue
-			}
-			rec.LocationID = loc
-			exp, err := inventory.AddCookPortions(ctx, tx, hh, inventory.CookPortions{
-				Item: s.StockItemID, Event: s.EventID, Product: id, Location: loc, Session: p.ID, Portions: s.Portions, On: on,
-			})
-			if err != nil {
-				return err
-			}
-			if exp != nil {
-				d := exp.Format(dateLayout)
-				rec.ExpiresOn = &d
-			}
-			stored = append(stored, rec)
-		}
+	}
+	stored, err := storePortions(ctx, tx, hh, p.ID, on, leftover, p.Store)
+	if err != nil {
+		return err
 	}
 
 	for _, ph := range p.Photos {
@@ -296,13 +296,140 @@ func (h *handlers) cook(ctx context.Context, tx pgx.Tx, p Cook) error {
 		}
 	}
 
-	usesJSON, _ := json.Marshal(uses)
-	storedJSON, _ := json.Marshal(stored)
-	if _, err := tx.Exec(ctx, `UPDATE cook_session SET uses = $2, stored = $3, leftover_product_id = $4 WHERE id = $1`,
-		p.ID, usesJSON, storedJSON, leftover); err != nil {
+	if err := finishSession(ctx, tx, p.ID, uses, stored, leftover); err != nil {
 		return err
 	}
 	return refreshCounts(ctx, tx, p.RecipeID)
+}
+
+func (h *handlers) cookMeal(ctx context.Context, tx pgx.Tx, p MealCook) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	// The same rules as recipe.cook, with every use finishing its item.
+	shared := Cook{CookedOn: p.CookedOn, PortionsMade: p.PortionsMade, LeftoverProductID: p.LeftoverProductID, Store: p.Store}
+	for _, f := range p.Finished {
+		shared.Uses = append(shared.Uses, Use{StockItemID: f.StockItemID, EventID: f.EventID, Finished: true, ToShopping: f.ToShopping})
+	}
+	on, err := h.validate(&shared)
+	if err != nil {
+		return err
+	}
+	if err := checkNewSession(ctx, tx, p.ID); err != nil {
+		return err
+	}
+	var name string
+	err = tx.QueryRow(ctx, `SELECT name FROM meal WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, p.MealID, hh).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return commands.Gone("meal no longer exists")
+	}
+	if err != nil {
+		return err
+	}
+	entry, err := livePlanEntry(ctx, tx, hh, p.PlanEntryID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO cook_session (id, household_id, meal_id, plan_entry_id, cooked_on, cooked_by, portions_made)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, p.ID, hh, p.MealID, entry, on, cook(ctx), p.PortionsMade); err != nil {
+		return err
+	}
+	uses := make([]UseRecord, 0, len(shared.Uses))
+	for _, u := range shared.Uses {
+		rec, err := h.use(ctx, tx, hh, p.ID, nil, u)
+		if err != nil {
+			return err
+		}
+		uses = append(uses, rec)
+	}
+	var leftover *uuid.UUID
+	if len(p.Store) > 0 {
+		id, err := ensureLeftover(ctx, tx, hh, "meal_id", p.MealID, name, *p.LeftoverProductID)
+		if err != nil {
+			return err
+		}
+		leftover = &id
+	}
+	stored, err := storePortions(ctx, tx, hh, p.ID, on, leftover, p.Store)
+	if err != nil {
+		return err
+	}
+	return finishSession(ctx, tx, p.ID, uses, stored, leftover)
+}
+
+func checkNewSession(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cook_session WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return commands.Invalid("id already in use")
+	}
+	return nil
+}
+
+// cook is the member doing the cooking.
+func cook(ctx context.Context) *uuid.UUID {
+	if user := identity.PrincipalFrom(ctx); user != nil {
+		return &user.UserID
+	}
+	return nil
+}
+
+// livePlanEntry drops the link to a plan entry that is gone (removed on
+// another device): the cook still happened.
+func livePlanEntry(ctx context.Context, tx pgx.Tx, hh uuid.UUID, id *uuid.UUID) (*uuid.UUID, error) {
+	if id == nil {
+		return nil, nil
+	}
+	var found uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM plan_entry WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, *id, hh).Scan(&found)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &found, nil
+}
+
+// storePortions puts leftover portions of product in their locations.
+func storePortions(ctx context.Context, tx pgx.Tx, hh, session uuid.UUID, on time.Time, product *uuid.UUID, store []Store) ([]StoreRecord, error) {
+	stored := make([]StoreRecord, 0, len(store))
+	for _, s := range store {
+		rec := StoreRecord{LocationID: s.LocationID, Portions: s.Portions, StockItemID: s.StockItemID, EventID: s.EventID}
+		loc, ok, err := liveLocation(ctx, tx, hh, s.LocationID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			rec.Skipped = true
+			stored = append(stored, rec)
+			continue
+		}
+		rec.LocationID = loc
+		exp, err := inventory.AddCookPortions(ctx, tx, hh, inventory.CookPortions{
+			Item: s.StockItemID, Event: s.EventID, Product: *product, Location: loc, Session: session, Portions: s.Portions, On: on,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if exp != nil {
+			d := exp.Format(dateLayout)
+			rec.ExpiresOn = &d
+		}
+		stored = append(stored, rec)
+	}
+	return stored, nil
+}
+
+func finishSession(ctx context.Context, tx pgx.Tx, id uuid.UUID, uses []UseRecord, stored []StoreRecord, leftover *uuid.UUID) error {
+	usesJSON, _ := json.Marshal(uses)
+	storedJSON, _ := json.Marshal(stored)
+	_, err := tx.Exec(ctx, `UPDATE cook_session SET uses = $2, stored = $3, leftover_product_id = $4 WHERE id = $1`,
+		id, usesJSON, storedJSON, leftover)
+	return err
 }
 
 func subRecords(subs []Sub) []map[string]uuid.UUID {
@@ -313,7 +440,7 @@ func subRecords(subs []Sub) []map[string]uuid.UUID {
 	return out
 }
 
-func (h *handlers) use(ctx context.Context, tx pgx.Tx, hh, session, recipe uuid.UUID, u Use) (UseRecord, error) {
+func (h *handlers) use(ctx context.Context, tx pgx.Tx, hh, session uuid.UUID, recipe *uuid.UUID, u Use) (UseRecord, error) {
 	used, err := inventory.ApplyCookUse(ctx, tx, hh, inventory.CookUse{
 		Item: u.StockItemID, Event: u.EventID, Session: session,
 		Quantity: u.Quantity, Portions: u.Portions, Level: u.Level, Finished: u.Finished,
@@ -336,7 +463,7 @@ func (h *handlers) use(ctx context.Context, tx pgx.Tx, hh, session, recipe uuid.
 	}
 	// Used up while cooking: it ran out (the recipe stays linked).
 	out := "out"
-	add := shopping.ItemAdd{ID: ts.ID, ListID: list, RecipeID: &recipe, Origin: &out, OriginStockID: &u.StockItemID}
+	add := shopping.ItemAdd{ID: ts.ID, ListID: list, RecipeID: recipe, Origin: &out, OriginStockID: &u.StockItemID}
 	add.ProductID = commands.Opt[uuid.UUID]{Set: true, Value: &used.Product}
 	if ts.Qty != nil {
 		add.Qty = commands.Opt[string]{Set: true, Value: ts.Qty}
@@ -391,11 +518,12 @@ func LeftoverName(title string) string {
 	return "Leftover " + string(r)
 }
 
-// ensureLeftover returns the recipe's leftover product ("Leftover chili",
-// category leftovers), creating it under want the first time.
-func ensureLeftover(ctx context.Context, tx pgx.Tx, hh, recipe uuid.UUID, title string, want uuid.UUID) (uuid.UUID, error) {
+// ensureLeftover returns the leftover product of a recipe or meal ("Leftover
+// chili", category leftovers), creating it under want the first time. column
+// is the product column that names the owner: recipe_id or meal_id.
+func ensureLeftover(ctx context.Context, tx pgx.Tx, hh uuid.UUID, column string, owner uuid.UUID, title string, want uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT id FROM product WHERE household_id = $1 AND recipe_id = $2 AND deleted_at IS NULL`, hh, recipe).Scan(&id)
+	err := tx.QueryRow(ctx, `SELECT id FROM product WHERE household_id = $1 AND `+column+` = $2 AND deleted_at IS NULL`, hh, owner).Scan(&id)
 	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
 		return id, err
 	}
@@ -403,7 +531,7 @@ func ensureLeftover(ctx context.Context, tx pgx.Tx, hh, recipe uuid.UUID, title 
 		return id, err
 	}
 	base := LeftoverName(title)
-	// Product names are unique per household; another recipe may share the title.
+	// Product names are unique per household; another may share the title.
 	name := base
 	for n := 2; ; n++ {
 		var taken bool
@@ -417,9 +545,9 @@ func ensureLeftover(ctx context.Context, tx pgx.Tx, hh, recipe uuid.UUID, title 
 		name = fmt.Sprintf("%s (%d)", base, n)
 	}
 	insert := func(id uuid.UUID) (bool, error) {
-		tag, err := tx.Exec(ctx, `INSERT INTO product (id, household_id, name, category_id, default_location_kind, recipe_id, match_source, enrich_state)
+		tag, err := tx.Exec(ctx, `INSERT INTO product (id, household_id, name, category_id, default_location_kind, `+column+`, match_source, enrich_state)
 			VALUES ($1, $2, $3, (SELECT id FROM category WHERE household_id IS NULL AND slug = 'leftovers'), 'fridge', $4, 'none', 'skipped')
-			ON CONFLICT (id) DO NOTHING`, id, hh, name, recipe)
+			ON CONFLICT (id) DO NOTHING`, id, hh, name, owner)
 		return tag.RowsAffected() == 1, err
 	}
 	ok, err := insert(want)
@@ -449,7 +577,7 @@ func (h *handlers) undo(ctx context.Context, tx pgx.Tx, p Undo) error {
 		return err
 	}
 	var (
-		recipe            uuid.UUID
+		recipe            *uuid.UUID // nil for a meal
 		created           time.Time
 		undone            *time.Time
 		usesRaw, storeRaw []byte
@@ -507,5 +635,8 @@ func (h *handlers) undo(ctx context.Context, tx pgx.Tx, p Undo) error {
 	if _, err := tx.Exec(ctx, `UPDATE cook_session SET undone_at = now() WHERE id = $1`, p.ID); err != nil {
 		return err
 	}
-	return refreshCounts(ctx, tx, recipe)
+	if recipe == nil {
+		return nil
+	}
+	return refreshCounts(ctx, tx, *recipe)
 }

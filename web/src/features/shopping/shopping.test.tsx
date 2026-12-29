@@ -220,7 +220,12 @@ test('a tick puts the item straight into the kitchen, and Undo takes it back', a
     source: 'shopping',
   })
   expect(screen.getByText('Milk put away in Fridge')).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  // The toast region takes clicks one render after its first toast appears.
+  const undo = screen.getByRole('button', { name: 'Undo' })
+  await waitFor(() =>
+    expect(undo.closest('[role="region"]')).not.toHaveStyle({ pointerEvents: 'none' }),
+  )
+  await user.click(undo)
   expect(await screen.findByRole('checkbox', { name: 'Check Milk' })).not.toBeChecked()
   expect(await db.stock_item.count()).toBe(0)
 })

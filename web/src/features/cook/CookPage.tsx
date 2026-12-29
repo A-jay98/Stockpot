@@ -1,21 +1,21 @@
-import { ArrowLeft, Check, Refrigerator, Replace, Snowflake, X } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ArrowLeft, Check, Replace, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { v7 } from 'uuid'
 import { Page } from '../../app/Page'
 import { format } from '../../lib/units'
 import type { CommandPayloads } from '../../offline/commands'
-import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
-import type { Location, RecipeLine, StockItem, StockLevel } from '../../offline/replica'
+import type { PlanEntry, RecipeLine, StockItem, StockLevel } from '../../offline/replica'
 import { Badge, Button, cn, Field, Segmented, Stepper, Switch, Textarea, toast } from '../../ui'
-import { addDays, today } from '../inventory/dates'
+import { today } from '../inventory/dates'
 import { add, cmp, sub } from '../inventory/decimal'
-import { estimate } from '../inventory/estimate'
-import { buildChain } from '../inventory/foodRules'
 import { expiryLabel, levelLabel, unitLabel } from '../inventory/status'
 import { BlobImage } from '../photos/BlobImage'
 import { PhotoPicker } from '../photos/PhotoPicker'
+import { cookedOn, dayName, plannedEntry, plannedLeftovers, slotFree } from '../plan/cookPlan'
+import { useMealPlanning } from '../plan/flag'
 import { kitchenQty } from '../recipes/parts'
 import { BATCHES, batchLabel, factorFor, type ScaledLine, scaleLines } from '../recipes/scale'
 import { type CookData, useCookData } from './hooks'
@@ -30,6 +30,7 @@ import {
   usableSwaps,
   usesAll,
 } from './plan'
+import { Row, StorePortions, storeEntries, useStoreSplit } from './StorePortions'
 
 type CookPayload = CommandPayloads['recipe.cook']
 
@@ -137,6 +138,21 @@ function stepFor(unit: string | null): string {
   }
 }
 
+/** The plan entry this cook is for; none while meal planning is off. */
+function usePlannedCook(recipeId: string, asked: string | null): PlanEntry | undefined {
+  const enabled = useMealPlanning()
+  // Kept once found: saving the cook would otherwise unlink it under the page.
+  const [found, setFound] = useState<PlanEntry>()
+  useEffect(() => {
+    let live = true
+    if (enabled) void plannedEntry(recipeId, asked).then((e) => live && setFound(e))
+    return () => {
+      live = false
+    }
+  }, [enabled, recipeId, asked])
+  return enabled ? found : undefined
+}
+
 /** The cook sheet (architecture-m2 §9): what was used, leftovers to store, one recipe.cook command. */
 export function CookPage() {
   const { id } = useParams()
@@ -164,13 +180,28 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
   const servings = version.servings ?? recipe.servings ?? null
   const [params] = useSearchParams()
   const wanted = Number(params.get('portions'))
-  const [made, setMade] = useState(
-    Number.isInteger(wanted) && wanted >= 1 && wanted <= 100
-      ? wanted
+  const planned = usePlannedCook(recipe.id, params.get('plan'))
+  const [counts, setCounts] = useState(true)
+  // Cooked without coming from the plan, on a later day than planned: the switch decides.
+  const later = !!planned && !params.get('plan') && planned.date > today()
+  const link = planned && (!later || counts) ? planned : undefined
+  const on = cookedOn(params.get('on'))
+  // Cooked early: the planned dinner moves to today, if today's is free.
+  const leftovers = useLiveQuery(async () => {
+    if (!link) return undefined
+    const moves = later && (await slotFree(today(), link.slot))
+    return plannedLeftovers(moves ? { ...link, date: today() } : link, on)
+  }, [link, later, on])
+  const [chosen, setMade] = useState<number | null>(
+    Number.isInteger(wanted) && wanted >= 1 && wanted <= 100 ? wanted : null,
+  )
+  const made =
+    chosen ??
+    (link
+      ? Math.min(link.people * link.span, 100)
       : servings && servings > 0
         ? Math.min(servings, 100)
-        : 2,
-  )
+        : 2)
   // Recipes that don't say how many they serve scale by batch (×2 from the recipe page).
   const x = Number(params.get('x'))
   const batch = !servings && BATCHES.includes(x) ? x : 1
@@ -182,9 +213,8 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
   )
   const fridge = locations.find((l) => l.kind === 'fridge')
   const freezer = locations.find((l) => l.kind === 'freezer')
-  const [toFridge, setToFridge] = useState<number | null>(null)
-  const [toFreezer, setToFreezer] = useState(0)
-  const fridgeN = toFridge ?? Math.max(0, made - toFreezer)
+  const split = useStoreSplit(made, link?.people ?? 0)
+  const { fridgeN, toFreezer } = split
   const [photos, setPhotos] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -224,8 +254,6 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
     return [{ line: l, item, s, take: s.take }]
   })
 
-  const eatBy = useEatBy(fridge, freezer)
-
   async function submit() {
     setBusy(true)
     const session = v7()
@@ -235,7 +263,8 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
       id: session,
       recipeId: recipe.id,
       versionId: version.id,
-      cookedOn: today(),
+      cookedOn: on,
+      planEntryId: link?.id ?? null,
       portionsMade: made,
       leftoverProductId: stored > 0 ? (existing?.id ?? v7()) : null,
       uses: uses.map(({ line, item, s, take }) => {
@@ -254,14 +283,7 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
           toShopping: all && s.toList && list ? { id: v7(), listId: list.id } : null,
         }
       }),
-      store: [
-        ...(fridge && fridgeN > 0
-          ? [{ stockItemId: v7(), eventId: v7(), locationId: fridge.id, portions: fridgeN }]
-          : []),
-        ...(freezer && toFreezer > 0
-          ? [{ stockItemId: v7(), eventId: v7(), locationId: freezer.id, portions: toFreezer }]
-          : []),
-      ],
+      store: storeEntries(split, fridge, freezer, v7),
       subs: lines.flatMap((l) => {
         const sw = state[l.line_id]?.swapId
         return sw ? [{ lineId: l.line_id, substitutionId: sw }] : []
@@ -269,7 +291,12 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
       photos: photos.map((ref) => ({ id: v7(), blobRef: ref })),
       note: note.trim() || null,
     }
+    let movedFrom: PlanEntry | undefined
     try {
+      if (later && link && (await slotFree(today(), link.slot))) {
+        movedFrom = link
+        await dispatch('plan.entry.move', { id: link.id, date: today(), slot: link.slot })
+      }
       await dispatch('recipe.cook', payload)
     } finally {
       setBusy(false)
@@ -282,9 +309,20 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
       title: parts.join(' · '),
       tone: 'success',
       duration: 10000,
-      action: { label: 'Undo', onClick: () => void dispatch('recipe.cook.undo', { id: session }) },
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void dispatch('recipe.cook.undo', { id: session })
+          if (movedFrom)
+            void dispatch('plan.entry.move', {
+              id: movedFrom.id,
+              date: movedFrom.date,
+              slot: movedFrom.slot,
+            })
+        },
+      },
     })
-    navigate(`/recipes/${recipe.id}`)
+    navigate(params.get('plan') ? '/cook' : `/recipes/${recipe.id}`)
   }
 
   return (
@@ -308,11 +346,23 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
             <Stepper
               label="portions made"
               value={String(made)}
-              onMinus={() => setMade((m) => Math.max(1, m - 1))}
-              onPlus={() => setMade((m) => Math.min(100, m + 1))}
+              onMinus={() => setMade(Math.max(1, made - 1))}
+              onPlus={() => setMade(Math.min(100, made + 1))}
             />
           }
         />
+        {later && planned ? (
+          <Row
+            label={`Counts as ${dayName(planned.date)}'s ${planned.slot}`}
+            control={
+              <Switch
+                aria-label={`Counts as ${dayName(planned.date)}'s ${planned.slot}`}
+                checked={counts}
+                onCheckedChange={setCounts}
+              />
+            }
+          />
+        ) : null}
       </section>
 
       <div className="flex items-baseline justify-between gap-2 px-0.5">
@@ -347,64 +397,13 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
         </ul>
       )}
 
-      <h2 className="m-0 px-0.5 text-[17px] font-semibold">Store the portions</h2>
-      <section
-        aria-label="Store the portions"
-        className="flex flex-col gap-3.5 rounded-lg bg-surface p-4 shadow-card"
-      >
-        {fridge ? (
-          <Row
-            label={
-              <span className="flex items-center gap-2 [&_svg]:size-5">
-                <Refrigerator aria-hidden /> {fridge.name}
-              </span>
-            }
-            control={
-              <Stepper
-                label={`portions in the ${fridge.name.toLowerCase()}`}
-                value={String(fridgeN)}
-                onMinus={() => setToFridge(Math.max(0, fridgeN - 1))}
-                onPlus={() => setToFridge(Math.min(made - toFreezer, fridgeN + 1))}
-              />
-            }
-          />
-        ) : null}
-        {freezer ? (
-          <Row
-            label={
-              <span className="flex items-center gap-2 [&_svg]:size-5">
-                <Snowflake aria-hidden /> {freezer.name}
-              </span>
-            }
-            control={
-              <Stepper
-                label={`portions in the ${freezer.name.toLowerCase()}`}
-                value={String(toFreezer)}
-                onMinus={() => setToFreezer(Math.max(0, toFreezer - 1))}
-                onPlus={() => {
-                  if (toFreezer >= made) return
-                  setToFreezer(toFreezer + 1)
-                  if (toFridge !== null && toFridge + toFreezer + 1 > made)
-                    setToFridge(Math.max(0, made - toFreezer - 1))
-                }}
-              />
-            }
-          />
-        ) : null}
-        <p className="t-body-sm m-0 text-ink-muted">
-          {made - stored > 0 ? (
-            <>
-              <b className="text-ink">{made - stored} not stored</b> (not tracked).{' '}
-            </>
-          ) : null}
-          {fridgeN > 0 && eatBy.fridge
-            ? `${fridge?.name} portions: eat by ${dayLabel(eatBy.fridge)}. `
-            : ''}
-          {toFreezer > 0 && eatBy.freezer
-            ? `${freezer?.name} portions keep until ${dayLabel(eatBy.freezer)}.`
-            : ''}
-        </p>
-      </section>
+      <StorePortions
+        split={split}
+        fridge={fridge}
+        freezer={freezer}
+        on={on}
+        plan={link ? { people: link.people, leftovers } : undefined}
+      />
 
       <section
         aria-label="Photo and note"
@@ -459,50 +458,6 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
         </Button>
       </div>
     </Page>
-  )
-}
-
-function dayLabel(d: string): string {
-  return new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
-/** Eat-by dates for leftovers stored today, from the leftovers food rule (fridge 4 d, freezer 90 d). */
-function useEatBy(fridge: Location | undefined, freezer: Location | undefined) {
-  const [dates, setDates] = useState<{ fridge?: string; freezer?: string }>({})
-  useEffect(() => {
-    let live = true
-    void (async () => {
-      const cat = await db.category.filter((c) => c.slug === 'leftovers').first()
-      const chain = await buildChain(db, {
-        ingredientId: null,
-        categoryId: cat?.id ?? null,
-        shelfLife: null,
-      })
-      const on = today()
-      const f = fridge ? estimate(chain, 'add', 'fridge', on) : null
-      const z = freezer ? estimate(chain, 'add', 'freezer', on) : null
-      if (live) setDates({ fridge: f ?? addDays(on, 4), freezer: z ?? addDays(on, 90) })
-    })()
-    return () => {
-      live = false
-    }
-  }, [fridge, freezer])
-  return dates
-}
-
-function Row({ label, hint, control }: { label: ReactNode; hint?: string; control: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-2.5">
-      <span className="min-w-0">
-        <b>{label}</b>
-        {hint ? <span className="t-body-sm block text-ink-muted">{hint}</span> : null}
-      </span>
-      {control}
-    </div>
   )
 }
 

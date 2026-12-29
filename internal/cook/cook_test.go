@@ -18,6 +18,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/cook"
 	"github.com/a-jay98/stockpot/internal/identity"
 	"github.com/a-jay98/stockpot/internal/inventory"
+	"github.com/a-jay98/stockpot/internal/plan"
 	"github.com/a-jay98/stockpot/internal/recipes"
 	"github.com/a-jay98/stockpot/internal/shopping"
 	"github.com/a-jay98/stockpot/internal/testdb"
@@ -51,6 +52,7 @@ func newEnv(t *testing.T) *env {
 	shopping.Register(reg, resolve.Resolver{})
 	recipes.Register(reg, resolve.Resolver{})
 	cook.Register(reg)
+	plan.Register(reg)
 	e := &env{pool: pool, svc: commands.NewService(pool, reg), loc: map[string]uuid.UUID{}, recipe: uuid.New(), version: uuid.New(), leftover: uuid.New()}
 	if err := pool.QueryRow(t.Context(), `INSERT INTO household (id, name) VALUES (gen_random_uuid(), 'Home') RETURNING id`).Scan(&e.hh); err != nil {
 		t.Fatal(err)

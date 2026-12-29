@@ -67,7 +67,7 @@ export function usualProduct(
   bought: Map<string, number>,
 ): Product | undefined {
   return products
-    .filter((p) => !p.recipeId && satisfies(k, p, want))
+    .filter((p) => !p.recipeId && !p.mealId && satisfies(k, p, want))
     .sort(
       (a, b) => (bought.get(b.id) ?? 0) - (bought.get(a.id) ?? 0) || a.name.localeCompare(b.name),
     )[0]

@@ -80,7 +80,7 @@ export function matchingItems(
   const pick = (ok: (p: Product) => boolean) =>
     stock.filter((it) => {
       const p = cat.products.get(it.productId)
-      return p && p.recipeId == null && ok(p)
+      return p && p.recipeId == null && p.mealId == null && ok(p)
     })
   let items = pick(narrower)
   if (items.length === 0) items = pick((p) => productIngredients(p).some((i) => broader.has(i)))

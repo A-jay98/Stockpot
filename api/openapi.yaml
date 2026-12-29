@@ -4750,6 +4750,7 @@ components:
         - $ref: "#/components/schemas/CmdPlanEntryMove"
         - $ref: "#/components/schemas/CmdPlanEntryRemove"
         - $ref: "#/components/schemas/CmdPlanPrefsSet"
+        - $ref: "#/components/schemas/CmdMealCook"
       discriminator:
         propertyName: type
         mapping:
@@ -4831,6 +4832,7 @@ components:
           plan.entry.move: "#/components/schemas/CmdPlanEntryMove"
           plan.entry.remove: "#/components/schemas/CmdPlanEntryRemove"
           plan.prefs.set: "#/components/schemas/CmdPlanPrefsSet"
+          meal.cook: "#/components/schemas/CmdMealCook"
     CaptureSplit:
       description: |
         Split a line into portions (tag capture): `parts` items in
@@ -6891,6 +6893,11 @@ components:
             versionId:
               type: string
               format: uuid
+            planEntryId:
+              type: string
+              format: uuid
+              nullable: true
+              description: The planned meal this cook was for; dropped when that entry is gone.
             cookedOn:
               type: string
               format: date
@@ -7017,6 +7024,93 @@ components:
           type: integer
           minimum: 1
           maximum: 100
+    CmdMealCook:
+      description: |
+        "I cooked this" for a planned meal without a recipe (tag cook):
+        finishes the given stock items, stores leftover portions as items of
+        the meal's leftover product and records the cook session.
+        recipe.cook.undo undoes it.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [meal.cook]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, mealId, cookedOn, portionsMade, finished, store]
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The cook session's id.
+            mealId:
+              type: string
+              format: uuid
+            planEntryId:
+              type: string
+              format: uuid
+              nullable: true
+            cookedOn:
+              type: string
+              format: date
+            portionsMade:
+              type: integer
+              minimum: 1
+              maximum: 100
+            leftoverProductId:
+              type: string
+              format: uuid
+              nullable: true
+              description: The client's id for the meal's leftover product, used only when it has none yet.
+            finished:
+              type: array
+              maxItems: 30
+              items:
+                type: object
+                additionalProperties: false
+                required: [stockItemId, eventId]
+                properties:
+                  stockItemId:
+                    type: string
+                    format: uuid
+                  eventId:
+                    type: string
+                    format: uuid
+                  toShopping:
+                    type: object
+                    nullable: true
+                    additionalProperties: false
+                    required: [id, listId]
+                    description: Put the item's product on a list (it was used up).
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      listId:
+                        type: string
+                        format: uuid
+                      qty:
+                        type: string
+                        pattern: '^[0-9]+(\.[0-9]+)?$'
+                        nullable: true
+                      unit:
+                        type: string
+                        maxLength: 16
+                        nullable: true
+            store:
+              type: array
+              maxItems: 20
+              items:
+                $ref: "#/components/schemas/CookStore"
     CmdRecipeCookUndo:
       description: |
         Undo a cook within 24 hours: gives back what it used (compensating
