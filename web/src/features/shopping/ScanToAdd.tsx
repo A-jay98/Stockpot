@@ -43,7 +43,7 @@ export function ScanToAdd({ open, onOpenChange, rows, onAdd }: Props) {
     setNamed(undefined)
   }
   const add = (h: Hit) => {
-    linkScanned(state, onAdd({ ...hitPick(h), asTyped: named?.asTyped }))
+    linkScanned(state, onAdd(hitPick(h)))
     toast({ title: `Added ${h.name} to the list`, tone: 'success' })
     next()
   }
