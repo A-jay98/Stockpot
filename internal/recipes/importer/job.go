@@ -920,7 +920,8 @@ func (s *Service) write(ctx context.Context, r row, d *Draft, original *Draft, s
 		}
 		var status string
 		var deleted bool
-		if err := tx.QueryRow(ctx, `SELECT status, deleted_at IS NOT NULL FROM recipe_import WHERE id = $1 FOR UPDATE`, r.ID).Scan(&status, &deleted); err != nil {
+		var meal *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT status, deleted_at IS NOT NULL, meal_id FROM recipe_import WHERE id = $1 FOR UPDATE`, r.ID).Scan(&status, &deleted, &meal); err != nil {
 			return err
 		}
 		if deleted || status == StatusDone {
@@ -946,6 +947,13 @@ func (s *Service) write(ctx context.Context, r row, d *Draft, original *Draft, s
 		if _, err := tx.Exec(ctx, `UPDATE recipe_import SET status = 'done', error = NULL, recipe_id = $2, detected_lang = $3 WHERE id = $1`,
 			r.ID, recipeID, lang); err != nil {
 			return err
+		}
+		if meal != nil {
+			// Only if the meal has no recipe: a deleted one doesn't count.
+			if _, err := tx.Exec(ctx, `UPDATE meal m SET recipe_id = $3 WHERE m.id = $1 AND m.household_id = $2 AND m.deleted_at IS NULL
+				AND NOT EXISTS (SELECT 1 FROM recipe x WHERE x.id = m.recipe_id AND x.deleted_at IS NULL)`, *meal, r.Household, recipeID); err != nil {
+				return err
+			}
 		}
 		return audit.Record(ctx, tx, "recipe.import.done", audit.Target{Type: "recipe", ID: recipeID.String()}, nil, map[string]any{
 			"actor": Actor, "import_id": r.ID, "kind": r.Kind, "via": d.Via, "lang": lang, "version": v.N,

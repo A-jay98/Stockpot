@@ -44,6 +44,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/llm"
 	"github.com/a-jay98/stockpot/internal/llm/openaicompat"
 	"github.com/a-jay98/stockpot/internal/logging"
+	"github.com/a-jay98/stockpot/internal/meals"
 	"github.com/a-jay98/stockpot/internal/media"
 	"github.com/a-jay98/stockpot/internal/plan"
 	"github.com/a-jay98/stockpot/internal/recipes"
@@ -329,6 +330,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			Matcher:      catalog.Matcher{Pool: pool, Res: resolve.Resolver{}},
 			Alerts:       alertSvc,
 			FoodRules:    inventory.NewRuleService(pool),
+			Meals:        &meals.Assistant{Pool: pool, LLM: gateway, Res: resolve.Resolver{}},
 			Recipes:      &recipes.Assistant{Pool: pool, LLM: gateway, W: recipeCmds.W},
 			Public:       &recipes.Public{Pool: pool},
 			Discover:     discovery,

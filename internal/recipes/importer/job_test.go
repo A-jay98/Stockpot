@@ -926,3 +926,54 @@ func TestPausedInstagramStillAsksOtherSources(t *testing.T) {
 		t.Fatalf("import %+v, opts %+v", r, e.reels.opts[len(e.reels.opts)-1])
 	}
 }
+
+func TestImportForAMealAttachesOnlyWhenItHasNoRecipe(t *testing.T) {
+	e := newEnv(t)
+	meal := uuid.Must(uuid.NewV7())
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO meal (id, household_id, name) VALUES ($1, $2, 'Dal')`, meal, e.hh); err != nil {
+		t.Fatal(err)
+	}
+	forMeal := func(m map[string]any) { m["mealId"] = meal }
+	text := "Dal\n\nIngredients\n1 cup red lentils\n3 cups water\n\nMethod\nSimmer for twenty minutes."
+	recipeOf := func() (id uuid.UUID) {
+		t.Helper()
+		if err := e.pool.QueryRow(e.ctx, `SELECT recipe_id FROM meal WHERE id = $1`, meal).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	importOne := func() uuid.UUID {
+		t.Helper()
+		id := e.create(t, KindText, text, forMeal)
+		if err := e.work(t, id); err != nil {
+			t.Fatal(err)
+		}
+		var recipe uuid.UUID
+		if err := e.pool.QueryRow(e.ctx, `SELECT recipe_id FROM recipe_import WHERE id = $1`, id).Scan(&recipe); err != nil {
+			t.Fatal(err)
+		}
+		return recipe
+	}
+
+	first := importOne()
+	if got := recipeOf(); got != first {
+		t.Fatalf("meal recipe %s, want %s", got, first)
+	}
+	importOne()
+	if got := recipeOf(); got != first {
+		t.Fatalf("a second import replaced the recipe with %s", got)
+	}
+	// A deleted recipe leaves the meal without one.
+	if _, err := e.pool.Exec(e.ctx, `UPDATE recipe SET deleted_at = now() WHERE id = $1`, first); err != nil {
+		t.Fatal(err)
+	}
+	third := importOne()
+	if got := recipeOf(); got != third {
+		t.Fatalf("meal recipe %s, want %s", got, third)
+	}
+
+	res := e.do(t, "recipe.import.create", map[string]any{"id": uuid.Must(uuid.NewV7()), "kind": "text", "input": text, "mealId": uuid.New()})
+	if res.Status != commands.StatusRejected {
+		t.Fatalf("unknown meal: %+v", res)
+	}
+}
