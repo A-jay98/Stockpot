@@ -145,7 +145,13 @@ const restore = (i: ShoppingItem): Add => ({
 export type ShopCommands = {
   apply: Apply
   /** Puts the list and the declines back; undefined when the list didn't change. */
-  undo?: { apply: Apply; deletes: string[] }
+  undo?: {
+    apply: Apply
+    /** Removed rows, added again as they were (not through apply, which merges by key). */
+    restores: Add[]
+    /** Rows added to check: deleted unless ticked meanwhile. */
+    deletes: string[]
+  }
 }
 
 /**
@@ -190,8 +196,7 @@ export function shopCommands(
     }
     changes.push({
       id: item.id,
-      qty: total.qty ?? null,
-      unit: total.unit ?? null,
+      ...(total.qty ? { qty: total.qty, unit: total.unit ?? null } : {}),
       planEntryIds: total.entryIds,
     })
     revert.push({
@@ -222,11 +227,11 @@ export function shopCommands(
     undo: {
       apply: {
         listId: ctx.listId,
-        adds: restored,
         changes: revert,
         removes: adds.filter((a) => a.planManaged).map((a) => a.id),
         declines: [...declined.keys()].map((e) => ({ entryId: e.id, keys: e.declinedKeys })),
       },
+      restores: restored,
       deletes: unmanaged,
     },
   }

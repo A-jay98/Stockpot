@@ -171,8 +171,8 @@ func (h *handlers) planAdd(ctx context.Context, tx pgx.Tx, hh, list uuid.UUID, a
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET plan_entry_ids = $2,
-		qty = CASE WHEN plan_managed THEN $3::text::numeric ELSE qty END,
-		unit = CASE WHEN plan_managed THEN $4 ELSE unit END
+		qty = CASE WHEN plan_managed AND $3::text IS NOT NULL THEN $3::text::numeric ELSE qty END,
+		unit = CASE WHEN plan_managed AND $3::text IS NOT NULL THEN $4 ELSE unit END
 		WHERE id = $1`, id, entries, a.Qty.Value, a.Unit.Value); err != nil {
 		return err
 	}

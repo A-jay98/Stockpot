@@ -79,6 +79,13 @@ describe('list reducers', () => {
     expect((await db.shopping_item.get('e'))?.qty).toBe('4')
   })
 
+  test('a need without an amount leaves the filled-in one alone', async () => {
+    await apply({ adds: [add('a', 'leek')] })
+    const { qty: _, unit: __, ...bare } = add('b', 'leek')
+    await apply({ adds: [bare] })
+    expect(await db.shopping_item.get('a')).toMatchObject({ qty: '2', unit: 'ea' })
+  })
+
   test('a note keeps the row managed; removing it declines, Undo takes that back', async () => {
     await apply({ adds: [add('a', 'leek')] })
     await dispatch('shopping.item.update', { id: 'a', note: 'thin ones' })
@@ -116,6 +123,15 @@ function renderBar() {
 }
 
 describe('the shopping bar', () => {
+  test('a filled-in amount on a key item is not a change', async () => {
+    await dispatch('plan.list.apply', {
+      listId: LIST,
+      adds: ['tortillas', 'beans'].map((n) => add(n, n)),
+    })
+    renderBar()
+    expect(await screen.findByText('Everything is on the List')).toBeTruthy()
+  })
+
   test('review, leave one out, add, then undo', async () => {
     const user = renderBar()
     expect(await screen.findByText('2 things to buy')).toBeTruthy()

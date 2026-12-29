@@ -74,6 +74,14 @@ func TestPlanApplyTwoPhonesMakeOneRow(t *testing.T) {
 	if n != 1 || *r.qty != "3" || !r.managed || !slices.Equal(r.entries, []uuid.UUID{entry}) {
 		t.Fatalf("n = %d, row %+v", n, r)
 	}
+	// An add without an amount keeps the row's.
+	bare := planAdd(uuid.New(), "leek", "1", entry)
+	delete(bare, "qty")
+	delete(bare, "unit")
+	e.apply(t, map[string]any{"adds": []any{bare}})
+	if r := e.planRow(t, first); *r.qty != "3" || *r.unit != "ea" {
+		t.Fatalf("amount lost: %+v", r)
+	}
 	// The same key on a row someone edited: its amount is theirs.
 	e.mustDo(t, "shopping.item.update", map[string]any{"id": first, "qty": "5"})
 	other := e.entry(t)

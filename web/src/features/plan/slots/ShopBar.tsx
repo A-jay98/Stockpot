@@ -1,6 +1,7 @@
 import { Check, ListChecks, ListPlus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { db } from '../../../offline/db'
 import { dispatch } from '../../../offline/outbox'
 import { Button, cn, Sheet, SheetContent, toast } from '../../../ui'
 import { FoodIcon } from '../../../ui/food-icons'
@@ -42,7 +43,7 @@ export function ShopBar({ plan }: { plan: PlanData }) {
         <div className="sticky bottom-3 z-10 flex items-center gap-3 rounded-[14px] border border-border bg-surface px-3.5 py-2.5 shadow-card">
           <Icon aria-hidden className="size-5 shrink-0 text-brand" />
           <span className="min-w-0 flex-1 font-semibold">{text}</span>
-          <Button size="sm" onClick={() => (n ? setOpen(true) : void navigate('/list'))}>
+          <Button size="sm" onClick={() => (n ? setOpen(true) : void navigate('/'))}>
             {!n ? 'Open' : onList ? 'Review' : 'Shop for this'}
           </Button>
         </div>
@@ -102,8 +103,14 @@ function ShopSheet({
               label: 'Undo',
               onClick: () =>
                 void (async () => {
-                  for (const id of undo.deletes) await dispatch('shopping.item.delete', { id })
+                  for (const id of undo.deletes) {
+                    // Ticked meanwhile, here or on the other phone: it stays.
+                    const row = await db.shopping_item.get(id)
+                    if (row && !row.checkedAt) await dispatch('shopping.item.delete', { id })
+                  }
                   await dispatch('plan.list.apply', undo.apply)
+                  for (const add of undo.restores)
+                    await dispatch('shopping.item.add', { ...add, listId, origin: 'plan' })
                 })(),
             },
           }
@@ -135,7 +142,7 @@ function ShopSheet({
           ))}
           {change.map(({ item, total }) => {
             const was = planAmount(item.qty, item.unit)
-            const now = planAmount(total.qty, total.unit)
+            const now = total.qty ? planAmount(total.qty, total.unit) : was
             return (
               <Line
                 key={item.id}

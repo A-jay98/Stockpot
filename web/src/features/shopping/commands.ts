@@ -157,7 +157,7 @@ registerReducer('plan.list.apply', async (db, p, { clientTime }) => {
     await db.shopping_item.put({
       ...same,
       planEntryIds: add.planEntryIds,
-      ...(same.planManaged ? { qty: add.qty ?? null, unit: add.unit ?? null } : {}),
+      ...(same.planManaged && add.qty ? { qty: add.qty, unit: add.unit ?? null } : {}),
     })
     await setDeclined(db, add.planEntryIds, add.planKey, false)
   }
