@@ -82,6 +82,7 @@ export function ItemAutocomplete({
   const submitText = () => {
     onSubmitText({
       name: typed,
+      asTyped: true,
       storeIds: parsed.storeId ? [parsed.storeId] : [],
       ...(parsed.qty ? { qty: parsed.qty } : {}),
       ...(parsed.unit ? { unit: parsed.unit } : {}),

@@ -3,7 +3,6 @@ import { type Draft, matchItems } from '../capture/text/match'
 import { KNOWN_PAIRS, type ParsedItem, parseText } from '../capture/text/parse'
 import type { PickedItem } from '../catalog/picked'
 import { type Index, search } from '../catalog/suggest'
-import { sameName } from '../shopping/items'
 
 /**
  * Paste a list (architecture-ux-aplus §2): nothing is read while typing; Review parses the text
@@ -25,8 +24,9 @@ export type PasteRow = {
 }
 
 const cap = (s: string) => (s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s)
-// Case, accents and a plural don't make it a different thing (lemon is Lemons).
-const same = (a: string, b: string) => sameName(a) === sameName(b)
+// Only the very name is a "Known item". A plural or accent apart is still matched (lemon is
+// Lemons), but shown as a match, so it can be switched to a new item.
+const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase()
 
 export function reviewPaste(
   text: string,
@@ -79,7 +79,7 @@ export function rowPick(row: PasteRow, asNew: boolean): PickedItem {
   const storeIds = draft.storeId ? [draft.storeId] : []
   const store = draft.storeId ? { storeTyped: true } : {}
   if (asNew || row.status === 'new' || !row.matchName)
-    return { name: row.typed, storeIds, ...amount, ...store }
+    return { name: row.typed, asTyped: true, storeIds, ...amount, ...store }
   return {
     name: row.matchName,
     ...(draft.productId ? { productId: draft.productId } : {}),

@@ -92,6 +92,7 @@ test('review: known, matched and new lines; nothing matched has no ids', () => {
   })
   expect(rowPick(at(rows, 1), false)).toEqual({
     name: 'Onions',
+    asTyped: true,
     storeIds: [],
     qty: '2',
     qtyTyped: true,
@@ -104,7 +105,7 @@ test('review: known, matched and new lines; nothing matched has no ids', () => {
 
 test('a match flipped to new is exactly what was typed: no product, no ingredient', () => {
   const [tooth] = review('tooth')
-  expect(rowPick(at([tooth], 0), true)).toEqual({ name: 'Tooth', storeIds: [] })
+  expect(rowPick(at([tooth], 0), true)).toEqual({ name: 'Tooth', asTyped: true, storeIds: [] })
 })
 
 test('amounts: packs multiply, units are typed, rough levels carry no quantity', () => {

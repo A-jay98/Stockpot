@@ -155,6 +155,7 @@ test('unmatched text is added as typed, with a leading quantity', async () => {
   await user.type(screen.getByLabelText('Item name'), '3 dragon fruit{Enter}')
   expect(onPick).toHaveBeenCalledWith({
     name: 'dragon fruit',
+    asTyped: true,
     storeIds: [],
     qty: '3',
     qtyTyped: true,
@@ -253,6 +254,9 @@ test('typed text picks the product it names, ignoring case and plurals', async (
   // A branded product needs the exact name.
   expect(productNamed(products, 'mandarin')).toBeUndefined()
   expect(productNamed(products, 'mandarins')?.id).toBe('p-mand')
+  // Chosen as a new item: only the very same name counts.
+  expect(productNamed(products, 'MILK', true)?.id).toBe('p-milk')
+  expect(productNamed(products, 'milks', true)).toBeUndefined()
 })
 
 const ingredient = (id: string, name: string, extra: Partial<Ingredient> = {}): Ingredient => ({

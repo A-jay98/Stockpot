@@ -123,5 +123,9 @@ test('product picker matches products and unused ingredients, and adds free text
   })
 
   await user.type(input, 'dragon fruit{Enter}')
-  expect(onPick).toHaveBeenLastCalledWith({ name: 'dragon fruit', storeIds: [] })
+  expect(onPick).toHaveBeenLastCalledWith({
+    name: 'dragon fruit',
+    asTyped: true,
+    storeIds: [],
+  })
 })

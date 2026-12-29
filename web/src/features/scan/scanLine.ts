@@ -9,7 +9,7 @@ import type { BarcodeState } from './useBarcode'
 export type ScanLine = components['schemas']['CaptureLineInput']
 
 /** What the user named an unknown code: a product they have, or a new name. */
-export type Named = { productId?: string; name: string; ingredientId?: string }
+export type Named = { productId?: string; name: string; ingredientId?: string; asTyped?: boolean }
 
 /** A scan the Scan tab can add: known, found in a product database, or named by the user. */
 export type Hit = {

@@ -43,7 +43,7 @@ export function ScanToAdd({ open, onOpenChange, rows, onAdd }: Props) {
     setNamed(undefined)
   }
   const add = (h: Hit) => {
-    linkScanned(state, onAdd(hitPick(h)))
+    linkScanned(state, onAdd({ ...hitPick(h), asTyped: named?.asTyped }))
     toast({ title: `Added ${h.name} to the list`, tone: 'success' })
     next()
   }
@@ -131,7 +131,12 @@ function ScanResult({ state, hit, rows, onName, onAdd, onSkip }: ResultProps) {
             context="shopping"
             autoFocus
             onPick={(it) =>
-              onName({ productId: it.productId, name: it.name, ingredientId: it.ingredientId })
+              onName({
+                productId: it.productId,
+                name: it.name,
+                ingredientId: it.ingredientId,
+                asTyped: it.asTyped,
+              })
             }
           />
         </div>

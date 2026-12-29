@@ -104,7 +104,8 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
       for (const [i, row] of rows.entries()) {
         const { item } = row
         let p = rowPick(row, asNew.has(i))
-        const key = p.ingredientId ? `i:${p.ingredientId}` : `n:${sameName(p.name)}`
+        const name = p.asTyped ? p.name.toLowerCase() : sameName(p.name)
+        const key = p.ingredientId ? `i:${p.ingredientId}` : `n:${name}`
         const known = p.productId ?? made.get(key)
         if (known) p = { ...p, productId: known }
         const r = addToKitchen(p, {

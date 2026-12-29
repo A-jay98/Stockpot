@@ -59,7 +59,7 @@ export function useAddToList({ listId, storeId }: AddToListOptions = {}): AddToL
 
   /** The household product a pick is: its own, the one named the same, else none (a new one). */
   const knownProduct = (p: PickedItem): Product | undefined =>
-    p.productId ? productById.get(p.productId) : productNamed(products, p.name)
+    p.productId ? productById.get(p.productId) : productNamed(products, p.name, p.asTyped)
 
   const add: AddToList = (picked, opts = {}) => {
     const { origin, originStockId, allowDuplicate = false } = opts
