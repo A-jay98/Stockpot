@@ -143,12 +143,14 @@ export class Pantry {
 
   /** Stock left that is still good on `date`. */
   private usable(want: Wanted, date: string): { items: StockItem[]; late: boolean } {
-    const all = this.matches(want).filter((i) => {
-      const left = this.left.get(i.id)
-      return !left || left.n > 0n
-    })
-    const items = all.filter((i) => !i.expiresOn || i.expiresOn >= date)
-    return { items, late: items.length === 0 && all.length > 0 }
+    const some = (i: StockItem) => (this.left.get(i.id)?.n ?? 1n) > 0n
+    const good = (i: StockItem) => some(i) && (!i.expiresOn || i.expiresOn >= date)
+    const all = this.matches(want)
+    let items = all.filter(good)
+    // The nearer match is used up or expires first: a broader one still serves ("chicken").
+    if (!items.length && all.length && want.ingredient_id)
+      items = matchingItems(want.ingredient_id, this.ix.live.filter(good), this.w)
+    return { items, late: items.length === 0 && all.some(some) }
   }
 
   /** A key item: is there any? Takes nothing. */

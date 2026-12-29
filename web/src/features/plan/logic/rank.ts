@@ -1,5 +1,5 @@
 import type { MealKeyItem, PlanEntry, PlanSlot, RecipeLine } from '../../../offline/replica'
-import { daysBetween } from '../../inventory/dates'
+import { daysBetween, today } from '../../inventory/dates'
 import { entryDemand, openCooks } from './demand'
 import { cookedEntries } from './derive'
 import { Pantry } from './pantry'
@@ -67,8 +67,8 @@ const list = (names: string[]) =>
 const idsOf = (w: PlanWorld, e: PlanEntry) =>
   [e.recipeId, e.mealId, resolveEntry(w, e).recipe?.id].filter(Boolean) as string[]
 
-/** Slots each recipe and meal was planned in. */
-function historyOf(w: PlanWorld): Map<string, Set<PlanSlot>> {
+/** Slots each recipe and meal was planned or cooked in: every cooked entry is still planned. */
+export function historyOf(w: PlanWorld): Map<string, Set<PlanSlot>> {
   const out = new Map<string, Set<PlanSlot>>()
   for (const e of w.entries)
     for (const id of idsOf(w, e)) out.set(id, (out.get(id) ?? new Set()).add(e.slot))
@@ -132,7 +132,7 @@ export function rankFor(
   const taken = new Set<string>()
   if (slot.slot !== 'breakfast')
     for (const e of w.entries)
-      if (e.kind === 'cook' && e.date >= slot.date) for (const id of idsOf(w, e)) taken.add(id)
+      if (e.kind === 'cook' && e.date >= today(now)) for (const id of idsOf(w, e)) taken.add(id)
 
   const history = historyOf(w)
   const span = slot.slot === 'dinner' ? w.prefs.dinnerSpan : 1

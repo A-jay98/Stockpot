@@ -12,7 +12,6 @@ import type {
   ShoppingItem,
   StockItem,
 } from '../../../offline/replica'
-import type { Catalog } from '../../cook/plan'
 
 export type PlanPrefs = Pick<PlanPref, 'people' | 'dinnerSpan' | 'weekdayMaxMinutes'>
 
@@ -39,7 +38,22 @@ export type PlanWorld = {
 
 export const DEFAULT_PREFS: PlanPrefs = { people: 2, dinnerSpan: 2, weekdayMaxMinutes: 45 }
 
-export const catalogOf = (w: PlanWorld): Catalog => w
+export const emptyWorld = (): PlanWorld => ({
+  entries: [],
+  sessions: [],
+  meals: new Map(),
+  recipes: new Map(),
+  versions: new Map(),
+  stock: [],
+  locations: [],
+  listItems: [],
+  products: new Map(),
+  ingredients: new Map(),
+  categories: new Map(),
+  timesBought: new Map(),
+  staples: [],
+  prefs: DEFAULT_PREFS,
+})
 
 /** The recipe behind an entry: its own, else its meal's. None means the entry is light. */
 export function resolveEntry(

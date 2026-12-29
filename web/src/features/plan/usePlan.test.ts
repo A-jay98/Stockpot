@@ -13,12 +13,19 @@ describe('loadPlan', () => {
   it('loads nothing else without a plan', async () => {
     const plan = await loadPlan(NOW)
     expect(plan.entries).toEqual([])
-    expect(plan.world.stock).toEqual([])
+    expect(plan.world).toBeUndefined()
   })
 
   it('still offers to remove rows the plan left on the list', async () => {
     await db.shopping_item.put(item('row', { planManaged: true, planKey: 'i:feta' }))
     expect((await loadPlan(NOW)).diff.remove.map((i) => i.id)).toEqual(['row'])
+  })
+
+  it('only compares against the default list', async () => {
+    await db.shopping_item.put(
+      item('row', { listId: 'other', planManaged: true, planKey: 'i:feta' }),
+    )
+    expect((await loadPlan(NOW)).diff.remove).toEqual([])
   })
 
   it('derives slots, needs and the list difference', async () => {

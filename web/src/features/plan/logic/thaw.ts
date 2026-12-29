@@ -29,7 +29,10 @@ export function thawNeeded(w: PlanWorld, e: PlanEntry, cooked = false): boolean 
       items = live.filter((s) => {
         const p = w.products.get(s.productId)
         return (
-          p && !p.recipeId && (s.productId === l.product_id || mealKey(p.name) === mealKey(l.name))
+          p &&
+          !p.recipeId &&
+          !p.mealId &&
+          (s.productId === l.product_id || mealKey(p.name) === mealKey(l.name))
         )
       })
     const thaws = (s: StockItem) => {

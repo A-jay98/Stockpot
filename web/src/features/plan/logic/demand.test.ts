@@ -10,6 +10,7 @@ import {
   meal,
   NOW,
   type Parts,
+  product,
   recipe,
   stock,
   world,
@@ -98,6 +99,31 @@ const cases: [string, Parameters<typeof cook>, string[]][] = [
     'most is a check',
     [[line('rice', '600 g')], { stock: [stock('s', 'rice', 'most')] }],
     ['check 300 g'],
+  ],
+  [
+    'almost out is a ticked check',
+    [[line('rice', '600 g')], { stock: [stock('s', 'rice', 'almost_out')] }],
+    ['check 300 g ticked'],
+  ],
+  [
+    'and so is an item marked low',
+    [[line('rice', '600 g')], { stock: [stock('s', 'rice', 'half', { low: true })] }],
+    ['check 300 g ticked'],
+  ],
+  [
+    'a broader ingredient serves when the nearer one expires first',
+    [
+      [line('thighs', '600 g')],
+      {
+        ingredients: [ingredient('thighs', { parentId: 'chicken' }), ingredient('chicken')],
+        products: [product('chicken')],
+        stock: [
+          stock('s', 'thighs', '100 g', { expiresOn: day(0) }),
+          stock('t', 'chicken', '1 kg'),
+        ],
+      },
+    ],
+    ['have'],
   ],
   [
     'low is a ticked check',
@@ -256,7 +282,12 @@ describe('totals', () => {
   })
 
   it('marks amounts that do not convert', () => {
-    expect(two('200 g', '2 bag')).toMatchObject({ status: 'check', qty: '200', unit: 'g' })
+    expect(two('200 g', '2 bag')).toMatchObject({
+      status: 'check',
+      qty: '200',
+      unit: 'g',
+      ticked: true,
+    })
   })
 
   it('converts with the ingredient’s own measures', () => {

@@ -50,6 +50,24 @@ describe('ranking', () => {
     expect(order([c('a'), c('b')], p, { date: day(0), slot: 'breakfast' })).toHaveLength(2)
   })
 
+  it('leaves out what is planned before the slot too', () => {
+    const p = { entries: [entry('e', 1, { recipeId: 'a' })] }
+    expect(order([c('a'), c('b')], p, { date: day(3), slot: 'dinner' })).toEqual(['b'])
+  })
+
+  it('knows where something was eaten before, through its meal too', () => {
+    const pancakes = c('r', { title: 'Pancakes' })
+    const p: Parts = {
+      meals: [meal('m', [], 'r')],
+      recipes: [recipe('r', [])],
+      entries: [entry('e', -7, { mealId: 'm' })],
+      sessions: [session('s', 'e', day(-7))],
+    }
+    expect(score(pancakes, p)).toBe(1)
+    const drafts = autoPlan({ slots: [tue], world: world(p), candidates: [pancakes], now: NOW })
+    expect(drafts.map((d) => d.candidate.id)).toEqual(['r'])
+  })
+
   it('counts what earlier cooks leave', () => {
     const p: Parts = {
       recipes: [recipe('r', [line('x', '2')])],

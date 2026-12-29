@@ -7,7 +7,7 @@ import type {
 } from '../../../offline/replica'
 import { addDays, daysBetween, today } from '../../inventory/dates'
 import { isLive } from '../../recipes/match/rank'
-import { compareEntries, daysFrom, SLOTS, slotKey } from './slots'
+import { compareEntries, daysFrom, SLOTS, slotKey, slotOver } from './slots'
 
 /** Leftovers fill slots at most this many days after the cook. */
 export const LEFTOVER_DAYS = 4
@@ -137,4 +137,21 @@ export function missedEntries(
     )
     .sort(compareEntries)
     .reverse()
+}
+
+/** Entries whose list rows stay: the missed ones, and today's lunch until it is asked about. */
+export function waitingEntries(
+  entries: PlanEntry[],
+  cooked: Map<string, CookSession>,
+  now: Date,
+): Set<string> {
+  const lunch = entries.filter(
+    (e) =>
+      e.kind === 'cook' &&
+      e.slot === 'lunch' &&
+      e.date === today(now) &&
+      slotOver(e.date, e.slot, now) &&
+      !cooked.has(e.id),
+  )
+  return new Set([...missedEntries(entries, cooked, now), ...lunch].map((e) => e.id))
 }

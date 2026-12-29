@@ -1,6 +1,6 @@
 import type { PlanEntry, PlanSlot } from '../../../offline/replica'
-import { cookedEntries, derive } from './derive'
-import { type Candidate, rankFor } from './rank'
+import { derive } from './derive'
+import { type Candidate, historyOf, rankFor } from './rank'
 import { compareSlots, slotKey, slotOver } from './slots'
 import { suits } from './suits'
 import type { PlanWorld } from './world'
@@ -30,7 +30,6 @@ export function autoPlan({
   kept?: Draft[]
 }): Draft[] {
   const drafts = [...kept]
-  const cooked = cookedEntries(world.sessions)
   const horizon = 15
   for (const s of [...slots].sort(compareSlots)) {
     if (slotOver(s.date, s.slot, now)) continue
@@ -46,10 +45,7 @@ export function autoPlan({
         (c.source !== 'discover' || (s.slot === 'dinner' && !newOne)) &&
         !(s.slot !== 'breakfast' && drafts.some((d) => d.candidate.id === c.id)),
     )
-    const history = new Map<string, Set<PlanSlot>>()
-    for (const e of w.entries)
-      for (const id of [e.recipeId, e.mealId])
-        if (id && !cooked.has(e.id)) history.set(id, (history.get(id) ?? new Set()).add(e.slot))
+    const history = historyOf(w)
     const ranked = rankFor(s, usable, w, now).filter((r) =>
       suits(r.candidate, s.slot, history.get(r.candidate.id)),
     )

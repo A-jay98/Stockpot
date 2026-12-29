@@ -5,10 +5,10 @@ import type { PlanEntry } from '../../offline/replica'
 import { today } from '../inventory/dates'
 import { cachedStaples, refreshStaples } from '../recipes/match/staples'
 import { type Demand, demand } from './logic/demand'
-import { type Derived, derive, missedEntries } from './logic/derive'
+import { type Derived, derive, missedEntries, waitingEntries } from './logic/derive'
 import { type ListDiff, listDiff } from './logic/listDiff'
 import { nextBoundary } from './logic/slots'
-import { DEFAULT_PREFS, type PlanWorld } from './logic/world'
+import { DEFAULT_PREFS, emptyWorld, type PlanWorld } from './logic/world'
 
 /** The current time, renewed when a slot ends, the day changes or the app comes back. */
 export function usePlanClock(): Date {
@@ -31,7 +31,8 @@ export type PlanData = {
   today: string
   now: Date
   entries: PlanEntry[]
-  world: PlanWorld
+  /** Undefined with nothing planned: use `usePlanWorld` to rank or auto plan. */
+  world?: PlanWorld
   derived: Derived
   demand: Demand
   /** Against the default list. */
@@ -45,32 +46,25 @@ const HORIZON = 15
 
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]))
 
-export async function loadPlan(now: Date): Promise<PlanData> {
-  const [entries, lists] = await Promise.all([
-    db.plan_entry.toArray(),
-    db.shopping_list.orderBy('sort').toArray(),
-  ])
-  const listItems = await db.shopping_item.toArray()
-  const listId = lists[0]?.id
-  const mine = listItems.filter((i) => i.listId === listId)
-  // Nothing planned and no row of the plan left on the list: load nothing else.
-  const idle = !entries.length && !mine.some((i) => i.planManaged)
-
-  const all = <T>(q: () => Promise<T[]>): Promise<T[]> => (idle ? Promise.resolve([]) : q())
-  const [meals, prefs, sessions, recipes, stock, locations, products, ingredients, categories] =
-    await Promise.all([
+/** Everything the logic reads. Ranking and auto planning need it even with an empty plan. */
+export async function loadWorld(): Promise<PlanWorld> {
+  const [entries, meals, prefs, sessions, recipes, stock, locations, listItems] = await Promise.all(
+    [
+      db.plan_entry.toArray(),
       db.meal.toArray(),
       db.plan_pref.toArray(),
-      all(() => db.cook_session.toArray()),
-      all(() => db.recipe.toArray()),
-      all(() => db.stock_item.toArray()),
-      all(() => db.location.toArray()),
-      all(() => db.product.toArray()),
-      all(() => db.ingredient.toArray()),
-      all(() => db.category.toArray()),
-    ])
-  const [stats, staples] = await Promise.all([
-    all(() => db.product_stat.toArray()),
+      db.cook_session.toArray(),
+      db.recipe.toArray(),
+      db.stock_item.toArray(),
+      db.location.toArray(),
+      db.shopping_item.toArray(),
+    ],
+  )
+  const [products, ingredients, categories, stats, staples] = await Promise.all([
+    db.product.toArray(),
+    db.ingredient.toArray(),
+    db.category.toArray(),
+    db.product_stat.toArray(),
     cachedStaples(),
   ])
   const versionIds = recipes.flatMap((r) => (r.currentVersionId ? [r.currentVersionId] : []))
@@ -78,8 +72,7 @@ export async function loadPlan(now: Date): Promise<PlanData> {
   const timesBought = new Map<string, number>()
   for (const s of stats)
     timesBought.set(s.productId, (timesBought.get(s.productId) ?? 0) + s.timesBought)
-
-  const world: PlanWorld = {
+  return {
     entries,
     sessions,
     meals: byId(meals),
@@ -95,10 +88,22 @@ export async function loadPlan(now: Date): Promise<PlanData> {
     staples,
     prefs: prefs[0] ?? DEFAULT_PREFS,
   }
-  const derived = derive(entries, sessions, stock, locations, now, HORIZON)
-  const needs = demand(world, derived, now)
+}
+
+export async function loadPlan(now: Date): Promise<PlanData> {
+  const [entries, lists] = await Promise.all([
+    db.plan_entry.toArray(),
+    db.shopping_list.orderBy('sort').toArray(),
+  ])
+  const listId = lists[0]?.id
+  const items = listId ? await db.shopping_item.where('listId').equals(listId).toArray() : []
+  // Nothing planned and no row of the plan left on the list: load nothing else.
+  const world = entries.length || items.some((i) => i.planManaged) ? await loadWorld() : undefined
+  const w = world ?? emptyWorld()
+  const derived = derive(entries, w.sessions, w.stock, w.locations, now, HORIZON)
+  const needs = demand(w, derived, now)
+  const diff = listDiff(w, needs, items, entries, waitingEntries(entries, derived.cooked, now))
   const missed = missedEntries(entries, derived.cooked, now)
-  const diff = listDiff(world, needs, mine, entries, new Set(missed.map((e) => e.id)))
   return { today: today(now), now, entries, world, derived, demand: needs, diff, missed }
 }
 
@@ -107,4 +112,10 @@ export function usePlan(): PlanData | undefined {
   const now = usePlanClock()
   useEffect(() => void refreshStaples(), [])
   return useLiveQuery(() => loadPlan(now), [now])
+}
+
+/** The full data, for suggestions: the Add sheet and "Plan it for me". */
+export function usePlanWorld(): PlanWorld | undefined {
+  useEffect(() => void refreshStaples(), [])
+  return useLiveQuery(loadWorld)
 }

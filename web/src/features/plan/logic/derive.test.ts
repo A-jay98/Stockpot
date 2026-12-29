@@ -6,7 +6,7 @@ import type {
   PlanSlot,
   StockItem,
 } from '../../../offline/replica'
-import { derive, missedEntries } from './derive'
+import { derive, missedEntries, waitingEntries } from './derive'
 import { day, entry, NOW, session, stock } from './fixtures'
 
 const run = (
@@ -80,6 +80,12 @@ const cases: [string, Parameters<typeof run>, string[], Record<string, number>][
     {},
   ],
   [
+    'portions are divided by people and rounded',
+    [[entry('a', 0)], [session('s', 'a', day(0))], [fromCook(5)]],
+    ['dinner 1 of a', 'dinner 2 of a', 'dinner 3 of a'],
+    {},
+  ],
+  [
     'at least one meal while a portion is left',
     [[entry('a', 0, { people: 4 })], [session('s', 'a', day(0))], [fromCook(1)]],
     ['dinner 1 of a'],
@@ -139,5 +145,14 @@ describe('missed', () => {
     ]
     const cooked = new Map([['done', session('s', 'done', day(-1))]])
     expect(missedEntries(entries, cooked, NOW).map((e) => e.id)).toEqual(['dinner', 'lunch'])
+  })
+})
+
+describe('waiting', () => {
+  it('keeps today’s uncooked lunch once it is over', () => {
+    const entries = [entry('lunch', 0, {}, 'lunch'), entry('yesterday', -1)]
+    expect([...waitingEntries(entries, new Map(), NOW)]).toEqual(['yesterday'])
+    const later = new Date(2026, 2, 10, 16)
+    expect([...waitingEntries(entries, new Map(), later)]).toEqual(['yesterday', 'lunch'])
   })
 })

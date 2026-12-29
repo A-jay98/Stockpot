@@ -175,7 +175,10 @@ function totals(w: PlanWorld, entries: Iterable<EntryDemand>): Map<string, Total
   const out = new Map<string, Total>()
   for (const [key, { total, buy, check, need }] of acc) {
     // Amounts that don't add up: keep the first unit's sum and have someone look.
-    if (buy.mixed) total.status = 'check'
+    if (buy.mixed) {
+      total.status = 'check'
+      total.ticked = true
+    }
     const amount = buy.amount ?? check.amount
     if (amount) {
       total.qty = roundUp(amount)
