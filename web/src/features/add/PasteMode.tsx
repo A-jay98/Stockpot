@@ -13,12 +13,13 @@ import { levelLabel } from '../inventory/status'
 import { useShoppingLists } from '../shopping/hooks'
 import { sameName } from '../shopping/items'
 import { useAddToList } from '../shopping/useAddToList'
-import { type AddTarget, targetName } from './context'
+import { type AddTarget, type ListView, targetName } from './context'
 import { type PasteRow, reviewPaste, rowPick } from './paste'
 import { undoKitchenAdd, useAddToKitchen } from './useAddToKitchen'
 
 type Props = {
   target: AddTarget
+  listView: ListView | null
   initialText?: string
   onOneItem: () => void
   /** Everything was added: the sheet closes. */
@@ -32,7 +33,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * (rule-based, on the phone) and shows each line as Known item, → its match, or New item; tapping
  * a match turns it into a new item named as typed. "Add N to …" adds them all, with Undo.
  */
-export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props) {
+export function PasteMode({ target, listView, initialText = '', onOneItem, onDone }: Props) {
   const [text, setText] = useState(initialText)
   const [rows, setRows] = useState<PasteRow[] | null>(null)
   const [asNew, setAsNew] = useState<ReadonlySet<number>>(new Set())
@@ -40,7 +41,7 @@ export function PasteMode({ target, initialText = '', onOneItem, onDone }: Props
   const products = useProducts()
   const ingredients = useIngredients()
   const icons = useIconLookup()
-  const addToList = useAddToList()
+  const addToList = useAddToList(listView ?? {})
   const lists = useShoppingLists()
   const addToKitchen = useAddToKitchen()
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])

@@ -2,12 +2,13 @@ import { List as ListIcon, Refrigerator } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, Segmented, Sheet, SheetClose, SheetContent } from '../../ui'
 import { Tip } from '../onboarding'
-import type { AddMode, AddSheetState, AddTarget } from './context'
+import type { AddMode, AddSheetState, AddTarget, ListView } from './context'
 import { OneItem } from './OneItem'
 import { PasteMode } from './PasteMode'
 
 type Props = {
   state: AddSheetState
+  listView: ListView | null
   onTargetChange: (target: AddTarget) => void
   onModeChange: (mode: AddMode) => void
   onOpenChange: (open: boolean) => void
@@ -18,7 +19,7 @@ type Props = {
  * opened), then one item with autocomplete, or a pasted list that is only read on Review. One
  * item mode stays open after each add so several things go in quickly.
  */
-export function AddSheet({ state, onTargetChange, onModeChange, onOpenChange }: Props) {
+export function AddSheet({ state, listView, onTargetChange, onModeChange, onOpenChange }: Props) {
   const { open, target, mode } = state
   const [added, setAdded] = useState<string[]>([])
   // Dictating several things moves them into the paste box.
@@ -77,6 +78,7 @@ export function AddSheet({ state, onTargetChange, onModeChange, onOpenChange }: 
             <Tip id="tip.add.sheet" />
             <OneItem
               target={target}
+              listView={listView}
               added={added}
               onAdded={(name) => setAdded((a) => [...a, name])}
               onPaste={(text = '') => {
@@ -89,6 +91,7 @@ export function AddSheet({ state, onTargetChange, onModeChange, onOpenChange }: 
         ) : (
           <PasteMode
             target={target}
+            listView={listView}
             initialText={pasteSeed}
             onOneItem={() => onModeChange('one')}
             onDone={close}

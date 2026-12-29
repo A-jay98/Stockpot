@@ -97,7 +97,11 @@ export function lineQty(line: Pick<RecipeLine, 'qty'>): Rat | null {
 }
 
 /** Conversion sets for an item: product, then its ingredient and ancestors, then the line's. */
-function conversionSets(it: StockItem, line: RecipeLine, cat: Catalog) {
+export function conversionSets(
+  it: Pick<StockItem, 'productId'>,
+  line: Pick<RecipeLine, 'ingredient_id'>,
+  cat: Catalog,
+) {
   const p = cat.products.get(it.productId)
   return [
     p?.conversions,
