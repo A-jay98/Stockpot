@@ -8,7 +8,7 @@ export const Sheet = D.Root
 export const SheetTrigger = D.Trigger
 export const SheetClose = D.Close
 
-type ContentProps = ComponentProps<typeof D.Content> & {
+type ContentProps = Omit<ComponentProps<typeof D.Content>, 'title'> & {
   title: ReactNode
   description?: ReactNode
   /** Pinned action area under the scrolling body (e.g. the primary button). */

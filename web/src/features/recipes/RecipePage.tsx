@@ -5,6 +5,8 @@ import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import type { Recipe, RecipeLine, RecipeVersion } from '../../offline/replica'
 import { Badge, Button, toast } from '../../ui'
+import { useMealPlanning } from '../plan/flag'
+import { PlanRecipeButton } from '../plan/PlanRecipeButton'
 import { CopiedChip, PublicSection } from './CommunityPages'
 import { useOriginal, useRecipe, useRecipeVersion } from './hooks'
 import { IngredientPicker } from './IngredientPicker'
@@ -35,6 +37,7 @@ export function RecipePage() {
   const version = useRecipeVersion(recipe?.currentVersionId)
   const original = useOriginal(version)
   const icon = useRecipeIcon(version)
+  const planning = useMealPlanning()
   const [showOriginal, setShowOriginal] = useState(false)
   const [picking, setPicking] = useState<RecipeLine | null>(null)
   const [scale, setScale] = useScale(version?.servings ?? recipe?.servings)
@@ -115,6 +118,8 @@ export function RecipePage() {
           ))}
         </div>
       </div>
+
+      {planning ? <PlanRecipeButton recipeId={recipe.id} title={recipe.title} /> : null}
 
       {!recipe.saved ? (
         <div className="flex items-center gap-3 rounded-lg bg-brand-soft p-3">
