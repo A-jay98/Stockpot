@@ -32,6 +32,3 @@ export function nextSpot(locations: Location[], current: string): string {
   const i = locations.findIndex((l) => l.id === current)
   return locations[(i + 1) % locations.length]?.id ?? current
 }
-
-/** "$2.49" from cents. */
-export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`

@@ -1,5 +1,6 @@
-import { Check, Flag, Link2, Minus, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronRight, Flag, Link2, Minus, Plus, Trash2 } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { dispatch } from '../../offline/outbox'
 import type { Ingredient, Store } from '../../offline/replica'
 import { Button, cn, Field, Input, Sheet, SheetContent } from '../../ui'
@@ -9,6 +10,7 @@ import { foodIconFor, useIconLookup } from '../catalog/icons'
 import { matchState } from '../catalog/match'
 import { isCountUnit } from '../catalog/suggest'
 import { normalize, SCORE_TYPO, tokenScore, words } from '../catalog/suggest/text'
+import { useLastBoughtText } from '../receipts/PurchasesPage'
 import { ReportSheet } from '../reports/ReportSheet'
 import { addStore } from '../stores/addStore'
 import { StoreChip } from '../stores/StoreChip'
@@ -83,6 +85,7 @@ function Body({ row, stores, onClose }: { row: Row; stores: Store[]; onClose: ()
   const ingredients = useIngredients()
   const icons = useIconLookup()
   const product = row.product
+  const bought = useLastBoughtText(product?.id)
   const [qty, setQty] = useState(row.qty ?? '')
   // No unit yet: preselect the product's hand-picked one, else its ingredient's usual one.
   const [initialUnit] = useState(
@@ -355,6 +358,16 @@ function Body({ row, stores, onClose }: { row: Row; stores: Store[]; onClose: ()
             </div>
           )}
         </section>
+      )}
+      {product && bought && (
+        <Link
+          to={`/products/${product.id}/purchases`}
+          className="flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2.5 text-ink no-underline"
+        >
+          <span className="flex-1 text-ink-muted">Last bought</span>
+          <span className="font-semibold">{bought}</span>
+          <ChevronRight aria-hidden className="size-4 text-ink-muted" />
+        </Link>
       )}
       <Field label="Note">
         {(p) => (

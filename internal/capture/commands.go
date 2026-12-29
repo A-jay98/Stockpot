@@ -343,11 +343,12 @@ func RefreshSummary(ctx context.Context, tx pgx.Tx, capture uuid.UUID) error {
 // and undo).
 func refreshSummary(ctx context.Context, tx pgx.Tx, capture uuid.UUID) error {
 	_, err := tx.Exec(ctx, `UPDATE capture c SET summary = c.summary || jsonb_build_object(
-			'lines', s.n, 'matched', s.matched, 'needs_you', s.needs_you, 'skipped', s.skipped)
+			'lines', s.n, 'matched', s.matched, 'needs_you', s.needs_you, 'skipped', s.skipped, 'added', s.added)
 		FROM (SELECT count(*) AS n,
-		             count(*) FILTER (WHERE state IN ('proposed', 'added') AND kind = 'food' AND (product_id IS NOT NULL OR ingredient_id IS NOT NULL)) AS matched,
+		             count(*) FILTER (WHERE state IN ('proposed', 'added', 'recorded') AND kind = 'food' AND (product_id IS NOT NULL OR ingredient_id IS NOT NULL)) AS matched,
 		             count(*) FILTER (WHERE state = 'needs_you') AS needs_you,
-		             count(*) FILTER (WHERE state = 'skipped') AS skipped
+		             count(*) FILTER (WHERE state = 'skipped') AS skipped,
+		             count(*) FILTER (WHERE state = 'added') AS added
 		      FROM capture_line WHERE capture_id = $1 AND deleted_at IS NULL) s
 		WHERE c.id = $1`, capture)
 	return err
@@ -623,8 +624,8 @@ func (s *Service) lineUpdate(ctx context.Context, tx pgx.Tx, p LineUpdate) error
 		return err
 	}
 	if picked || p.IngredientID.Set || p.State.Set {
-		// A trip receipt's line that now names another product may pair
-		// with another ticked item.
+		// A receipt line that now names another product may pair with
+		// another ticked item.
 		if err := Reconcile(ctx, tx, hh, capture); err != nil {
 			return err
 		}
@@ -682,24 +683,25 @@ func (s *Service) cancel(ctx context.Context, tx pgx.Tx, p Ref) error {
 }
 
 // delete removes a capture that added nothing to the kitchen: anything not
-// committed, or committed and then undone. Committed captures stay as the
-// record of what was added. Deleting what is already gone is a no-op.
+// committed, committed and then undone, or a receipt saved for its prices
+// alone. Other committed captures stay as the record of what was added. Deleting what is already gone is a no-op.
 func (s *Service) delete(ctx context.Context, tx pgx.Tx, p Ref) error {
 	hh, err := identity.HouseholdID(ctx)
 	if err != nil {
 		return err
 	}
 	var status string
-	var undone bool
-	err = tx.QueryRow(ctx, `SELECT status, undone_at IS NOT NULL FROM capture
-		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, p.ID, hh).Scan(&status, &undone)
+	var undone, added bool
+	err = tx.QueryRow(ctx, `SELECT status, undone_at IS NOT NULL,
+			EXISTS (SELECT 1 FROM capture_line l WHERE l.capture_id = capture.id AND l.state = 'added') FROM capture
+		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, p.ID, hh).Scan(&status, &undone, &added)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if status == StatusCommitted && !undone {
+	if status == StatusCommitted && !undone && added {
 		return commands.Invalid("these items were added; undo them first")
 	}
 	if _, err := tx.Exec(ctx, `UPDATE capture_line SET deleted_at = now() WHERE capture_id = $1 AND deleted_at IS NULL`, p.ID); err != nil {

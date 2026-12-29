@@ -352,7 +352,9 @@ func TestCommitTeachesAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	ls := e.lines(t, first)
-	e.do(t, "capture.commit", map[string]any{"id": first, "lines": []uuid.UUID{ls["PC BLK BEANS 540ML"].ID, ls["LN GRND BEEF 2KG"].ID}})
+	e.do(t, "capture.receipt.save", map[string]any{"id": first, "lines": []map[string]any{
+		{"id": ls["PC BLK BEANS 540ML"].ID, "action": "add"}, {"id": ls["LN GRND BEEF 2KG"].ID, "action": "add"},
+	}})
 	var beef uuid.UUID
 	if err := e.pool.QueryRow(t.Context(), `SELECT product_id FROM capture_line WHERE id = $1`, ls["LN GRND BEEF 2KG"].ID).Scan(&beef); err != nil {
 		t.Fatal(err)

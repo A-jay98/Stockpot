@@ -31,6 +31,7 @@ import {
 } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
 import { useIngredients, useLocations } from '../catalog/hooks'
+import { useLastBoughtText } from '../receipts/PurchasesPage'
 import { keyLabel, LinkBarcodeSheet, useProductBarcodes } from '../scan/LinkBarcodeSheet'
 import { today as todayOf } from './dates'
 import { type StockRow, useStockEvents, useStockRow } from './hooks'
@@ -132,6 +133,7 @@ function Detail({ row }: { row: StockRow }) {
     'move' | 'split' | 'discard' | 'ingredient' | 'expiry' | 'barcode' | null
   >(null)
   const barcodes = useProductBarcodes(product.id)
+  const bought = useLastBoughtText(product.id)
   const locName = (lid: string | null) => locations.find((l) => l.id === lid)?.name ?? 'a location'
   const state = foodState(item, now)
   const kind = row.location?.kind
@@ -312,6 +314,16 @@ function Detail({ row }: { row: StockRow }) {
             {row.ingredient?.name ?? 'Choose'}
           </button>
         </Row>
+        {bought && (
+          <Row k="Last bought">
+            <Link
+              to={`/products/${product.id}/purchases`}
+              className="font-semibold text-brand no-underline"
+            >
+              {bought}
+            </Link>
+          </Row>
+        )}
         <Row k="Barcode">
           <button
             type="button"

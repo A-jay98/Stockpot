@@ -1,4 +1,4 @@
-import { Check, CircleHelp, Plus, Scissors, Undo2 } from 'lucide-react'
+import { Check, CircleHelp, Undo2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { dispatch } from '../../../offline/outbox'
 import type { Capture, CaptureLine, Product } from '../../../offline/replica'
@@ -9,12 +9,11 @@ import { foodIconFor, useIconLookup } from '../../catalog/icons'
 import { today } from '../../inventory/dates'
 import { usePlaceContext } from '../../inventory/place'
 import { amountLabel, expiryLabel, foodState } from '../../inventory/status'
-import { addStore } from '../../stores/addStore'
-import { StoreBadge } from '../../stores/StoreChip'
 import { UndoWindowMs } from '../commands'
 import { commitPlan, included, type PlanEntry } from '../plan'
 import { LineSheet } from './LineSheet'
 import { SplitBlock } from './SplitBlock'
+import { SplitSuggestion } from './SplitSuggestion'
 
 const when = (iso: string | null) =>
   iso
@@ -42,77 +41,18 @@ function Header({ capture }: { capture: Capture }) {
   const stores = useStores()
   const store = stores.find((s) => s.id === capture.storeId)?.name ?? capture.storeText
   const title = [
-    store ??
-      (capture.kind === 'receipt'
-        ? 'Receipt'
-        : capture.kind === 'barcode'
-          ? 'Scanned'
-          : 'Your list'),
+    store ?? (capture.kind === 'barcode' ? 'Scanned' : 'Your list'),
     when(capture.purchasedAt),
   ]
     .filter(Boolean)
     .join(' · ')
   return (
     <div className="flex items-center gap-3">
-      {capture.kind === 'receipt' && (
-        <div
-          aria-hidden
-          className="flex h-[84px] w-16 shrink-0 flex-col gap-1 rounded-[8px] border border-border bg-[#F7F7F2] px-[7px] py-2"
-        >
-          {Array.from({ length: 9 }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static decoration
-            <i key={i} className="h-[3px] rounded-[2px] bg-[#B9C0C9]" />
-          ))}
-        </div>
-      )}
       <div className="flex min-w-0 flex-col gap-1">
         <b>{title}</b>
         <span className="text-[12.5px] text-ink-muted">{summaryText(capture)}</span>
-        {capture.kind === 'receipt' &&
-          !capture.storeId &&
-          capture.status !== 'committed' &&
-          capture.status !== 'cancelled' && <StorePick capture={capture} />}
       </div>
     </div>
-  )
-}
-
-/** Title case for a store name printed in capitals ("NO FRILLS" → "No Frills"). */
-const storeName = (printed: string) =>
-  printed === printed.toUpperCase()
-    ? printed.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (m) => m.toUpperCase())
-    : printed
-
-/**
- * The receipt's store wasn't one of the household's: add the printed one, or pick a store, so the
- * purchases and the learned lines are filed under it.
- */
-function StorePick({ capture }: { capture: Capture }) {
-  const stores = useStores()
-  const set = (storeId: string) => void dispatch('capture.store.set', { id: capture.id, storeId })
-  const add = () => {
-    const name = storeName(capture.storeText?.trim() ?? '')
-    if (!name) return
-    set(addStore(name, stores))
-  }
-  return (
-    <fieldset
-      className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
-      aria-label="Bought at"
-    >
-      {capture.storeText && (
-        <Button size="sm" variant="secondary" onClick={add}>
-          <Plus aria-hidden />
-          Add store “{storeName(capture.storeText)}”
-        </Button>
-      )}
-      {stores.slice(0, 4).map((s) => (
-        <Button key={s.id} size="sm" variant="ghost" onClick={() => set(s.id)}>
-          <StoreBadge store={s} size={16} />
-          {s.name}
-        </Button>
-      ))}
-    </fieldset>
   )
 }
 
@@ -244,22 +184,7 @@ export function LineRow({
       )}
       {!split && !committed && on && (line.split?.suggested ?? 0) >= 2 && (
         <div className="-mt-1 mb-2.5 ml-[100px] flex">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              void dispatch('capture.line.update', {
-                id: line.id,
-                split: {
-                  parts: line.split?.suggested ?? 2,
-                  locationId: line.split?.location_id ?? null,
-                },
-              })
-            }
-          >
-            <Scissors aria-hidden />
-            Split into {line.split?.suggested} portions
-          </Button>
+          <SplitSuggestion line={line} />
         </div>
       )}
     </li>
@@ -267,8 +192,8 @@ export function LineRow({
 }
 
 /**
- * The review list every capture ends in (architecture-m3 §4): check, fix, move or split each line,
- * then "Add N items" commits them in one go.
+ * The review list typed lists and scans end in (architecture-m3 §4): check, fix, move or split each
+ * line, then "Add N items" commits them in one go. Receipts have their own (features/receipts).
  */
 export function CaptureReview({
   capture,

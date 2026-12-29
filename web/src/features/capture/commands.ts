@@ -7,7 +7,7 @@ import { today } from '../inventory/dates'
 import '../inventory/commands'
 import { learnBarcode } from '../scan/commands'
 import { barcodeId, eventId } from './ids'
-import { commitPlan, type PlanContext } from './plan'
+import { commitPlan, type PlanContext, type PlanEntry } from './plan'
 
 /**
  * Optimistic reducers for the capture commands, mirroring `internal/capture`. The commit runs the
@@ -60,12 +60,13 @@ function summarize(lines: CaptureLine[]): Capture['summary'] {
     lines: lines.length,
     matched: lines.filter(
       (l) =>
-        (l.state === 'proposed' || l.state === 'added') &&
+        (l.state === 'proposed' || l.state === 'added' || l.state === 'recorded') &&
         l.kind === 'food' &&
         (l.productId || l.ingredientId),
     ).length,
     needs_you: lines.filter((l) => l.state === 'needs_you').length,
     skipped: lines.filter((l) => l.state === 'skipped').length,
+    added: lines.filter((l) => l.state === 'added').length,
   }
 }
 
@@ -189,9 +190,9 @@ registerReducer('capture.cancel', async (db, p, { clientTime }) => {
     await db.capture.put({ ...c, status: 'cancelled', updatedAt: clientTime })
 })
 
-/** Whether capture.delete is allowed: it added nothing (not committed, or committed and undone). */
-export const canDelete = (c: Pick<Capture, 'status' | 'undoneAt'>) =>
-  c.status !== 'committed' || c.undoneAt !== null
+/** Whether capture.delete is allowed: it added nothing (not committed, undone, or only prices). */
+export const canDelete = (c: Pick<Capture, 'status' | 'undoneAt' | 'summary'>) =>
+  c.status !== 'committed' || c.undoneAt !== null || c.summary.added === 0
 
 registerReducer('capture.delete', async (db, p) => {
   const c = await db.capture.get(p.id)
@@ -234,9 +235,71 @@ async function stampEvents(db: StockpotDB, ids: string[], captureId: string) {
   }
 }
 
+/** Puts one planned line in the kitchen; returns the stock item ids it made. */
+async function addEntry(
+  db: StockpotDB,
+  captureId: string,
+  e: PlanEntry,
+  on: string,
+  clientTime: string,
+): Promise<string[]> {
+  if (e.newProduct && !(await db.product.get(e.newProduct.id)))
+    await applyReducer(
+      db,
+      'catalog.product.create',
+      { id: e.newProduct.id, name: e.newProduct.name, ingredientId: e.newProduct.ingredientId },
+      clientTime,
+    )
+  const addEvent = eventId(e.itemId, 'add')
+  await applyReducer(
+    db,
+    'inventory.stock.add',
+    {
+      id: e.itemId,
+      eventId: addEvent,
+      productId: e.productId,
+      locationId: e.locationId,
+      ...e.amount,
+      expiresOn: e.line.expiresOn ?? undefined,
+      expiryKind: e.line.expiryKind ?? undefined,
+      source: 'capture',
+      on,
+    },
+    clientTime,
+  )
+  const item = await db.stock_item.get(e.itemId)
+  if (item) await db.stock_item.put({ ...item, captureLineId: e.line.id })
+  const events = [addEvent]
+  let items = [e.itemId]
+  if (e.parts.length) {
+    const parts = e.parts.map((part) => ({ ...part, eventId: eventId(part.id, 'split') }))
+    await applyReducer(
+      db,
+      'inventory.stock.split',
+      {
+        id: e.itemId,
+        eventId: eventId(e.itemId, 'split'),
+        parts,
+        locationId: e.partsLocationId,
+        on,
+      },
+      clientTime,
+    )
+    events.push(eventId(e.itemId, 'split'), ...parts.map((part) => part.eventId))
+    for (const part of parts) {
+      const row = await db.stock_item.get(part.id)
+      if (row) await db.stock_item.put({ ...row, captureLineId: e.line.id })
+    }
+    items = [...((await db.stock_item.get(e.itemId)) ? [e.itemId] : []), ...parts.map((x) => x.id)]
+  }
+  await stampEvents(db, events, captureId)
+  return items
+}
+
 registerReducer('capture.commit', async (db, p, { clientTime }) => {
   const c = await db.capture.get(p.id)
-  if (!c || c.status === 'committed' || c.status === 'cancelled') return
+  // Receipts are saved with capture.receipt.save, where each line says what it may change.
+  if (!c || c.kind === 'receipt' || c.status === 'committed' || c.status === 'cancelled') return
   const want = new Set(p.lines)
   const lines = (await db.capture_line.where('captureId').equals(p.id).toArray()).filter((l) =>
     want.has(l.id),
@@ -246,82 +309,9 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
   const on = today(new Date(at))
   const ticked = new Set<string>()
   for (const e of plan.entries) {
-    // A trip receipt's line paired with a ticked item (reconcile.go): it puts that item away, or
-    // stands for the stock it was already put away as. Never a second item.
-    if (c.tripId && e.line.shoppingItemId) {
-      const s = await db.shopping_item.get(e.line.shoppingItemId)
-      if (!s || s.stockItemId) {
-        await db.capture_line.put({
-          ...e.line,
-          state: 'added',
-          productId: e.productId,
-          stockItemIds: s?.stockItemId ? [s.stockItemId] : [],
-          updatedAt: clientTime,
-        })
-        continue
-      }
-    }
-    if (e.newProduct && !(await db.product.get(e.newProduct.id)))
-      await applyReducer(
-        db,
-        'catalog.product.create',
-        { id: e.newProduct.id, name: e.newProduct.name, ingredientId: e.newProduct.ingredientId },
-        clientTime,
-      )
-    const addEvent = eventId(e.itemId, 'add')
-    await applyReducer(
-      db,
-      'inventory.stock.add',
-      {
-        id: e.itemId,
-        eventId: addEvent,
-        productId: e.productId,
-        locationId: e.locationId,
-        ...e.amount,
-        expiresOn: e.line.expiresOn ?? undefined,
-        expiryKind: e.line.expiryKind ?? undefined,
-        source: 'capture',
-        on,
-      },
-      clientTime,
-    )
-    const item = await db.stock_item.get(e.itemId)
-    if (item) await db.stock_item.put({ ...item, captureLineId: e.line.id })
-    const events = [addEvent]
-    let items = [e.itemId]
-    if (e.parts.length) {
-      const parts = e.parts.map((part) => ({ ...part, eventId: eventId(part.id, 'split') }))
-      await applyReducer(
-        db,
-        'inventory.stock.split',
-        {
-          id: e.itemId,
-          eventId: eventId(e.itemId, 'split'),
-          parts,
-          locationId: e.partsLocationId,
-          on,
-        },
-        clientTime,
-      )
-      events.push(eventId(e.itemId, 'split'), ...parts.map((part) => part.eventId))
-      for (const part of parts) {
-        const row = await db.stock_item.get(part.id)
-        if (row) await db.stock_item.put({ ...row, captureLineId: e.line.id })
-      }
-      items = [
-        ...((await db.stock_item.get(e.itemId)) ? [e.itemId] : []),
-        ...parts.map((x) => x.id),
-      ]
-    }
-    await stampEvents(db, events, p.id)
+    const items = await addEntry(db, p.id, e, on, clientTime)
     let shoppingItemId: string | null = null
-    if (c.tripId && e.line.shoppingItemId) {
-      const s = await db.shopping_item.get(e.line.shoppingItemId)
-      if (s) {
-        shoppingItemId = s.id
-        await db.shopping_item.put({ ...s, stockItemId: items[0] ?? null, updatedAt: clientTime })
-      }
-    } else if (p.tickList) {
+    if (p.tickList) {
       const product = await db.product.get(e.productId)
       const open = (await db.shopping_item.toArray())
         .filter((s) => !s.checkedAt && !s.stockItemId && !ticked.has(s.id) && s.productId)
@@ -367,6 +357,80 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
   await refresh(db, p.id, clientTime)
 })
 
+/** Items ticked after a receipt was read are paired with it on the server; the pull brings it. */
+registerReducer('capture.receipt.match', async () => {})
+
+/** What internal/capture/save.go does with each line's pick. */
+registerReducer('capture.receipt.save', async (db, p, { clientTime }) => {
+  const c = await db.capture.get(p.id)
+  if (c?.kind !== 'receipt' || c.status === 'committed' || c.status === 'cancelled') return
+  const at = atOf(c, clientTime)
+  const on = today(new Date(at))
+  const picks = new Map(p.lines.map((l) => [l.id, l]))
+  const lines = await db.capture_line
+    .where('[captureId+n]')
+    .between([c.id, -1], [c.id, 1e9])
+    .toArray()
+  for (const l of lines) {
+    if (l.state !== 'proposed' && l.state !== 'needs_you') continue
+    const pick = picks.get(l.id)
+    if (!pick) {
+      await db.capture_line.put({ ...l, state: 'skipped', updatedAt: clientTime })
+      continue
+    }
+    const next: CaptureLine = { ...l, state: 'recorded', updatedAt: clientTime }
+    if (pick.action === 'amount' && pick.stockItemId && pick.qty && pick.unit) {
+      const s = await db.stock_item.get(pick.stockItemId)
+      if (s) {
+        await db.stock_item.put({
+          ...s,
+          quantity: pick.qty,
+          unit: pick.unit,
+          updatedAt: clientTime,
+        })
+        next.state = 'added'
+        next.stockItemIds = [s.id]
+      }
+    } else if ((pick.action === 'tick' || pick.action === 'add') && !l.shoppingItemId) {
+      const item =
+        pick.action === 'tick' && pick.shoppingItemId
+          ? await db.shopping_item.get(pick.shoppingItemId)
+          : undefined
+      const open = !!item && !item.checkedAt && !item.stockItemId
+      const mine: CaptureLine = {
+        ...l,
+        count: pick.count ?? l.count,
+        ...(pick.qty ? { qty: pick.qty, unit: pick.unit ?? null, amountKind: 'exact' } : {}),
+        productId: item?.productId ?? l.productId,
+      }
+      const [e] =
+        open || pick.action === 'add' ? commitPlan([mine], await planContext(db)).entries : []
+      if (e) {
+        next.state = 'added'
+        next.stockItemIds = await addEntry(db, c.id, e, on, clientTime)
+        next.productId = l.productId ?? e.productId
+        if (item) {
+          next.shoppingItemId = item.id
+          await db.shopping_item.put({
+            ...item,
+            checkedAt: at,
+            stockItemId: next.stockItemIds[0] ?? null,
+            updatedAt: clientTime,
+          })
+        }
+      }
+    }
+    await db.capture_line.put(next)
+  }
+  await db.capture.put({
+    ...c,
+    status: 'committed',
+    committedAt: clientTime,
+    updatedAt: clientTime,
+  })
+  await refresh(db, c.id, clientTime)
+})
+
 registerReducer('capture.undo', async (db, p, { clientTime }) => {
   const c = await db.capture.get(p.id)
   if (c?.status !== 'committed' || c.undoneAt || !c.committedAt) return
@@ -376,6 +440,10 @@ registerReducer('capture.undo', async (db, p, { clientTime }) => {
   )
   const kept: string[] = []
   for (const l of lines) {
+    // A receipt only set the amount of something put away before it: the server gives the old
+    // amount back.
+    const only = l.shoppingItemId ? await db.stock_item.get(l.stockItemIds[0] ?? '') : undefined
+    if (only && only.captureLineId !== l.id) continue
     const removed: string[] = []
     for (const id of l.stockItemIds) {
       const it = await db.stock_item.get(id)
@@ -394,11 +462,13 @@ registerReducer('capture.undo', async (db, p, { clientTime }) => {
     if (l.shoppingItemId && removed.length) {
       const s = await db.shopping_item.get(l.shoppingItemId)
       if (s?.stockItemId && removed.includes(s.stockItemId))
-        await db.shopping_item.put(
-          c.tripId
-            ? { ...s, stockItemId: null, updatedAt: clientTime } // back to the trip's cart
-            : { ...s, checkedAt: null, checkedBy: null, stockItemId: null, updatedAt: clientTime },
-        )
+        await db.shopping_item.put({
+          ...s,
+          checkedAt: null,
+          checkedBy: null,
+          stockItemId: null,
+          updatedAt: clientTime,
+        })
     }
   }
   await db.capture.put({

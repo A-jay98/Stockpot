@@ -12,13 +12,13 @@ export type NavItem = {
 /** The four tab destinations (architecture-ux-aplus §1). The + action sits between Kitchen and Cook. */
 export const primaryNav = {
   list: { to: '/', label: 'List', icon: List },
-  kitchen: { to: '/kitchen', label: 'Kitchen', icon: Refrigerator },
+  kitchen: { to: '/kitchen', label: 'Kitchen', icon: Refrigerator, also: ['/products'] },
   cook: { to: '/cook', label: 'Cook', icon: CookingPot, also: ['/recipes'] },
   more: {
     to: '/more',
     label: 'More',
     icon: Ellipsis,
-    also: ['/settings', '/capture', '/captures'],
+    also: ['/settings', '/capture', '/captures', '/receipts'],
   },
 } satisfies Record<string, NavItem>
 

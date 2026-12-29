@@ -337,7 +337,7 @@ describe('reducers', () => {
     await create([{ id: a, raw: 'eggs', name: 'Eggs' }])
     const c = await db.capture.get('cap-1')
     if (!c) throw new Error('no capture')
-    await db.capture.put({ ...c, status: 'committed' })
+    await db.capture.put({ ...c, status: 'committed', summary: { added: 1 } })
     await dispatch('capture.delete', { id: 'cap-1' }, db)
     expect(await db.capture.get('cap-1')).toBeDefined()
   })

@@ -54,6 +54,9 @@ const (
 	StateNeedsYou = "needs_you"
 	StateSkipped  = "skipped"
 	StateAdded    = "added"
+	// StateRecorded: a saved receipt's line kept for its price; it changed
+	// nothing in the kitchen or on the list.
+	StateRecorded = "recorded"
 )
 
 // UndoWindow is how long after a commit undo is offered and accepted.
@@ -113,6 +116,8 @@ func (s *Service) Register(r *commands.Registry) {
 	commands.Register(r, "capture.store.set", s.storeSet)
 	commands.Register(r, "capture.commit", s.commit)
 	commands.Register(r, "capture.undo", s.undo)
+	commands.Register(r, "capture.receipt.match", s.receiptMatch)
+	commands.Register(r, "capture.receipt.save", s.receiptSave)
 }
 
 // Derived ids: the client's optimistic commit writes the same rows the server

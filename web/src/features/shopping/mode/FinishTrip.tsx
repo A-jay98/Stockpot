@@ -11,10 +11,10 @@ import { useCaptureLines } from '../../capture/hooks'
 import { useNoExpiry } from '../../inventory/foodRules'
 import { homeLocation, usePlaceContext } from '../../inventory/place'
 import { PhotoPicker } from '../../photos/PhotoPicker'
+import { ReceiptReview } from '../../receipts/ReceiptReview'
 import type { Row } from '../items'
 import { type PutAwayChoice, putAwayRows } from '../putAway'
 import { groupBySpot } from './finish'
-import { ReceiptReview } from './ReceiptReview'
 import { SpotChip, SpotIcon } from './Spot'
 import '../../capture/commands'
 
@@ -36,7 +36,7 @@ type Step = { kind: 'cart' } | { kind: 'snap' } | { kind: 'receipt'; id: string 
 
 /**
  * Finish trip (architecture-ux-aplus §8): the cart grouped by where each item goes, one tap to put
- * it all away; or snap the receipt and review it against the cart, which never adds twice.
+ * it all away; or snap the receipt for its prices, checked against the cart, which is still put away as ticked.
  */
 export function FinishTrip({
   open,
@@ -206,7 +206,7 @@ export function FinishTrip({
               <span className="flex min-w-0 flex-1 flex-col text-[14px]">
                 <b>{snapped ? 'Receipt snapped' : 'Snap the receipt'}</b>
                 <span className="text-ink-muted">
-                  Adds prices and fixes amounts. Matches what you ticked, never adds twice.
+                  Saves the prices. What you ticked stays as it is unless you change it.
                 </span>
               </span>
               {snapped ? (
@@ -254,7 +254,6 @@ export function FinishTrip({
             id={step.id}
             cart={cart}
             products={products}
-            locations={locations}
             choose={choose}
             busy={busy}
             onPutAwayNow={() => void putAway(cart)}
@@ -271,7 +270,6 @@ function TripReceipt({
   id,
   cart,
   products,
-  locations,
   choose,
   busy,
   onPutAwayNow,
@@ -280,7 +278,6 @@ function TripReceipt({
   id: string
   cart: Row[]
   products: Product[]
-  locations: Location[]
   choose: (r: Row) => PutAwayChoice
   busy: boolean
   onPutAwayNow: () => void
@@ -295,11 +292,7 @@ function TripReceipt({
       <ReceiptReview
         capture={capture}
         lines={lines}
-        cart={cart}
-        products={products}
-        locations={locations}
-        choose={choose}
-        onDone={onDone}
+        trip={{ rows: cart, choose, products, onDone }}
       />
     )
   const stuck = capture.status === 'needs_input' || capture.status === 'failed'
@@ -318,7 +311,7 @@ function TripReceipt({
           <span className="text-ink-muted">
             {stuck
               ? (capture.error?.detail ?? 'Put the cart away; amounts stay as ticked.')
-              : 'You can put everything away now. The receipt fixes amounts when it is read, and never adds anything twice.'}
+              : 'You can put everything away now and check the receipt later, under More → Receipts.'}
           </span>
         </span>
       </div>

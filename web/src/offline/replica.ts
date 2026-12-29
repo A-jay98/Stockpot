@@ -349,6 +349,8 @@ export type CaptureSummary = {
   matched?: number
   needs_you?: number
   skipped?: number
+  /** Lines that changed the kitchen or the list; absent on captures from before it was counted. */
+  added?: number
   total_cents?: number
   /** Lines skipped at commit because their product was deleted meanwhile. */
   gone?: string[]
@@ -387,7 +389,8 @@ export type CaptureSplit = {
   suggested?: number
 }
 
-export type CaptureLineState = 'proposed' | 'needs_you' | 'skipped' | 'added'
+/** `recorded`: a saved receipt's line kept for its price; it changed nothing else. */
+export type CaptureLineState = 'proposed' | 'needs_you' | 'skipped' | 'added' | 'recorded'
 
 export type CaptureLine = Base & {
   captureId: string

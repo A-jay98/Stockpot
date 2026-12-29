@@ -4980,6 +4980,8 @@ components:
         - $ref: "#/components/schemas/CmdCaptureStoreSet"
         - $ref: "#/components/schemas/CmdCaptureCommit"
         - $ref: "#/components/schemas/CmdCaptureUndo"
+        - $ref: "#/components/schemas/CmdCaptureReceiptMatch"
+        - $ref: "#/components/schemas/CmdCaptureReceiptSave"
         - $ref: "#/components/schemas/CmdCatalogBarcodeLink"
         - $ref: "#/components/schemas/CmdCatalogBarcodeUnlink"
         - $ref: "#/components/schemas/CmdMealCreate"
@@ -5062,6 +5064,8 @@ components:
           capture.store.set: "#/components/schemas/CmdCaptureStoreSet"
           capture.commit: "#/components/schemas/CmdCaptureCommit"
           capture.undo: "#/components/schemas/CmdCaptureUndo"
+          capture.receipt.match: "#/components/schemas/CmdCaptureReceiptMatch"
+          capture.receipt.save: "#/components/schemas/CmdCaptureReceiptSave"
           catalog.barcode.link: "#/components/schemas/CmdCatalogBarcodeLink"
           catalog.barcode.unlink: "#/components/schemas/CmdCatalogBarcodeUnlink"
           meal.create: "#/components/schemas/CmdMealCreate"
@@ -5515,7 +5519,8 @@ components:
     CmdCaptureDelete:
       description: |
         Remove a capture from Recent captures. Only one that added nothing:
-        not committed, or committed and then undone. Idempotent.
+        not committed, committed and then undone, or a receipt saved for its
+        prices alone. Idempotent.
       type: object
       required: [id, type, payload, clientTime]
       additionalProperties: false
@@ -5575,7 +5580,7 @@ components:
         (`tickList`), and remember scanned barcodes. Ids are derived from the
         line id (uuidv5 "capture.item", "capture.part.N", "capture.product").
         A line whose product was deleted meanwhile is skipped and listed in
-        `summary.gone`.
+        `summary.gone`. Receipts are refused: they use capture.receipt.save.
       type: object
       required: [id, type, payload, clientTime]
       additionalProperties: false
@@ -5609,8 +5614,9 @@ components:
       description: |
         Undo a commit within 24 hours: removes the stock it added that nobody
         used or changed since (the rest is kept and listed in `summary.kept`),
-        unticks the list items it ticked, and forgets its purchases. Learned
-        barcodes stay.
+        unticks the list items it ticked, gives amounts a receipt set their old
+        value back, and forgets its purchases. Learned barcodes and a receipt's
+        prices stay.
       type: object
       required: [id, type, payload, clientTime]
       additionalProperties: false
@@ -5632,6 +5638,95 @@ components:
             id:
               type: string
               format: uuid
+    CmdCaptureReceiptMatch:
+      description: |
+        Pair a receipt in review again with what was already ticked, for items
+        ticked after it was read. Changes nothing else.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.receipt.match]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+    CmdCaptureReceiptSave:
+      description: |
+        Save a receipt: keep the prices of the given lines and do only what was
+        picked for each. `price` changes nothing; `tick` crosses the open list
+        item `shoppingItemId` off and puts it away; `add` puts an item that
+        wasn't on the list in the kitchen; `amount` sets the amount of
+        `stockItemId`, which an item ticked before was put away as. `count`,
+        `qty` and `unit` are how much is for this kitchen; the line keeps what
+        the receipt says. A line already ticked never adds stock, and a pick
+        that no longer holds falls back to `price`. Lines left out are skipped.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.receipt.save]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, lines]
+          properties:
+            id:
+              type: string
+              format: uuid
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 200
+              items:
+                $ref: "#/components/schemas/ReceiptSaveLine"
+    ReceiptSaveLine:
+      type: object
+      additionalProperties: false
+      required: [id, action]
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [price, tick, add, amount]
+        shoppingItemId:
+          type: string
+          format: uuid
+        stockItemId:
+          type: string
+          format: uuid
+        count:
+          type: integer
+          minimum: 1
+          maximum: 100
+        qty:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+        unit:
+          type: string
+          maxLength: 16
     CmdCatalogProductCreate:
       type: object
       required: [id, type, payload, clientTime]

@@ -11,8 +11,8 @@ import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
 import type { Capture, CaptureLine } from '../../offline/replica'
 import { jsonResponse } from '../../test-utils'
+import { ReceiptReview } from '../receipts/ReceiptReview'
 import { CapturesPage } from './CapturesPage'
-import { CaptureReview } from './review/CaptureReview'
 import { ReceiptTab } from './slots/ReceiptTab'
 
 const savePhoto = vi.hoisted(() => vi.fn())
@@ -215,7 +215,10 @@ describe('receipt review', () => {
   test('a big pack offers a split, taken with one tap', async () => {
     await db.capture.put(capture)
     await db.capture_line.put(beef)
-    render(<CaptureReview capture={capture} lines={[beef]} />, { wrapper: wrap })
+    render(<ReceiptReview capture={capture} lines={[beef]} />, { wrapper: wrap })
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Add Ground beef, lean to Kitchen' }),
+    )
     await userEvent.click(await screen.findByText('Split into 4 portions'))
     await waitFor(async () =>
       expect((await db.capture_line.get(beef.id))?.split).toMatchObject({
@@ -227,7 +230,7 @@ describe('receipt review', () => {
 
   test('an unknown printed store can be added and set', async () => {
     await db.capture.put(capture)
-    render(<CaptureReview capture={capture} lines={[beef]} />, { wrapper: wrap })
+    render(<ReceiptReview capture={capture} lines={[beef]} />, { wrapper: wrap })
     await userEvent.click(await screen.findByText('Add store “No Frills”'))
     await waitFor(async () => {
       const [s] = await db.store.toArray()

@@ -10,8 +10,8 @@ import type { CaptureStatus } from '../../../offline/replica'
 import { Button, toast } from '../../../ui'
 import { BlobImage } from '../../photos/BlobImage'
 import { PhotoPicker } from '../../photos/PhotoPicker'
+import { ReceiptReview } from '../../receipts/ReceiptReview'
 import { useCaptureLines } from '../hooks'
-import { CaptureReview } from '../review/CaptureReview'
 import '../commands'
 
 /** Photos one receipt may take: a long receipt in parts, top to bottom. */
@@ -138,8 +138,8 @@ export function ReceiptTab() {
           </span>
           <p className="t-body-sm m-0 text-ink-muted">
             Photograph your receipt flat, in good light. A long one? Take up to {MAX_RECEIPT_PHOTOS}{' '}
-            photos, top to bottom. The lines are matched to your products and you check them before
-            anything is added.
+            photos, top to bottom. The prices are saved; you choose what goes in the Kitchen or
+            comes off your list.
           </p>
         </div>
         <Photos refs={refs} onRemove={(r) => setRefs(refs.filter((x) => x !== r))} />
@@ -198,7 +198,7 @@ export function ReceiptTab() {
         </div>
       )}
       {(capture.status === 'review' || capture.status === 'committed') && (
-        <CaptureReview capture={capture} lines={lines} />
+        <ReceiptReview capture={capture} lines={lines} />
       )}
       {capture.status === 'cancelled' && (
         <p className="t-body-sm m-0 text-ink-muted">This receipt was cancelled.</p>

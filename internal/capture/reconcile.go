@@ -7,22 +7,23 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
-	"github.com/a-jay98/stockpot/internal/inventory"
-	"github.com/a-jay98/stockpot/internal/shopping"
 )
 
-// Receipt review for a shopping trip (architecture-ux-aplus §8). A receipt
-// that belongs to a trip is reconciled against what was ticked in it: each
-// receipt line is paired with at most one ticked item and each item with at
-// most one line. A paired line never adds new stock on commit: it puts the
-// ticked item away (or, if it was put away already, corrects that stock's
-// amount from the receipt). Only lines that pair with nothing are extras.
+// Receipt review against what was already ticked (architecture-ux-aplus §8).
+// Each receipt line is paired with at most one item ticked around the
+// purchase and each item with at most one line. A paired line never adds
+// stock and never changes an amount by itself: saving the receipt records its
+// price, and only an amount the user picked from it is applied (save.go).
 
 // TripLinkSlack is how far from the purchase time (the printed day at noon,
 // else when the photo was sent) a trip may be and still be the receipt's
 // ("snap it later from Receipts").
 const TripLinkSlack = 14 * time.Hour
+
+// TickedAfter is how long after the purchase time an item ticked outside the
+// receipt's trip may still be the receipt's (crossed off at home, or the
+// next day). Before the purchase, TripLinkSlack applies.
+const TickedAfter = 36 * time.Hour
 
 // PairLine is a receipt line as pairing sees it. Ingredient is the line's
 // own, else its product's.
@@ -31,10 +32,12 @@ type PairLine struct {
 	Product, Ingredient *uuid.UUID
 }
 
-// TripItem is an item ticked in the trip. Ingredient is its product's.
+// TripItem is an item already ticked. Ingredient is its product's; Stock is
+// what it was put away as, nil while it is in the cart.
 type TripItem struct {
 	ID                  uuid.UUID
 	Product, Ingredient *uuid.UUID
+	Stock               *uuid.UUID
 }
 
 // Pair matches receipt lines to ticked items: the same product first, then
@@ -70,29 +73,29 @@ func Pair(lines []PairLine, items []TripItem) map[uuid.UUID]uuid.UUID {
 	return out
 }
 
-// tripOf is the trip a capture is reconciled against, if any.
-func tripOf(ctx context.Context, tx pgx.Tx, capture uuid.UUID) (*uuid.UUID, error) {
-	var trip *uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT trip_id FROM capture WHERE id = $1`, capture).Scan(&trip)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	return trip, err
-}
-
-// Reconcile (re)pairs a trip receipt's open lines with the trip's ticked
-// items and stores each pairing in capture_line.shopping_item_id, so review
-// shows "Matched" and commit knows which lines update existing items. Items
-// another committed receipt already claimed are left out. A capture without
-// a trip is left as it is.
+// Reconcile (re)pairs a receipt's open lines with the items already ticked
+// for it and stores each pairing in the line (shopping_item_id, and in
+// stock_item_ids what the item was put away as), so review shows them as
+// ticked and saving never adds them twice. Items another saved receipt
+// already claimed are left out. A capture that isn't a receipt is left as it is.
 func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
-	trip, err := tripOf(ctx, tx, capture)
-	if err != nil || trip == nil {
+	var (
+		kind  string
+		trip  *uuid.UUID
+		store *uuid.UUID
+		at    time.Time
+	)
+	err := tx.QueryRow(ctx, `SELECT kind, trip_id, store_id, coalesce(purchased_at, created_at) FROM capture WHERE id = $1`, capture).
+		Scan(&kind, &trip, &store, &at)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && kind != KindReceipt) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	rows, err := tx.Query(ctx, `SELECT l.id, l.product_id, coalesce(l.ingredient_id, p.ingredient_id)
 		FROM capture_line l LEFT JOIN product p ON p.id = l.product_id
-		WHERE l.capture_id = $1 AND l.deleted_at IS NULL AND l.state NOT IN ('added', 'skipped')
+		WHERE l.capture_id = $1 AND l.deleted_at IS NULL AND l.state NOT IN ('added', 'recorded', 'skipped')
 		  AND (l.kind <> 'not_food' OR l.product_id IS NOT NULL)
 		ORDER BY l.n`, capture)
 	if err != nil {
@@ -105,43 +108,54 @@ func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	// Ticked in the trip and still bought (a ticked item deleted without
-	// being put away was taken off the list, not bought), plus the trip
-	// list's items ticked outside any trip and still in the cart: the
-	// Finish trip sheet shows the same set (web: tripCart).
-	rows, err = tx.Query(ctx, `SELECT s.id, s.product_id, p.ingredient_id
-		FROM shopping_item s LEFT JOIN product p ON p.id = s.product_id
-		WHERE s.household_id = $1 AND s.checked_at IS NOT NULL
-		  AND (s.trip_id = $2 AND (s.deleted_at IS NULL OR s.stock_item_id IS NOT NULL)
-		       OR s.trip_id IS NULL AND s.deleted_at IS NULL AND s.stock_item_id IS NULL
-		          AND s.list_id = (SELECT list_id FROM shopping_trip WHERE id = $2))
+	// Ticked in the receipt's trip, or still in the cart of its list, or
+	// ticked anywhere around the purchase (a tick outside a trip puts the item
+	// away at once), unless that trip was at another store. A ticked item
+	// deleted without being put away was taken off the list, not bought.
+	rows, err = tx.Query(ctx, `SELECT s.id, s.product_id, p.ingredient_id, s.stock_item_id
+		FROM shopping_item s LEFT JOIN product p ON p.id = s.product_id LEFT JOIN shopping_trip t ON t.id = s.trip_id
+		WHERE s.household_id = $1 AND s.checked_at IS NOT NULL AND (s.deleted_at IS NULL OR s.stock_item_id IS NOT NULL)
+		  AND (s.trip_id = $2
+		       OR s.trip_id IS NULL AND s.stock_item_id IS NULL
+		          AND s.list_id = (SELECT list_id FROM shopping_trip WHERE id = $2)
+		       OR s.checked_at BETWEEN $4::timestamptz - $6::interval AND $4::timestamptz + $7::interval
+		          AND (t.store_id IS NULL OR $5::uuid IS NULL OR t.store_id = $5))
 		  AND NOT EXISTS (SELECT 1 FROM capture_line c JOIN capture k ON k.id = c.capture_id
 		                  WHERE c.shopping_item_id = s.id AND c.capture_id <> $3
-		                    AND c.state = 'added' AND c.deleted_at IS NULL AND k.undone_at IS NULL)
-		ORDER BY s.checked_at, s.id`, hh, *trip, capture)
+		                    AND c.state IN ('added', 'recorded') AND c.deleted_at IS NULL AND k.undone_at IS NULL)
+		ORDER BY coalesce(s.trip_id = $2, false) DESC, s.checked_at, s.id`,
+		hh, trip, capture, at, store, TripLinkSlack.String(), TickedAfter.String())
 	if err != nil {
 		return err
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (TripItem, error) {
 		var i TripItem
-		return i, r.Scan(&i.ID, &i.Product, &i.Ingredient)
+		return i, r.Scan(&i.ID, &i.Product, &i.Ingredient, &i.Stock)
 	})
 	if err != nil {
 		return err
 	}
 	pairs := Pair(lines, items)
+	stock := map[uuid.UUID][]uuid.UUID{}
+	for _, i := range items {
+		if i.Stock != nil {
+			stock[i.ID] = []uuid.UUID{*i.Stock}
+		}
+	}
 	// A skipped line gives its item back.
-	if _, err := tx.Exec(ctx, `UPDATE capture_line SET shopping_item_id = NULL
+	if _, err := tx.Exec(ctx, `UPDATE capture_line SET shopping_item_id = NULL, stock_item_ids = '{}'
 		WHERE capture_id = $1 AND state = 'skipped' AND shopping_item_id IS NOT NULL`, capture); err != nil {
 		return err
 	}
 	for _, l := range lines {
 		var item *uuid.UUID
+		put := []uuid.UUID{}
 		if id, ok := pairs[l.ID]; ok {
 			item = &id
+			put = append(put, stock[id]...)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE capture_line SET shopping_item_id = $2
-			WHERE id = $1 AND shopping_item_id IS DISTINCT FROM $2`, l.ID, item); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE capture_line SET shopping_item_id = $2, stock_item_ids = $3
+			WHERE id = $1 AND (shopping_item_id IS DISTINCT FROM $2 OR stock_item_ids <> $3)`, l.ID, item, put); err != nil {
 			return err
 		}
 	}
@@ -170,53 +184,4 @@ func LinkTrip(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) (*uuid.UUID
 	}
 	_, err = tx.Exec(ctx, `UPDATE capture SET trip_id = $2 WHERE id = $1`, capture, *trip)
 	return trip, err
-}
-
-// reconcileLine commits a line paired with a ticked trip item: the item is
-// put away from the line (its amount and spot) if it is still in the cart,
-// or its stock takes the receipt's amount if it was put away already. The
-// purchase the tick logged takes the receipt's amount. It returns the stock
-// the line stands for.
-func (s *Service) reconcileLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID, l line, product uuid.UUID, on time.Time, store *uuid.UUID) ([]uuid.UUID, error) {
-	var (
-		stock       *uuid.UUID
-		itemProduct *uuid.UUID
-	)
-	err := tx.QueryRow(ctx, `SELECT stock_item_id, product_id FROM shopping_item WHERE id = $1 AND household_id = $2 FOR UPDATE`,
-		*l.ShopItem, hh).Scan(&stock, &itemProduct)
-	if err != nil {
-		return nil, err
-	}
-	var d productDefaults
-	if err := tx.QueryRow(ctx, `SELECT p.default_qty::text, p.default_unit FROM product p WHERE p.id = $1`, product).Scan(&d.Qty, &d.Unit); err != nil {
-		return nil, err
-	}
-	amount, err := amountOf(ctx, tx, l, d)
-	if err != nil {
-		return nil, err
-	}
-	// The receipt's own amount (not a product default) is what fixes things.
-	exact := amount.Kind == "exact" && l.Qty != nil && l.Unit != nil
-	var items []uuid.UUID
-	if stock != nil {
-		if exact {
-			if _, err := inventory.CorrectAmount(ctx, tx, hh, *stock, EventID(*stock, "receipt"), *amount.Quantity, *amount.Unit, capture); err != nil {
-				return nil, err
-			}
-		}
-		items = []uuid.UUID{*stock}
-	} else {
-		if items, err = addStock(ctx, tx, hh, capture, l, product, amount, on); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE shopping_item SET stock_item_id = $2 WHERE id = $1`, *l.ShopItem, items[0]); err != nil {
-			return nil, err
-		}
-	}
-	if exact && itemProduct != nil && *itemProduct == product {
-		if err := shopping.CorrectPurchase(ctx, tx, hh, *l.ShopItem, store, *amount.Quantity, *amount.Unit); err != nil {
-			return nil, err
-		}
-	}
-	return items, nil
 }

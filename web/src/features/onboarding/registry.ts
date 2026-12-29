@@ -43,7 +43,7 @@ export const tourCards: TourCard[] = [
     since: 1,
     icon: Plus,
     title: 'Quick add',
-    body: 'The + button takes a typed or spoken list, a barcode or a receipt photo. Check it once and it’s put away.',
+    body: 'The + button takes a typed or spoken list, a barcode or a receipt photo. You check it before anything is put away.',
   },
   {
     id: 'shopping',
@@ -73,6 +73,7 @@ export type TipId =
   | 'tip.recipes.discover'
   | 'tip.recipes.all'
   | 'tip.plan.week'
+  | 'tip.receipts.review'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -127,6 +128,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'A name is enough',
     body: 'Add any meal to a day, even just its name. Shop for this shows what to buy before anything goes on the List.',
   },
+  'tip.receipts.review': {
+    added: '2026-12-29',
+    title: 'Receipts are for prices',
+    body: 'Saving one keeps its prices and photo. Your List and Kitchen only change where you say so.',
+  },
   'tip.recipes.community': {
     added: '2026-12-13',
     title: 'Recipes from everyone',
@@ -144,6 +150,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-29-your-receipts',
+    title: 'Receipts keep prices and leave the rest alone',
+    body: 'Saving a receipt no longer changes what you already ticked. It asks before crossing things off, and you set how many are yours. More → Receipts has every photo, and an item shows when you last bought it and what you paid.',
+    link: { to: '/receipts', label: 'Open Receipts' },
+  },
   {
     id: '2026-12-29-meal-planning',
     title: 'Plan your meals',

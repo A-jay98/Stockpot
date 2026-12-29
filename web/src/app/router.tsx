@@ -17,6 +17,8 @@ import { WhatsNewPage } from '../features/onboarding'
 import { PlanGate } from '../features/plan/PlanGate'
 import { PlanPage } from '../features/plan/PlanPage'
 import { LightCookPage } from '../features/plan/slots/LightCookPage'
+import { PurchasesPage } from '../features/receipts/PurchasesPage'
+import { ReceiptsPage } from '../features/receipts/ReceiptsPage'
 import { CommunityPage, PublicRecipePage } from '../features/recipes/CommunityPages'
 import { CookHomePage } from '../features/recipes/CookHomePage'
 import { DiscoverPage, DiscoverRecipePage } from '../features/recipes/DiscoverPages'
@@ -99,6 +101,8 @@ export const routes: RouteObject[] = [
           { path: 'capture/manual', element: <OpenAddSheet /> },
           { path: 'captures', Component: CapturesPage },
           { path: 'captures/:id', Component: CapturePage },
+          { path: 'receipts', Component: ReceiptsPage },
+          { path: 'products/:id/purchases', Component: PurchasesPage },
           { path: 'settings', Component: SettingsPage },
           { path: 'settings/profile', Component: ProfilePage },
           { path: 'settings/stores', Component: StoresPage },

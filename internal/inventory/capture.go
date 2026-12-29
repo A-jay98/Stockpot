@@ -216,3 +216,38 @@ func CorrectAmount(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID, 
 		ID: eventID, Item: item, Kind: "adjust", Delta: d, Unit: &unit, Reason: ptr("receipt"), Capture: &capture,
 	})
 }
+
+// RestoreAmount undoes CorrectAmount: the item gets back the amount it was
+// added with. It reports false, changing nothing, when the item is gone or
+// was used, moved or changed since.
+func RestoreAmount(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID uuid.UUID) (bool, error) {
+	var live bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_item WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL)`, item, hh).Scan(&live); err != nil || !live {
+		return false, err
+	}
+	var corrected, touched bool
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(kind = 'adjust' AND capture_id IS NOT DISTINCT FROM $2), false),
+			coalesce(bool_or(kind <> 'add' AND (kind <> 'adjust' OR capture_id IS DISTINCT FROM $2)), false)
+		FROM stock_event WHERE stock_item_id = $1`, item, capture).Scan(&corrected, &touched); err != nil {
+		return false, err
+	}
+	if touched {
+		return false, nil
+	}
+	if !corrected {
+		return true, nil
+	}
+	var qty, unit *string
+	err := tx.QueryRow(ctx, `UPDATE stock_item s SET quantity = e.delta, unit = e.unit
+		FROM (SELECT delta, unit FROM stock_event WHERE stock_item_id = $1 AND kind = 'add' ORDER BY rev LIMIT 1) e
+		WHERE s.id = $1 RETURNING s.quantity::text, s.unit`, item).Scan(&qty, &unit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, writeEvent(ctx, tx, hh, event{
+		ID: eventID, Item: item, Kind: "adjust", Unit: unit, Reason: ptr("undo"), Capture: &capture,
+	})
+}
