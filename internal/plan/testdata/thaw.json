@@ -1,0 +1,456 @@
+{
+  "about": "Cases the TypeScript and Go thaw rules agree on. Stock and lines name ingredients below; `light` entries treat lines as key items.",
+  "ingredients": [
+    {
+      "id": "chicken",
+      "category": "meat"
+    },
+    {
+      "id": "chicken-thighs",
+      "parent": "chicken",
+      "category": "meat"
+    },
+    {
+      "id": "salmon",
+      "category": "seafood"
+    },
+    {
+      "id": "peas",
+      "category": "vegetable"
+    },
+    {
+      "id": "bread",
+      "category": "bakery"
+    }
+  ],
+  "cases": [
+    {
+      "name": "frozen chicken",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "frozen fish is seafood",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "salmon",
+          "ingredient": "salmon"
+        }
+      ],
+      "stock": [
+        {
+          "name": "salmon",
+          "ingredient": "salmon",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "a kind of the line's ingredient",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken-thighs",
+          "ingredient": "chicken-thighs",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "a broader ingredient",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken-thighs",
+          "ingredient": "chicken-thighs"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "chicken in the fridge too",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        },
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": false,
+          "expiresOn": "2026-03-12"
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "fridge chicken expires before the day",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        },
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": false,
+          "expiresOn": "2026-03-11"
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "nothing frozen",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": false
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "no chicken at all",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [],
+      "want": false
+    },
+    {
+      "name": "the frozen one is used up",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true,
+          "empty": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "frozen peas",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "peas",
+          "ingredient": "peas"
+        }
+      ],
+      "stock": [
+        {
+          "name": "peas",
+          "ingredient": "peas",
+          "freezer": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "frozen bread",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "bread",
+          "ingredient": "bread"
+        }
+      ],
+      "stock": [
+        {
+          "name": "bread",
+          "ingredient": "bread",
+          "freezer": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "optional line",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "optional": true
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "staple line",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "staple": true
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "one of several lines",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12"
+      },
+      "lines": [
+        {
+          "name": "peas",
+          "ingredient": "peas"
+        },
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "peas",
+          "ingredient": "peas",
+          "freezer": true
+        },
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "key item",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12",
+        "light": true
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "key item marked to buy",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12",
+        "light": true
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "state": "need"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "key item by name",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12",
+        "light": true
+      },
+      "lines": [
+        {
+          "name": "Chicken "
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": true
+    },
+    {
+      "name": "already cooked",
+      "entry": {
+        "kind": "cook",
+        "date": "2026-03-12",
+        "cooked": true
+      },
+      "lines": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken"
+        }
+      ],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": false
+    },
+    {
+      "name": "freezer note",
+      "entry": {
+        "kind": "note",
+        "date": "2026-03-12",
+        "noteKind": "freezer"
+      },
+      "lines": [],
+      "stock": [],
+      "want": true
+    },
+    {
+      "name": "eating out",
+      "entry": {
+        "kind": "note",
+        "date": "2026-03-12",
+        "noteKind": "eating_out"
+      },
+      "lines": [],
+      "stock": [
+        {
+          "name": "chicken",
+          "ingredient": "chicken",
+          "freezer": true
+        }
+      ],
+      "want": false
+    }
+  ]
+}

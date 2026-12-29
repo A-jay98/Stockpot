@@ -1,7 +1,7 @@
 import type { Product, ProductStat, ShoppingItem } from '../../../offline/replica'
 import { unitFromWord } from '../../catalog/suggest/units'
 import { scaleLine } from '../scale'
-import type { Kitchen, LineMatch, RankedRecipe } from './rank'
+import type { Kitchen, RankedRecipe } from './rank'
 
 /** A shopping line "Missing to list" would add. */
 export type MissingItem = {
@@ -18,7 +18,7 @@ export type MissingItem = {
 const norm = (s: string) => s.trim().toLowerCase()
 
 /** Whether product's ingredient (or an extra one) is the wanted ingredient or a kind of it. */
-function satisfies(k: Kitchen, p: Product, want: string): boolean {
+function satisfies(k: Pick<Kitchen, 'ingredients'>, p: Product, want: string): boolean {
   for (const own of [p.ingredientId, ...p.extraIngredientIds]) {
     const seen = new Set<string>()
     for (let id: string | null | undefined = own; id && !seen.has(id); ) {
@@ -30,19 +30,19 @@ function satisfies(k: Kitchen, p: Product, want: string): boolean {
   return false
 }
 
-/** Whether a recipe line is open on the list: a product of its ingredient, or the same name. */
-function onListFor(
-  k: Kitchen,
-  m: LineMatch,
+/** The open list item that already covers a line: a product of its ingredient, or the same name. */
+export function onListFor(
+  k: Pick<Kitchen, 'ingredients'>,
+  line: { ingredient_id?: string; name: string },
   byId: Map<string, Product>,
   open: ShoppingItem[],
-): boolean {
-  const want = m.line.ingredient_id
-  return open.some((i) => {
+): ShoppingItem | undefined {
+  const want = line.ingredient_id
+  return open.find((i) => {
     if (i.checkedAt) return false
     const p = i.productId ? byId.get(i.productId) : undefined
     if (want && p && satisfies(k, p, want)) return true
-    return norm(p?.name ?? i.text) === norm(m.line.name)
+    return norm(p?.name ?? i.text) === norm(line.name)
   })
 }
 
@@ -55,8 +55,22 @@ export function missingOnList(
 ): string[] {
   const byId = new Map(products.map((p) => [p.id, p]))
   return r.lines
-    .filter((m) => m.status === 'missing' && onListFor(k, m, byId, open))
+    .filter((m) => m.status === 'missing' && onListFor(k, m.line, byId, open))
     .map((m) => m.line.name)
+}
+
+/** The household's product for an ingredient: the one bought most often. */
+export function usualProduct(
+  k: Pick<Kitchen, 'ingredients'>,
+  want: string,
+  products: Product[],
+  bought: Map<string, number>,
+): Product | undefined {
+  return products
+    .filter((p) => !p.recipeId && satisfies(k, p, want))
+    .sort(
+      (a, b) => (bought.get(b.id) ?? 0) - (bought.get(a.id) ?? 0) || a.name.localeCompare(b.name),
+    )[0]
 }
 
 /**
@@ -81,15 +95,8 @@ export function missingItems(
   for (const m of r.lines) {
     if (m.status !== 'missing') continue
     const want = m.line.ingredient_id
-    if (onListFor(k, m, byId, open)) continue
-    const product = want
-      ? products
-          .filter((p) => !p.recipeId && satisfies(k, p, want))
-          .sort(
-            (a, b) =>
-              (bought.get(b.id) ?? 0) - (bought.get(a.id) ?? 0) || a.name.localeCompare(b.name),
-          )[0]
-      : undefined
+    if (onListFor(k, m.line, byId, open)) continue
+    const product = want ? usualProduct(k, want, products, bought) : undefined
     const key = product ? `p:${product.id}` : want ? `i:${want}` : `t:${norm(m.line.name)}`
     if (added.has(key)) continue
     added.add(key)
