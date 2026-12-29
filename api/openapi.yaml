@@ -4032,7 +4032,7 @@ components:
           format: date-time
     ShoppingOrigin:
       type: string
-      enum: [manual, recipe, low, out, staple, capture]
+      enum: [manual, recipe, low, out, staple, capture, plan]
       description: >-
         Why an item is on the shopping list. Absent means manual, or recipe when
         recipeId is set. The member who added it is taken from the session.
@@ -4066,8 +4066,11 @@ components:
           description: An admin paused this household.
     Me:
       type: object
-      required: [user, households, maxPeople]
+      required: [user, households, maxPeople, mealPlanning]
       properties:
+        mealPlanning:
+          type: boolean
+          description: Meal planning is switched on (flag.meal_planning).
         maxPeople:
           type: integer
           description: Most people a household may have, owner included (household.max_people).
@@ -4609,6 +4612,15 @@ components:
         - $ref: "#/components/schemas/CmdCaptureUndo"
         - $ref: "#/components/schemas/CmdCatalogBarcodeLink"
         - $ref: "#/components/schemas/CmdCatalogBarcodeUnlink"
+        - $ref: "#/components/schemas/CmdMealCreate"
+        - $ref: "#/components/schemas/CmdMealItemAdd"
+        - $ref: "#/components/schemas/CmdMealItemRemove"
+        - $ref: "#/components/schemas/CmdMealSetRecipe"
+        - $ref: "#/components/schemas/CmdPlanEntryAdd"
+        - $ref: "#/components/schemas/CmdPlanEntryUpdate"
+        - $ref: "#/components/schemas/CmdPlanEntryMove"
+        - $ref: "#/components/schemas/CmdPlanEntryRemove"
+        - $ref: "#/components/schemas/CmdPlanPrefsSet"
       discriminator:
         propertyName: type
         mapping:
@@ -4679,6 +4691,15 @@ components:
           capture.undo: "#/components/schemas/CmdCaptureUndo"
           catalog.barcode.link: "#/components/schemas/CmdCatalogBarcodeLink"
           catalog.barcode.unlink: "#/components/schemas/CmdCatalogBarcodeUnlink"
+          meal.create: "#/components/schemas/CmdMealCreate"
+          meal.item.add: "#/components/schemas/CmdMealItemAdd"
+          meal.item.remove: "#/components/schemas/CmdMealItemRemove"
+          meal.set_recipe: "#/components/schemas/CmdMealSetRecipe"
+          plan.entry.add: "#/components/schemas/CmdPlanEntryAdd"
+          plan.entry.update: "#/components/schemas/CmdPlanEntryUpdate"
+          plan.entry.move: "#/components/schemas/CmdPlanEntryMove"
+          plan.entry.remove: "#/components/schemas/CmdPlanEntryRemove"
+          plan.prefs.set: "#/components/schemas/CmdPlanPrefsSet"
     CaptureSplit:
       description: |
         Split a line into portions (tag capture): `parts` items in
@@ -6975,6 +6996,349 @@ components:
           type: integer
           minimum: 0
           maximum: 10000
+          nullable: true
+    CmdMealCreate:
+      description: |
+        Remember a typed meal. The id is uuidv5(household id, "meal:" + key of the name), so an existing id is left as it is.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [meal.create]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              minLength: 1
+              maxLength: 120
+            keyItems:
+              type: array
+              maxItems: 30
+              items:
+                $ref: "#/components/schemas/MealKeyItemInput"
+    CmdMealItemAdd:
+      description: |
+        Add or replace one key item of a meal.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [meal.item.add]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [mealId, item]
+          properties:
+            mealId:
+              type: string
+              format: uuid
+            item:
+              $ref: "#/components/schemas/MealKeyItemInput"
+    CmdMealItemRemove:
+      description: |
+        Remove one key item of a meal.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [meal.item.remove]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [mealId, itemId]
+          properties:
+            mealId:
+              type: string
+              format: uuid
+            itemId:
+              type: string
+              format: uuid
+    CmdMealSetRecipe:
+      description: |
+        Attach a recipe to a meal, or null to detach it.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [meal.set_recipe]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [mealId, recipeId]
+          properties:
+            mealId:
+              type: string
+              format: uuid
+            recipeId:
+              type: string
+              format: uuid
+              nullable: true
+    CmdPlanEntryAdd:
+      description: |
+        Plan one thing in one slot. A cook entry has exactly one of mealId and recipeId; a note has noteKind (a freezer note also stockItemId). Adding a removed id brings it back; a live id is left as it is.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [plan.entry.add]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, date, slot, kind, title, span, people]
+          properties:
+            id:
+              type: string
+              format: uuid
+            date:
+              type: string
+              format: date
+            slot:
+              type: string
+              enum: [breakfast, lunch, dinner]
+            kind:
+              type: string
+              enum: [cook, note]
+            title:
+              type: string
+              minLength: 1
+              maxLength: 200
+            mealId:
+              type: string
+              format: uuid
+              nullable: true
+            recipeId:
+              type: string
+              format: uuid
+              nullable: true
+            noteKind:
+              type: string
+              enum: [eating_out, takeaway, freezer, leftovers_eaten]
+              nullable: true
+            stockItemId:
+              type: string
+              format: uuid
+              nullable: true
+            span:
+              type: integer
+              minimum: 1
+              maximum: 4
+            people:
+              type: integer
+              minimum: 1
+              maximum: 12
+            leftoverSlot:
+              type: string
+              enum: [lunch, dinner]
+              nullable: true
+    CmdPlanEntryUpdate:
+      description: |
+        Change a planned entry. A new mealId or recipeId (with title) swaps the meal and clears keyState and declined keys.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [plan.entry.update]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+            span:
+              type: integer
+              minimum: 1
+              maximum: 4
+            people:
+              type: integer
+              minimum: 1
+              maximum: 12
+            leftoverSlot:
+              type: string
+              enum: [lunch, dinner]
+              nullable: true
+            keyState:
+              type: object
+              description: "Merge patch: key item id to have or need; null clears one."
+              additionalProperties:
+                type: string
+                enum: [have, need]
+                nullable: true
+            mealId:
+              type: string
+              format: uuid
+            recipeId:
+              type: string
+              format: uuid
+            title:
+              type: string
+              minLength: 1
+              maxLength: 200
+    CmdPlanEntryMove:
+      description: |
+        Move an entry; swapId's entry takes the slot it leaves.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [plan.entry.move]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id, date, slot]
+          properties:
+            id:
+              type: string
+              format: uuid
+            date:
+              type: string
+              format: date
+            slot:
+              type: string
+              enum: [breakfast, lunch, dinner]
+            swapId:
+              type: string
+              format: uuid
+              nullable: true
+    CmdPlanEntryRemove:
+      description: |
+        Remove a planned entry.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [plan.entry.remove]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+    CmdPlanPrefsSet:
+      description: |
+        The household's planning preferences. Null weekdayMaxMinutes means any length.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [plan.prefs.set]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            people:
+              type: integer
+              minimum: 1
+              maximum: 12
+            dinnerSpan:
+              type: integer
+              minimum: 1
+              maximum: 4
+            weekdayMaxMinutes:
+              type: integer
+              minimum: 5
+              maximum: 600
+              nullable: true
+    MealKeyItemInput:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        ingredientId:
+          type: string
+          format: uuid
+          nullable: true
+        productId:
+          type: string
+          format: uuid
           nullable: true
     CommandBatch:
       type: object

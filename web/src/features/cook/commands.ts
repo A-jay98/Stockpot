@@ -401,7 +401,7 @@ registerReducer('recipe.cook.undo', async (db, p, { clientTime }) => {
   }
   await db.recipe_photo.where('cookSessionId').equals(s.id).delete()
   await db.cook_session.put({ ...s, undoneAt: clientTime })
-  await refreshCounts(db, s.recipeId)
+  if (s.recipeId) await refreshCounts(db, s.recipeId)
 })
 
 registerReducer('catalog.product.set_conversion', async (db, p) => {

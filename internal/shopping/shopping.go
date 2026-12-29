@@ -77,7 +77,7 @@ type ItemAdd struct {
 }
 
 // Origins are the reasons an item can be on the list.
-var Origins = []string{"manual", "recipe", "low", "out", "staple", "capture"}
+var Origins = []string{"manual", "recipe", "low", "out", "staple", "capture", "plan"}
 
 // ItemUpdate is shopping.item.update.
 type ItemUpdate struct {

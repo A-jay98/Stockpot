@@ -258,7 +258,7 @@ type CookSession struct {
 	UpdatedAt         time.Time
 	Rev               int64
 	DeletedAt         *time.Time
-	RecipeID          uuid.UUID
+	RecipeID          *uuid.UUID
 	VersionID         *uuid.UUID
 	CookedOn          pgtype.Date
 	CookedBy          *uuid.UUID
@@ -269,6 +269,8 @@ type CookSession struct {
 	LeftoverProductID *uuid.UUID
 	Note              *string
 	UndoneAt          *time.Time
+	MealID            *uuid.UUID
+	PlanEntryID       *uuid.UUID
 }
 
 type DigestRun struct {
@@ -460,6 +462,18 @@ type LowAlert struct {
 	CreatedAt   time.Time
 }
 
+type Meal struct {
+	ID          uuid.UUID
+	HouseholdID uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Rev         int64
+	DeletedAt   *time.Time
+	Name        string
+	RecipeID    *uuid.UUID
+	KeyItems    []byte
+}
+
 type Membership struct {
 	UserID                uuid.UUID
 	HouseholdID           uuid.UUID
@@ -488,6 +502,42 @@ type NotificationPref struct {
 	LeadDays   *int32
 	UpdatedAt  time.Time
 	LowAlerts  *bool
+	ThawAlerts *bool
+}
+
+type PlanEntry struct {
+	ID           uuid.UUID
+	HouseholdID  uuid.UUID
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Rev          int64
+	DeletedAt    *time.Time
+	Date         pgtype.Date
+	Slot         string
+	Kind         string
+	Title        string
+	MealID       *uuid.UUID
+	RecipeID     *uuid.UUID
+	NoteKind     *string
+	StockItemID  *uuid.UUID
+	Span         int32
+	LeftoverSlot *string
+	People       int32
+	KeyState     []byte
+	DeclinedKeys []string
+	CreatedBy    *uuid.UUID
+}
+
+type PlanPref struct {
+	ID                uuid.UUID
+	HouseholdID       uuid.UUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Rev               int64
+	DeletedAt         *time.Time
+	People            int32
+	DinnerSpan        int32
+	WeekdayMaxMinutes *int32
 }
 
 type ProblemReport struct {
@@ -546,6 +596,7 @@ type Product struct {
 	Conversions         []byte
 	RecipeID            *uuid.UUID
 	ImageBlob           *string
+	MealID              *uuid.UUID
 }
 
 type ProductBarcode struct {
@@ -670,6 +721,7 @@ type RecipeImport struct {
 	RecipeID     *uuid.UUID
 	Attempts     int32
 	DetectedLang *string
+	MealID       *uuid.UUID
 }
 
 type RecipeImportDetail struct {
@@ -793,6 +845,9 @@ type ShoppingItem struct {
 	AddedBy       *uuid.UUID
 	Origin        string
 	OriginStockID *uuid.UUID
+	PlanKey       *string
+	PlanEntryIds  []uuid.UUID
+	PlanManaged   bool
 }
 
 type ShoppingList struct {
