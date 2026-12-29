@@ -20,6 +20,8 @@ import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import { Badge, Button, List, ListItem, toast } from '../../ui'
 import { Tip } from '../onboarding'
+import { CookPlan } from '../plan/CookPlan'
+import { useMealPlanning } from '../plan/flag'
 import { ALL_RECIPES_PATH, DISCOVER_PATH, DiscoverRow } from './DiscoverPages'
 import { useDiscover, useSavedBySource } from './discover'
 import { useSavedRecipes } from './hooks'
@@ -46,6 +48,7 @@ export function CookHomePage() {
   const { search } = useLocation()
   const data = useCookData()
   const [another, setAnother] = useState(0)
+  const planning = useMealPlanning()
   // Old tab links (`/cook?tab=saved`) from before the Cook tab had a library.
   const tab = new URLSearchParams(search).get('tab')
   if (tab === 'saved') return <Navigate replace to="/cook/recipes" />
@@ -53,6 +56,18 @@ export function CookHomePage() {
   if (tab === 'kitchen') return <Navigate replace to="/cook" />
 
   const s = data ? cookSections(data.ranked, another) : undefined
+  const hero = (planTonight?: (recipeId: string, title: string) => void) => {
+    const r = s?.tonight
+    if (!data || !r) return null
+    return (
+      <TonightHero
+        r={r}
+        onList={data.onList.get(r.recipe.id) ?? []}
+        onAnother={s.tonightChoices > 1 ? () => setAnother((n) => n + 1) : undefined}
+        onPlan={planTonight && (() => planTonight(r.recipe.id, r.recipe.title))}
+      />
+    )
+  }
   return (
     <Page
       title="Cook"
@@ -65,13 +80,7 @@ export function CookHomePage() {
       }
     >
       <Tip id="tip.recipes.kitchen" />
-      {data && s?.tonight ? (
-        <TonightHero
-          r={s.tonight}
-          onList={data.onList.get(s.tonight.recipe.id) ?? []}
-          onAnother={s.tonightChoices > 1 ? () => setAnother((n) => n + 1) : undefined}
-        />
-      ) : null}
+      {planning ? <CookPlan suggestion={hero} /> : hero()}
       {s && s.ready.length > 0 ? (
         <Section label="Ready now" hint="uses what’s going off" more="/cook/kitchen">
           <List aria-label="Ready now">
@@ -137,10 +146,12 @@ function TonightHero({
   r,
   onList,
   onAnother,
+  onPlan,
 }: {
   r: RankedRecipe
   onList: string[]
   onAnother?: () => void
+  onPlan?: () => void
 }) {
   const icon = useRecipeIcon(r.version)
   const uses = r.soon
@@ -168,7 +179,7 @@ function TonightHero({
         />
         <Badge tone="soon" className="absolute top-3 left-3">
           <Clock aria-hidden />
-          Tonight
+          {onPlan ? 'Tonight, suggested' : 'Tonight'}
         </Badge>
       </div>
       <div className="flex flex-col gap-2.5 p-4">
@@ -194,13 +205,18 @@ function TonightHero({
           </p>
         ) : null}
         {/* Above the card's link so the buttons stay tappable. */}
-        <div className="relative z-10 flex gap-2">
+        <div className="relative z-10 flex flex-wrap gap-2">
           <Button asChild className="flex-1">
             <Link to={`/recipes/${r.recipe.id}/cook`}>
               <ChefHat aria-hidden />
               Cook this
             </Link>
           </Button>
+          {onPlan ? (
+            <Button variant="secondary" className="flex-1" onClick={onPlan}>
+              Plan for tonight
+            </Button>
+          ) : null}
           {onAnother ? (
             <Button variant="ghost" onClick={onAnother}>
               Another
