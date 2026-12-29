@@ -163,9 +163,9 @@ function Week({ plan, drafts }: { plan: PlanData; drafts: DraftControls }) {
           onMeal={openMeal}
           onPick={openPick}
         />
-        {/* One bar at a time: the drafts', else the shopping one. */}
-        <div className="sticky bottom-[calc(96px+env(safe-area-inset-bottom))] z-20 empty:hidden md:bottom-4">
-          {drafts.drafts.length ? (
+        {/* One bar at a time: the drafts', else the shopping one, which places itself. */}
+        {drafts.drafts.length ? (
+          <div className="sticky bottom-[calc(96px+env(safe-area-inset-bottom))] z-20 md:bottom-4">
             <div className="flex items-center gap-2 rounded-lg bg-ink py-2 pr-2 pl-3.5 text-[14px] font-semibold text-bg shadow-sheet">
               <span className="flex-1">{plural(drafts.drafts.length, 'meal')} suggested</span>
               <button
@@ -179,10 +179,10 @@ function Week({ plan, drafts }: { plan: PlanData; drafts: DraftControls }) {
                 Use plan
               </Button>
             </div>
-          ) : (
-            <ShopBar plan={plan} />
-          )}
-        </div>
+          </div>
+        ) : (
+          <ShopBar plan={plan} />
+        )}
       </div>
       {sheets}
     </Page>
