@@ -22,6 +22,7 @@ type Prefs struct {
 	DigestTime string // HH:MM
 	LeadDays   int
 	LowAlerts  bool // include "Running low" in the digest
+	ThawAlerts bool // remind to take things out of the freezer for the plan
 }
 
 func hm(s string) (h, m int) {

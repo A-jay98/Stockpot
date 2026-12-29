@@ -51,7 +51,11 @@ describe('thawing (shared with Go)', () => {
         ingredient(i.id, { parentId: i.parent ?? null, categoryId: i.category }),
       ),
       products: c.stock.map((s, n) =>
-        product(`p${n}`, { name: s.name, ingredientId: s.ingredient }),
+        product(`p${n}`, {
+          name: s.name,
+          ingredientId: s.ingredient,
+          mealId: 'leftover' in s ? 'other' : null,
+        }),
       ),
       locations: [
         { id: 'freezer', kind: 'freezer' } as Location,
