@@ -1,7 +1,7 @@
 import type { Product, ProductStat, ShoppingItem } from '../../../offline/replica'
 import { unitFromWord } from '../../catalog/suggest/units'
 import { scaleLine } from '../scale'
-import type { Kitchen, LineMatch, RankedRecipe } from './rank'
+import type { Kitchen, RankedRecipe } from './rank'
 
 /** A shopping line "Missing to list" would add. */
 export type MissingItem = {

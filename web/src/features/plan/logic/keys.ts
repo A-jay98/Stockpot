@@ -1,6 +1,4 @@
-/** A name as two phones would type it: NFKC, lowercase, trimmed, single spaces. */
-export const nameKey = (name: string) =>
-  name.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ')
+import { mealKey } from '../keys'
 
 /** What one list row stands for. */
 export const planKey = (x: { ingredient_id?: string; product_id?: string; name: string }) =>
@@ -8,4 +6,4 @@ export const planKey = (x: { ingredient_id?: string; product_id?: string; name: 
     ? `i:${x.ingredient_id}`
     : x.product_id
       ? `p:${x.product_id}`
-      : `n:${nameKey(x.name)}`
+      : `n:${mealKey(x.name)}`

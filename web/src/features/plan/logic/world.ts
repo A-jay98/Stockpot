@@ -3,6 +3,9 @@ import type {
   CookSession,
   Ingredient,
   Location,
+  Meal,
+  PlanEntry,
+  PlanPref,
   Product,
   Recipe,
   RecipeVersion,
@@ -10,7 +13,8 @@ import type {
   StockItem,
 } from '../../../offline/replica'
 import type { Catalog } from '../../cook/plan'
-import type { Meal, PlanEntry, PlanPrefs } from './types'
+
+export type PlanPrefs = Pick<PlanPref, 'people' | 'dinnerSpan' | 'weekdayMaxMinutes'>
 
 /** Everything the plan logic reads from the replica, loaded once. */
 export type PlanWorld = {

@@ -1,8 +1,7 @@
-import type { StockItem } from '../../../offline/replica'
+import type { PlanEntry, StockItem } from '../../../offline/replica'
 import { matchingItems } from '../../cook/plan'
 import { isLive } from '../../recipes/match/rank'
-import { nameKey } from './keys'
-import type { PlanEntry } from './types'
+import { mealKey } from '../keys'
 import { type PlanWorld, resolveEntry } from './world'
 
 /**
@@ -30,9 +29,7 @@ export function thawNeeded(w: PlanWorld, e: PlanEntry, cooked = false): boolean 
       items = live.filter((s) => {
         const p = w.products.get(s.productId)
         return (
-          p &&
-          !p.recipeId &&
-          (s.productId === l.product_id || nameKey(p.name) === nameKey(l.name))
+          p && !p.recipeId && (s.productId === l.product_id || mealKey(p.name) === mealKey(l.name))
         )
       })
     const thaws = (s: StockItem) => {

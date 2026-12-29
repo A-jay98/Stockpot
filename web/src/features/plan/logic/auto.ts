@@ -1,8 +1,8 @@
+import type { PlanEntry, PlanSlot } from '../../../offline/replica'
 import { cookedEntries, derive } from './derive'
 import { type Candidate, rankFor } from './rank'
 import { compareSlots, slotKey, slotOver } from './slots'
 import { suits } from './suits'
-import type { PlanEntry, Slot } from './types'
 import type { PlanWorld } from './world'
 
 /** "Plan it for me": fills chosen empty slots by fixed rules. */
@@ -20,7 +20,7 @@ export function autoPlan({
   skip = 0,
   kept = [],
 }: {
-  slots: { date: string; slot: Slot }[]
+  slots: { date: string; slot: PlanSlot }[]
   world: PlanWorld
   /** Own recipes and meals, plus All recipes ones when online. */
   candidates: Candidate[]
@@ -46,7 +46,7 @@ export function autoPlan({
         (c.source !== 'discover' || (s.slot === 'dinner' && !newOne)) &&
         !(s.slot !== 'breakfast' && drafts.some((d) => d.candidate.id === c.id)),
     )
-    const history = new Map<string, Set<Slot>>()
+    const history = new Map<string, Set<PlanSlot>>()
     for (const e of w.entries)
       for (const id of [e.recipeId, e.mealId])
         if (id && !cooked.has(e.id)) history.set(id, (history.get(id) ?? new Set()).add(e.slot))
@@ -71,7 +71,11 @@ export function autoPlan({
       people: world.prefs.people,
       keyState: {},
       declinedKeys: [],
+      householdId: null,
+      createdBy: null,
       createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+      rev: 0,
       candidate: c,
       reasons: pick.reasons,
     })

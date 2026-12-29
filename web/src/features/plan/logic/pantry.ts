@@ -1,8 +1,8 @@
-import { convert, format, rat, type Rat, subR, cmpR, mul, div } from '../../../lib/units'
+import { cmpR, convert, div, format, mul, type Rat, rat, subR } from '../../../lib/units'
 import type { Product, RecipeLine, StockItem } from '../../../offline/replica'
 import { byExpiry, conversionSets, matchingItems } from '../../cook/plan'
 import { isLive } from '../../recipes/match/rank'
-import { nameKey } from './keys'
+import { mealKey } from '../keys'
 import type { PlanWorld } from './world'
 
 /**
@@ -32,7 +32,8 @@ const ZERO: Rat = { n: 0n, d: 1n }
 
 /** The amount an item holds, in its own unit; null when it can't be known. */
 function held(it: StockItem): Need | null {
-  if (it.amountKind === 'portions') return { qty: rat(String(it.portions ?? 0)) ?? ZERO, unit: 'portion' }
+  if (it.amountKind === 'portions')
+    return { qty: rat(String(it.portions ?? 0)) ?? ZERO, unit: 'portion' }
   if (it.amountKind === 'exact' && it.quantity !== null) {
     const qty = rat(it.quantity)
     if (qty) return { qty, unit: it.unit ?? 'ea' }
@@ -48,7 +49,7 @@ type Index = {
   staples: Set<string>
 }
 
-const isLeftover = (p: Product) => !!(p.recipeId || (p as { mealId?: string | null }).mealId)
+const isLeftover = (p: Product) => !!(p.recipeId || p.mealId)
 
 function index(w: PlanWorld): Index {
   const ticked: StockItem[] = w.listItems.flatMap((i) => {
@@ -76,7 +77,7 @@ function index(w: PlanWorld): Index {
     .sort(byExpiry)
   const byName = new Map<string, StockItem[]>()
   for (const it of live) {
-    const key = nameKey((w.products.get(it.productId) as Product).name)
+    const key = mealKey((w.products.get(it.productId) as Product).name)
     const list = byName.get(key)
     if (list) list.push(it)
     else byName.set(key, [it])
@@ -131,7 +132,7 @@ export class Pantry {
       const found = this.ix.live.filter((i) => i.productId === want.product_id)
       if (found.length) return found
     }
-    return this.ix.byName.get(nameKey(want.name)) ?? []
+    return this.ix.byName.get(mealKey(want.name)) ?? []
   }
 
   private remaining(it: StockItem): Need | null {

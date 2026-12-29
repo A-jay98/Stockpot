@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { CookSession, Location, StockItem } from '../../../offline/replica'
+import type {
+  CookSession,
+  Location,
+  PlanEntry,
+  PlanSlot,
+  StockItem,
+} from '../../../offline/replica'
 import { derive, missedEntries } from './derive'
 import { day, entry, NOW, session, stock } from './fixtures'
-import type { PlanEntry, Slot } from './types'
 
 const run = (
   entries: PlanEntry[],
@@ -18,27 +23,32 @@ const leftovers = (d: ReturnType<typeof run>) =>
     return s.leftoverOf ? [`${s.slot} ${offset} of ${s.leftoverOf.id}`] : []
   })
 
-const note = (id: string, offset: number, slot: Slot = 'dinner') =>
+const note = (id: string, offset: number, slot: PlanSlot = 'dinner') =>
   entry(id, offset, { kind: 'note', noteKind: 'eating_out' }, slot)
 
 const fromCook = (portions: number, more: Partial<StockItem> = {}) =>
   stock('left', 'soup', portions, { cookSessionId: 's', ...more })
 
 const cases: [string, Parameters<typeof run>, string[], Record<string, number>][] = [
-  ['a cook covers the next dinners', [[entry('a', 0, { span: 3 })]], ['dinner 1 of a', 'dinner 2 of a'], {}],
+  [
+    'a cook covers the next dinners',
+    [[entry('a', 0, { span: 3 })]],
+    ['dinner 1 of a', 'dinner 2 of a'],
+    {},
+  ],
   [
     'leftovers can go to lunch',
     [[entry('a', 0, { span: 2, leftoverSlot: 'lunch' })]],
     ['lunch 1 of a'],
     {},
   ],
-  ['breakfast leftovers stay breakfast', [[entry('a', 0, { span: 2 }, 'breakfast')]], ['breakfast 1 of a'], {}],
   [
-    'notes are skipped',
-    [[entry('a', 0, { span: 2 }), note('out', 1)]],
-    ['dinner 2 of a'],
+    'breakfast leftovers stay breakfast',
+    [[entry('a', 0, { span: 2 }, 'breakfast')]],
+    ['breakfast 1 of a'],
     {},
   ],
+  ['notes are skipped', [[entry('a', 0, { span: 2 }), note('out', 1)]], ['dinner 2 of a'], {}],
   [
     'a single cook does not end a running pool',
     [[entry('a', 0, { span: 3 }), entry('b', 1)]],
@@ -57,7 +67,12 @@ const cases: [string, Parameters<typeof run>, string[], Record<string, number>][
     ['dinner 4 of a'],
     { a: 2 },
   ],
-  ['past slots are not filled', [[entry('a', -2, { span: 3 })]], ['dinner 0 of a'], { a: 1 }],
+  [
+    'past slots are not filled',
+    [[entry('a', -2, { span: 3 })]],
+    ['dinner 0 of a', 'dinner 1 of a'],
+    {},
+  ],
   [
     'a cooked entry counts the real portions',
     [[entry('a', 0, { span: 2 })], [session('s', 'a', day(0))], [fromCook(6)]],

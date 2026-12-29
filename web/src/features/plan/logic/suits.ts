@@ -1,4 +1,4 @@
-import type { Slot } from './types'
+import type { PlanSlot } from '../../../offline/replica'
 
 /** Which slots something fits, inferred (§5). It only steers suggestions. */
 
@@ -12,7 +12,7 @@ const NOT_A_MEAL = words('dessert|side|starter|drink|sauce|snack')
 export type Suitable = { title: string; tags?: string[]; category?: string }
 
 /** `history`: slots it was planned or cooked in before. */
-export function suits(x: Suitable, slot: Slot, history?: ReadonlySet<Slot>): boolean {
+export function suits(x: Suitable, slot: PlanSlot, history?: ReadonlySet<PlanSlot>): boolean {
   if (history?.has(slot)) return true
   const labels = [...(x.tags ?? []), x.category ?? ''].join(' , ')
   // "Pasta with tomato sauce" is pasta, not a sauce.

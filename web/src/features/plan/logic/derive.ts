@@ -1,15 +1,20 @@
-import type { CookSession, Location, StockItem } from '../../../offline/replica'
-import { isLive } from '../../recipes/match/rank'
+import type {
+  CookSession,
+  Location,
+  PlanEntry,
+  PlanSlot,
+  StockItem,
+} from '../../../offline/replica'
 import { addDays, daysBetween, today } from '../../inventory/dates'
+import { isLive } from '../../recipes/match/rank'
 import { compareEntries, daysFrom, SLOTS, slotKey } from './slots'
-import type { PlanEntry, Slot } from './types'
 
 /** Leftovers fill slots at most this many days after the cook. */
 export const LEFTOVER_DAYS = 4
 
 export type DerivedSlot = {
   date: string
-  slot: Slot
+  slot: PlanSlot
   /** Two phones can plan one slot offline: both show. */
   entries: PlanEntry[]
   /** The cook whose leftovers fill this otherwise empty slot. */
@@ -70,7 +75,7 @@ export function derive(
 
   const slots = new Map<string, DerivedSlot>()
   const spare = new Map<string, number>()
-  type Pool = { cook: PlanEntry; meals: number; slot: Slot; from: string }
+  type Pool = { cook: PlanEntry; meals: number; slot: PlanSlot; from: string }
   let pool: Pool | undefined
   const waste = (id: string, meals: number) => {
     if (meals > 0) spare.set(id, (spare.get(id) ?? 0) + meals)
@@ -127,7 +132,8 @@ export function missedEntries(
   const yesterday = addDays(today(now), -1)
   return entries
     .filter(
-      (e) => e.kind === 'cook' && e.slot !== 'breakfast' && e.date === yesterday && !cooked.has(e.id),
+      (e) =>
+        e.kind === 'cook' && e.slot !== 'breakfast' && e.date === yesterday && !cooked.has(e.id),
     )
     .sort(compareEntries)
     .reverse()

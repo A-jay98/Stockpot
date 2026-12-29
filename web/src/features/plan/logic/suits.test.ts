@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { suits, type Suitable } from './suits'
-import type { Slot } from './types'
+import type { PlanSlot } from '../../../offline/replica'
+import { type Suitable, suits } from './suits'
 
-const fits = (x: Suitable, history?: Slot[]) =>
-  (['breakfast', 'lunch', 'dinner'] as Slot[]).filter((s) => suits(x, s, new Set(history)))
+const fits = (x: Suitable, history?: PlanSlot[]) =>
+  (['breakfast', 'lunch', 'dinner'] as PlanSlot[]).filter((s) => suits(x, s, new Set(history)))
 
 describe('suits', () => {
-  it.each<[Suitable, Slot[]]>([
+  it.each<[Suitable, PlanSlot[]]>([
     [{ title: 'Pancakes' }, ['breakfast']],
     [{ title: 'Overnight oats' }, ['breakfast']],
     [{ title: 'Eggs', tags: ['Breakfast'] }, ['breakfast']],

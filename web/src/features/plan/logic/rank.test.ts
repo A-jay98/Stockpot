@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import type { PlanSlot } from '../../../offline/replica'
 import { autoPlan } from './auto'
 import { day, entry, line, meal, NOW, type Parts, recipe, session, stock, world } from './fixtures'
 import { type Candidate, ownCandidates, rankFor } from './rank'
-import type { Slot } from './types'
 
-const tue = { date: day(0), slot: 'dinner' as Slot }
+const tue = { date: day(0), slot: 'dinner' as PlanSlot }
 const c = (id: string, more: Partial<Candidate> = {}): Candidate => ({
   source: 'mine',
   id,
@@ -71,7 +71,12 @@ describe('ranking', () => {
       { stock: [stock('s', 'spinach', '1', { expiresOn: day(1) })] },
       ['New from All recipes', 'Uses up spinach'],
     ],
-    ['ingredients unknown', c('a', { source: 'discover', lines: undefined }), {}, ['New from All recipes']],
+    [
+      'ingredients unknown',
+      c('a', { source: 'discover', lines: undefined }),
+      {},
+      ['New from All recipes'],
+    ],
   ])('says why: %s', (_, x, p, want) => {
     expect(rank([x], p)[0]?.reasons).toEqual(want)
   })
@@ -79,7 +84,13 @@ describe('ranking', () => {
   it('offers own recipes and meals, not forgotten names', () => {
     const w = world({
       recipes: [recipe('r', []), recipe('unsaved', [], { saved: false })],
-      meals: [meal('keys', ['x']), meal('linked', [], 'r'), meal('old'), meal('cooked'), meal('planned')],
+      meals: [
+        meal('keys', ['x']),
+        meal('linked', [], 'r'),
+        meal('old'),
+        meal('cooked'),
+        meal('planned'),
+      ],
       sessions: [{ ...session('s', 'e', day(-30)), mealId: 'cooked' } as never],
       entries: [entry('e2', -30, { mealId: 'planned' })],
     })
@@ -88,7 +99,7 @@ describe('ranking', () => {
 })
 
 describe('plan it for me', () => {
-  const slots = [0, 1, 2, 3].map((n) => ({ date: day(n), slot: 'dinner' as Slot }))
+  const slots = [0, 1, 2, 3].map((n) => ({ date: day(n), slot: 'dinner' as PlanSlot }))
   const run = (candidates: Candidate[], p: Parts = {}, more = {}) =>
     autoPlan({ slots, world: world(p), candidates, now: NOW, ...more }).map(
       (d) => `${d.date.slice(8)} ${d.candidate.id}`,
@@ -113,7 +124,14 @@ describe('plan it for me', () => {
     const all = [c('a'), c('b'), c('d')]
     const w = world()
     const [kept] = autoPlan({ slots, world: w, candidates: all, now: NOW })
-    const next = autoPlan({ slots, world: w, candidates: all, now: NOW, skip: 1, kept: [kept as never] })
+    const next = autoPlan({
+      slots,
+      world: w,
+      candidates: all,
+      now: NOW,
+      skip: 1,
+      kept: [kept as never],
+    })
     expect(next.map((d) => d.candidate.id)).toEqual(['a', 'd'])
   })
 
@@ -121,14 +139,21 @@ describe('plan it for me', () => {
     const news = [c('n1', { source: 'discover' }), c('n2', { source: 'discover' })]
     expect(run(news)).toEqual(['10 n1'])
     expect(
-      autoPlan({ slots: [{ date: day(0), slot: 'lunch' }], world: world(), candidates: news, now: NOW }),
+      autoPlan({
+        slots: [{ date: day(0), slot: 'lunch' }],
+        world: world(),
+        candidates: news,
+        now: NOW,
+      }),
     ).toEqual([])
   })
 
   it('leaves out what does not suit and slots that are over', () => {
     expect(run([c('Pancakes')])).toEqual([])
-    const breakfast = { date: day(0), slot: 'breakfast' as Slot }
+    const breakfast = { date: day(0), slot: 'breakfast' as PlanSlot }
     const late = new Date(2026, 2, 10, 12)
-    expect(autoPlan({ slots: [breakfast], world: world(), candidates: [c('Oats')], now: late })).toEqual([])
+    expect(
+      autoPlan({ slots: [breakfast], world: world(), candidates: [c('Oats')], now: late }),
+    ).toEqual([])
   })
 })

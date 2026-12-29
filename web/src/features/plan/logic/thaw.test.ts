@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import shared from '../../../../../internal/plan/testdata/thaw.json'
-import type { Category, Location } from '../../../offline/replica'
+import type { Category, Location, PlanNoteKind } from '../../../offline/replica'
 import { entry, ingredient, line, meal, product, recipe, stock, world } from './fixtures'
 import { thawNeeded } from './thaw'
-import type { NoteKind } from './types'
 
-type Line = { name: string; ingredient?: string; optional?: boolean; staple?: boolean; state?: 'need' }
+type Line = {
+  name: string
+  ingredient?: string
+  optional?: boolean
+  staple?: boolean
+  state?: 'need'
+}
 
 describe('thawing (shared with Go)', () => {
   it.each(shared.cases)('$name', (c) => {
@@ -14,7 +19,7 @@ describe('thawing (shared with Go)', () => {
     const e = entry('a', 2, {
       date: c.entry.date,
       kind: c.entry.kind as 'cook' | 'note',
-      noteKind: ((c.entry as { noteKind?: NoteKind }).noteKind ?? null) as NoteKind | null,
+      noteKind: ((c.entry as { noteKind?: PlanNoteKind }).noteKind ?? null) as PlanNoteKind | null,
       recipeId: light ? null : 'r',
       mealId: light ? 'm' : null,
       keyState: Object.fromEntries(lines.flatMap((l) => (l.state ? [[l.name, l.state]] : []))),
@@ -35,12 +40,19 @@ describe('thawing (shared with Go)', () => {
             ),
           ],
       meals: light
-        ? [meal('m', lines.map((l) => ({ id: l.name, name: l.name, ingredient_id: l.ingredient })))]
+        ? [
+            meal(
+              'm',
+              lines.map((l) => ({ id: l.name, name: l.name, ingredient_id: l.ingredient })),
+            ),
+          ]
         : [],
       ingredients: shared.ingredients.map((i) =>
         ingredient(i.id, { parentId: i.parent ?? null, categoryId: i.category }),
       ),
-      products: c.stock.map((s, n) => product(`p${n}`, { name: s.name, ingredientId: s.ingredient })),
+      products: c.stock.map((s, n) =>
+        product(`p${n}`, { name: s.name, ingredientId: s.ingredient }),
+      ),
       locations: [
         { id: 'freezer', kind: 'freezer' } as Location,
         { id: 'fridge', kind: 'fridge' } as Location,

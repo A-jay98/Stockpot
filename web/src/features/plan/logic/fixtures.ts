@@ -2,6 +2,10 @@
 import type {
   CookSession,
   Ingredient,
+  Meal,
+  MealKeyItem,
+  PlanEntry,
+  PlanSlot,
   Product,
   Recipe,
   RecipeLine,
@@ -10,7 +14,6 @@ import type {
 } from '../../../offline/replica'
 import { DEFAULT_STAPLES } from '../../recipes/match/rank'
 import type { PlanItem } from './listDiff'
-import type { KeyItem, Meal, PlanEntry, Slot } from './types'
 import { DEFAULT_PREFS, type PlanWorld } from './world'
 
 /** A Tuesday morning. */
@@ -24,25 +27,26 @@ export const entry = (
   id: string,
   offset: number,
   more: Partial<PlanEntry> = {},
-  slot: Slot = 'dinner',
-): PlanEntry => ({
-  id,
-  date: day(offset),
-  slot,
-  kind: 'cook',
-  title: id,
-  mealId: null,
-  recipeId: null,
-  noteKind: null,
-  stockItemId: null,
-  span: 1,
-  leftoverSlot: null,
-  people: 2,
-  keyState: {},
-  declinedKeys: [],
-  createdAt: '2026-03-01T00:00:00Z',
-  ...more,
-})
+  slot: PlanSlot = 'dinner',
+): PlanEntry =>
+  ({
+    id,
+    date: day(offset),
+    slot,
+    kind: 'cook',
+    title: id,
+    mealId: null,
+    recipeId: null,
+    noteKind: null,
+    stockItemId: null,
+    span: 1,
+    leftoverSlot: null,
+    people: 2,
+    keyState: {},
+    declinedKeys: [],
+    createdAt: '2026-03-01T00:00:00Z',
+    ...more,
+  }) as PlanEntry
 
 export const ingredient = (id: string, more: Partial<Ingredient> = {}) =>
   ({ id, slug: id, name: id, parentId: null, categoryId: null, ...more }) as Ingredient
@@ -127,12 +131,13 @@ export const recipe = (
   } as unknown as RecipeVersion,
 })
 
-export const meal = (id: string, keys: (string | KeyItem)[] = [], recipeId?: string): Meal => ({
-  id,
-  name: id,
-  recipeId: recipeId ?? null,
-  keyItems: keys.map((k) => (typeof k === 'string' ? { id: k, name: k, ingredient_id: k } : k)),
-})
+export const meal = (id: string, keys: (string | MealKeyItem)[] = [], recipeId?: string) =>
+  ({
+    id,
+    name: id,
+    recipeId: recipeId ?? null,
+    keyItems: keys.map((k) => (typeof k === 'string' ? { id: k, name: k, ingredient_id: k } : k)),
+  }) as Meal
 
 export const session = (id: string, planEntryId: string, cookedOn: string) =>
   ({ id, planEntryId, cookedOn, undoneAt: null }) as unknown as CookSession

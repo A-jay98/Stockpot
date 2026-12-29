@@ -1,10 +1,10 @@
-import { addR, convert, div, mul, rat, type Rat } from '../../../lib/units'
+import { addR, convert, div, mul, type Rat, rat } from '../../../lib/units'
+import type { PlanEntry } from '../../../offline/replica'
 import { factorFor, scaleLines } from '../../recipes/scale'
 import type { Derived } from './derive'
 import { planKey } from './keys'
 import { decimal, type Got, type Need, Pantry } from './pantry'
 import { compareEntries, slotOver } from './slots'
-import type { PlanEntry } from './types'
 import { type PlanWorld, resolveEntry } from './world'
 
 export type DemandLine = Got & {
@@ -119,7 +119,11 @@ function add(w: PlanWorld, sum: Sum, more: Need | undefined, ingredientId?: stri
     return
   }
   const sets = []
-  for (let i = ingredientId ? w.ingredients.get(ingredientId) : undefined, n = 0; i && n < 12; n++) {
+  for (
+    let i = ingredientId ? w.ingredients.get(ingredientId) : undefined, n = 0;
+    i && n < 12;
+    n++
+  ) {
     sets.push(i.conversions)
     i = i.parentId ? w.ingredients.get(i.parentId) : undefined
   }

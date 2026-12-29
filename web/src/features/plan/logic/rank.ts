@@ -1,11 +1,10 @@
-import type { RecipeLine } from '../../../offline/replica'
+import type { MealKeyItem, PlanEntry, PlanSlot, RecipeLine } from '../../../offline/replica'
 import { daysBetween } from '../../inventory/dates'
 import { entryDemand, openCooks } from './demand'
 import { cookedEntries } from './derive'
 import { Pantry } from './pantry'
 import { compareSlots } from './slots'
 import { suits } from './suits'
-import type { KeyItem, PlanEntry, Slot } from './types'
 import { type PlanWorld, resolveEntry } from './world'
 
 /** Something that could be planned. */
@@ -21,7 +20,7 @@ export type Candidate = {
   servings?: number | null
   /** Undefined for All recipes entries whose ingredients aren't at hand. */
   lines?: RecipeLine[]
-  keyItems?: KeyItem[]
+  keyItems?: MealKeyItem[]
   lastCookedAt?: string | null
 }
 
@@ -46,13 +45,13 @@ export function ownCandidates(w: PlanWorld): Candidate[] {
       lastCookedAt: r.lastCookedAt,
     })
   }
-  const cooked = new Set(w.sessions.map((s) => (s as { mealId?: string }).mealId))
+  const cooked = new Set(w.sessions.map((s) => s.mealId))
   const planned = new Set(w.entries.map((e) => e.mealId))
   for (const m of w.meals.values()) {
     if (m.recipeId && recipe.has(m.recipeId)) continue
     if (!m.recipeId && !m.keyItems.length && !cooked.has(m.id) && !planned.has(m.id)) continue
     const last = w.sessions
-      .filter((s) => (s as { mealId?: string }).mealId === m.id && !s.undoneAt)
+      .filter((s) => s.mealId === m.id && !s.undoneAt)
       .map((s) => s.cookedOn)
       .sort()
       .at(-1)
@@ -69,15 +68,21 @@ const idsOf = (w: PlanWorld, e: PlanEntry) =>
   [e.recipeId, e.mealId, resolveEntry(w, e).recipe?.id].filter(Boolean) as string[]
 
 /** Slots each recipe and meal was planned in. */
-function historyOf(w: PlanWorld): Map<string, Set<Slot>> {
-  const out = new Map<string, Set<Slot>>()
+function historyOf(w: PlanWorld): Map<string, Set<PlanSlot>> {
+  const out = new Map<string, Set<PlanSlot>>()
   for (const e of w.entries)
     for (const id of idsOf(w, e)) out.set(id, (out.get(id) ?? new Set()).add(e.slot))
   return out
 }
 
 /** A candidate as an entry of a slot, to measure it. */
-function trial(c: Candidate, date: string, slot: Slot, people: number, span: number): PlanEntry {
+function trial(
+  c: Candidate,
+  date: string,
+  slot: PlanSlot,
+  people: number,
+  span: number,
+): PlanEntry {
   return {
     id: `try:${c.id}`,
     date,
@@ -93,13 +98,28 @@ function trial(c: Candidate, date: string, slot: Slot, people: number, span: num
     people,
     keyState: {},
     declinedKeys: [],
+    householdId: null,
+    createdBy: null,
     createdAt: '',
+    updatedAt: '',
+    rev: 0,
   }
+}
+
+/** The world with just this candidate to resolve: All recipes ones aren't in the replica. */
+function only(w: PlanWorld, c: Candidate): PlanWorld {
+  if (c.source === 'meal') {
+    const meal = { id: c.id, name: c.title, recipeId: null, keyItems: c.keyItems ?? [] } as never
+    return { ...w, meals: new Map([[c.id, meal]]) }
+  }
+  const recipe = { id: c.id, currentVersionId: c.id } as never
+  const version = { id: c.id, servings: c.servings, ingredients: c.lines ?? [] } as never
+  return { ...w, recipes: new Map([[c.id, recipe]]), versions: new Map([[c.id, version]]) }
 }
 
 /** Candidates for a slot, best first. */
 export function rankFor(
-  slot: { date: string; slot: Slot },
+  slot: { date: string; slot: PlanSlot },
   candidates: Candidate[],
   w: PlanWorld,
   now: Date,
@@ -123,18 +143,7 @@ export function rankFor(
   for (const c of candidates) {
     if (taken.has(c.id)) continue
     const e = trial(c, slot.date, slot.slot, w.prefs.people, span)
-    // An unsaved candidate isn't in the world: measure it from its own lines.
-    const world: PlanWorld =
-      c.source === 'discover'
-        ? {
-            ...w,
-            recipes: new Map([[c.id, { id: c.id, currentVersionId: c.id } as never]]),
-            versions: new Map([
-              [c.id, { id: c.id, servings: c.servings, ingredients: c.lines ?? [] } as never],
-            ]),
-          }
-        : w
-    const { lines } = entryDemand(world, before.fork(), e)
+    const { lines } = entryDemand(only(w, c), before.fork(), e)
     const missing = lines.filter((l) => l.status === 'buy').map((l) => l.name.toLowerCase())
     const expiring = lines.filter(
       (l) =>
@@ -160,8 +169,7 @@ export function rankFor(
       else if (missing.length <= 2) reasons.push(`Needs ${list(missing)}`)
       else reasons.push(`Needs ${missing.length} things`)
     }
-    if (since !== null && since > 20)
-      reasons.push(`Not cooked for ${Math.round(since / 7)} weeks`)
+    if (since !== null && since > 20) reasons.push(`Not cooked for ${Math.round(since / 7)} weeks`)
     out.push({ candidate: c, score, reasons: reasons.slice(0, 2), missing })
   }
   return out.sort((a, b) => b.score - a.score || a.candidate.title.localeCompare(b.candidate.title))

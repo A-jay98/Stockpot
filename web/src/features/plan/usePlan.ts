@@ -1,13 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { db } from '../../offline/db'
-import { cachedStaples, refreshStaples } from '../recipes/match/staples'
+import type { PlanEntry } from '../../offline/replica'
 import { today } from '../inventory/dates'
+import { cachedStaples, refreshStaples } from '../recipes/match/staples'
 import { type Demand, demand } from './logic/demand'
 import { type Derived, derive, missedEntries } from './logic/derive'
-import { type ListDiff, listDiff, type PlanItem } from './logic/listDiff'
+import { type ListDiff, listDiff } from './logic/listDiff'
 import { nextBoundary } from './logic/slots'
-import type { PlanEntry } from './logic/types'
 import { DEFAULT_PREFS, type PlanWorld } from './logic/world'
 
 /** The current time, renewed when a slot ends, the day changes or the app comes back. */
@@ -52,7 +52,7 @@ export async function loadPlan(now: Date): Promise<PlanData> {
   ])
   const listItems = await db.shopping_item.toArray()
   const listId = lists[0]?.id
-  const mine = listItems.filter((i) => i.listId === listId) as PlanItem[]
+  const mine = listItems.filter((i) => i.listId === listId)
   // Nothing planned and no row of the plan left on the list: load nothing else.
   const idle = !entries.length && !mine.some((i) => i.planManaged)
 

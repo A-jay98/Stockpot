@@ -1,28 +1,28 @@
+import type { PlanEntry, PlanSlot } from '../../../offline/replica'
 import { addDays, today } from '../../inventory/dates'
-import type { PlanEntry, Slot } from './types'
 
-/** Slot order and time rules (architecture-meal-planning §5). */
+/** PlanSlot order and time rules (architecture-meal-planning §5). */
 
-export const SLOTS: Slot[] = ['breakfast', 'lunch', 'dinner']
+export const SLOTS: PlanSlot[] = ['breakfast', 'lunch', 'dinner']
 
 /** Which rows a day shows: `quiet` keeps breakfast and lunch hidden until filled. */
 export const ROWS_MODE: 'quiet' | 'all' = 'quiet'
 
 /** Local hour at which a slot of today is over; dinner lasts until midnight. */
-const ENDS: Record<Slot, number> = { breakfast: 11, lunch: 15, dinner: 24 }
+const ENDS: Record<PlanSlot, number> = { breakfast: 11, lunch: 15, dinner: 24 }
 
-export const slotKey = (date: string, slot: Slot) => `${date}|${slot}`
+export const slotKey = (date: string, slot: PlanSlot) => `${date}|${slot}`
 
 export const compareSlots = (
-  a: { date: string; slot: Slot },
-  b: { date: string; slot: Slot },
+  a: { date: string; slot: PlanSlot },
+  b: { date: string; slot: PlanSlot },
 ): number => a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)
 
 export const compareEntries = (a: PlanEntry, b: PlanEntry) =>
   compareSlots(a, b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
 
 /** A slot that is over isn't offered, auto planned or shopped for. */
-export function slotOver(date: string, slot: Slot, now: Date): boolean {
+export function slotOver(date: string, slot: PlanSlot, now: Date): boolean {
   const t = today(now)
   return date < t || (date === t && now.getHours() >= ENDS[slot])
 }
@@ -41,7 +41,7 @@ export function visibleSlots(
   day: string,
   derived: { slots: Map<string, { entries: PlanEntry[]; leftoverOf?: PlanEntry }> },
   mode: 'quiet' | 'all' = ROWS_MODE,
-): Slot[] {
+): PlanSlot[] {
   return SLOTS.filter((slot) => {
     if (mode === 'all' || slot === 'dinner') return true
     const s = derived.slots.get(slotKey(day, slot))

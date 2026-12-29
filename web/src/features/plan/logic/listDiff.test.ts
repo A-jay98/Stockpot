@@ -33,9 +33,19 @@ const cases: [string, PlanItem[], Parts | undefined, Partial<ReturnType<typeof r
     undefined,
     { change: ['row'], behind: 1 },
   ],
-  ['changes a row whose amount differs', [ours({ qty: '2', unit: 'ea' })], undefined, { change: ['row'], behind: 1 }],
+  [
+    'changes a row whose amount differs',
+    [ours({ qty: '2', unit: 'ea' })],
+    undefined,
+    { change: ['row'], behind: 1 },
+  ],
   ['removes a row no longer needed', [ours()], nothing, { remove: ['row'], behind: 1 }],
-  ['removes a second row for a key', [ours(), ours({ id: 'twin' })], undefined, { remove: ['twin'], behind: 1 }],
+  [
+    'removes a second row for a key',
+    [ours(), ours({ id: 'twin' })],
+    undefined,
+    { remove: ['twin'], behind: 1 },
+  ],
   [
     'covered by the same name typed by hand',
     [item('hand', { text: 'Feta' })],

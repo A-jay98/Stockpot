@@ -1,18 +1,13 @@
 import { cmpR, rat } from '../../../lib/units'
-import type { ShoppingItem } from '../../../offline/replica'
+import type { PlanEntry, ShoppingItem } from '../../../offline/replica'
 import { onListFor, usualProduct } from '../../recipes/match/missing'
 import type { Demand, Total } from './demand'
-import type { PlanEntry } from './types'
 import type { PlanWorld } from './world'
 
 /** How the default list differs from what the plan needs. Nothing here changes the list. */
 
 /** The plan's columns of a list item. */
-export type PlanItem = ShoppingItem & {
-  planKey?: string | null
-  planEntryIds?: string[]
-  planManaged?: boolean
-}
+export type PlanItem = ShoppingItem
 
 export type ListDiff = {
   add: Total[]
@@ -33,8 +28,7 @@ const sameAmount = (i: PlanItem, t: Total) => {
   return !!a && !!b && cmpR(a, b) === 0 && (i.unit ?? 'ea') === (t.unit ?? 'ea')
 }
 
-const sameIds = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((x) => b.includes(x))
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
 
 /**
  * `items` are the default list's. `waiting` are entries still asking "Did you cook it?": their
@@ -63,7 +57,10 @@ export function listDiff(
     const mine = managed.get(t.key)
     if (mine) {
       // A row that now only needs checking stays as it is.
-      if (t.status === 'buy' && (!sameAmount(mine, t) || !sameIds(mine.planEntryIds ?? [], t.entryIds)))
+      if (
+        t.status === 'buy' &&
+        (!sameAmount(mine, t) || !sameIds(mine.planEntryIds ?? [], t.entryIds))
+      )
         out.change.push({ item: mine, total: t })
       continue
     }
@@ -77,9 +74,7 @@ export function listDiff(
     else {
       const productId =
         t.productId ??
-        (t.ingredientId
-          ? usualProduct(w, t.ingredientId, products, w.timesBought)?.id
-          : undefined)
+        (t.ingredientId ? usualProduct(w, t.ingredientId, products, w.timesBought)?.id : undefined)
       out.add.push({ ...t, productId })
     }
   }
