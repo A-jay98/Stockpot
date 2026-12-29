@@ -1,3 +1,4 @@
+import { CalendarDays } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ListItem, StateBadge } from '../../ui'
@@ -11,12 +12,15 @@ export function StockListItem({
   now,
   showPlace = true,
   wrap,
+  plannedFor,
 }: {
   row: StockRow
   now: string
   /** Off when the row sits under its place's heading. */
   showPlace?: boolean
   wrap?: (row: ReactNode) => ReactNode
+  /** "Thu": the meal plan counts on this item then. */
+  plannedFor?: string
 }) {
   const { item } = row
   const state = foodState(item, now)
@@ -32,6 +36,12 @@ export function StockListItem({
         <>
           <StateBadge state={state}>{expiryChip(item, now)}</StateBadge>
           {isLow(item) && state !== 'low' && <StateBadge state="low" />}
+          {plannedFor && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-[3px] text-[12px] leading-4 font-semibold whitespace-nowrap text-brand">
+              <CalendarDays aria-hidden className="size-3.5" />
+              For {plannedFor}
+            </span>
+          )}
         </>
       }
     >

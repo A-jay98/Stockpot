@@ -3176,7 +3176,7 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemTakeBack"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemTakeBack"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdPlanListApply"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"];
         /**
          * @description Split a line into portions (tag capture): `parts` items in
          *     `locationId` (else the line's location), sharing the amount equally,
@@ -3810,6 +3810,12 @@ export interface components {
                  * @description The stock item that ran low or out (origin low or out only).
                  */
                 originStockId?: string | null;
+                /** @description What a row from the meal plan stands for. Adding it clears the entries' decline. */
+                planKey?: string | null;
+                /** @description The plan entries the row is for (with planKey). */
+                planEntryIds?: string[] | null;
+                /** @description Added from the plan and not edited, so a later review may change or remove it (with planKey). */
+                planManaged?: boolean;
                 sort?: number | null;
                 /**
                  * Format: uuid
@@ -4693,6 +4699,61 @@ export interface components {
             payload: {
                 /** Format: uuid */
                 id: string;
+            };
+        };
+        /**
+         * @description What was chosen in "Shop for the plan", in one transaction. Changes and removals
+         *     skip rows that are ticked, edited by someone or gone.
+         */
+        CmdPlanListApply: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan.list.apply";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                listId: string;
+                /** @description A row whose planKey already has an unticked item updates that item instead. */
+                adds?: {
+                    /** Format: uuid */
+                    id: string;
+                    text: string;
+                    /** Format: uuid */
+                    productId?: string;
+                    /** Format: uuid */
+                    ingredientId?: string;
+                    qty?: string | null;
+                    unit?: string | null;
+                    /** Format: uuid */
+                    categoryId?: string | null;
+                    storeIds?: string[];
+                    note?: string | null;
+                    sort?: number;
+                    planKey: string;
+                    planEntryIds: string[];
+                    planManaged?: boolean;
+                }[];
+                changes?: {
+                    /** Format: uuid */
+                    id: string;
+                    qty?: string | null;
+                    unit?: string | null;
+                    planEntryIds?: string[];
+                    /** @description False keeps the row as the user's own. */
+                    planManaged?: boolean;
+                }[];
+                removes?: string[];
+                declines?: {
+                    /** Format: uuid */
+                    entryId: string;
+                    /** @description The full new list for the entry. */
+                    keys: string[];
+                }[];
             };
         };
         /** @description The household's planning preferences. Null weekdayMaxMinutes means any length. */

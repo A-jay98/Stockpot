@@ -8,6 +8,9 @@ import { FoodIcon } from '../../ui/food-icons'
 import { SwipeRow } from '../../ui/swipe-row'
 import { useCategories } from '../catalog/hooks'
 import { Tip } from '../onboarding'
+import { useMealPlanning } from '../plan/flag'
+import { usePlan } from '../plan/usePlan'
+import { whenLabel } from '../plan/when'
 import { today as todayOf } from './dates'
 import { type StockRow, useStock } from './hooks'
 import { useLowOut } from './lowOut'
@@ -41,6 +44,13 @@ export function InventoryPage() {
   const categories = useCategories()
   const lowOut = useLowOut()
   const [params, setParams] = useSearchParams()
+  const plan = usePlan(useMealPlanning())
+  /** The day the meal plan first counts on this item. */
+  const plannedFor = (itemId: string) => {
+    const id = plan?.demand.stockFor.get(itemId)
+    const entry = id ? plan?.entries.find((e) => e.id === id) : undefined
+    return plan && entry ? whenLabel(entry, plan.today) : undefined
+  }
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [group, setGroup] = useState<Group>('location')
@@ -169,6 +179,7 @@ export function InventoryPage() {
                         row={r}
                         now={now}
                         showPlace={group !== 'location'}
+                        plannedFor={plannedFor(r.item.id)}
                         wrap={(content) => (
                           <SwipeRow
                             open={swiped === r.item.id}

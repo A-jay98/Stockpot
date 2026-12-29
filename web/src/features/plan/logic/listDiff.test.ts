@@ -36,9 +36,14 @@ const cases: [string, PlanItem[], Parts | undefined, Partial<ReturnType<typeof r
   [
     'changes a row whose amount differs',
     [ours({ qty: '2', unit: 'ea' })],
-    undefined,
+    {
+      recipes: [recipe('r', [line('feta', '200 g')])],
+      entries: [entry('a', 1, { recipeId: 'r' })],
+    },
     { change: ['row'], behind: 1 },
   ],
+  // Adding a row with no amount fills in the usual one ("1 pack").
+  ['keeps the amount when the need has none', [ours({ qty: '1', unit: 'pack' })], undefined, {}],
   ['removes a row no longer needed', [ours()], nothing, { remove: ['row'], behind: 1 }],
   [
     'removes a second row for a key',

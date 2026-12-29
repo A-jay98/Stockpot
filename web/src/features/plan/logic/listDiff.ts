@@ -22,7 +22,9 @@ export type ListDiff = {
 export const behind = (d: ListDiff) => d.add.length + d.change.length + d.remove.length
 
 const sameAmount = (i: PlanItem, t: Total) => {
-  if (!i.qty || !t.qty) return !i.qty === !t.qty
+  // A need without an amount: the row's own (the usual buy, filled in on add) is fine.
+  if (!t.qty) return true
+  if (!i.qty) return false
   const a = rat(i.qty)
   const b = rat(t.qty)
   return !!a && !!b && cmpR(a, b) === 0 && (i.unit ?? 'ea') === (t.unit ?? 'ea')
