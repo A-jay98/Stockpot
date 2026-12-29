@@ -18,6 +18,7 @@ import { Badge, Button, cn } from '../../ui'
 import { useMe } from '../auth/session'
 import { initials, type Member, useMembers } from '../household/members'
 import { addDays } from '../inventory/dates'
+import { RecipeCover } from '../recipes/look'
 import { Avatar } from '../shopping/list/ListParts'
 import { dayOfMonth, plural, SLOT_NAMES, weekday } from './labels'
 import { derive } from './logic/derive'
@@ -436,7 +437,24 @@ function DraftRow({
         'items-start bg-surface outline-2 -outline-offset-2 outline-brand outline-dashed',
       )}
     >
-      <EntryTile world={plan.world} entry={row.entry} size={28} className="size-[46px]" />
+      {draft.coverBlob ? (
+        <RecipeCover
+          recipeId={draft.key}
+          coverBlob={draft.coverBlob}
+          icon={null}
+          size={28}
+          w={256}
+          alt=""
+          className="size-[46px] shrink-0 overflow-hidden rounded-[11px]"
+        />
+      ) : (
+        <EntryTile
+          world={drafts.world ?? plan.world}
+          entry={row.entry}
+          size={28}
+          className="size-[46px]"
+        />
+      )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-semibold">{draft.title}</span>
         <span className="text-[13px] leading-[18px] text-ink-muted">

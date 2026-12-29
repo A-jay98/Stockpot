@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { v7 } from 'uuid'
 import { api, unwrap } from '../../api/client'
@@ -23,10 +23,16 @@ export function useDiscover() {
   })
 }
 
+const recipeQuery = (id: string) => ({
+  queryKey: recipeKey(id),
+  queryFn: () => unwrap(api.GET('/v1/discover/{id}', { params: { path: { id } } })),
+})
+export const loadDiscoverRecipe = (qc: QueryClient, id: string) =>
+  qc.ensureQueryData(recipeQuery(id))
+
 export function useDiscoverRecipe(id: string | undefined) {
   return useQuery({
-    queryKey: recipeKey(id ?? ''),
-    queryFn: () => unwrap(api.GET('/v1/discover/{id}', { params: { path: { id: id ?? '' } } })),
+    ...recipeQuery(id ?? ''),
     enabled: !!id,
     retry: false,
   })

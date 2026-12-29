@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -89,7 +89,8 @@ test('suggested key items are added once, with Undo', async () => {
   await screen.findByText('Added cheddar.')
   expect(await items()).toEqual(['pasta', 'Cheddar'])
   expect(await bodies()).toEqual([{ name: 'Mac and cheese' }])
-  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  // Not userEvent: the toast viewport can still have pointer-events off for a moment.
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(async () => expect(await items()).toEqual(['pasta']))
 })
 
