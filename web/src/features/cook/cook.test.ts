@@ -19,6 +19,7 @@ import {
   applyTake,
   type Catalog,
   leftAfter,
+  lineItems,
   lineQty,
   matchingItems,
   nextLevel,
@@ -148,6 +149,17 @@ describe('plan', () => {
     const onlyBroad = stock.filter((i) => i.id === 'broad')
     expect(matchingItems('chicken-thigh', onlyBroad, cat).map((i) => i.id)).toEqual(['broad'])
     expect(matchingItems(undefined, stock, cat)).toEqual([])
+  })
+
+  test('a line without an ingredient takes the product of that name', () => {
+    const pigs = product('Pigs in a blanket', null)
+    const c = { ...cat, products: new Map([...cat.products, [pigs.id, pigs]]) }
+    const s = [...stock, item('pigs', pigs.id, { quantity: '1', unit: 'pack' })]
+    const ids = (l: Partial<RecipeLine>) => lineItems(line(l), s, c).map((i) => i.id)
+    expect(ids({ name: 'pigs in a blanket' })).toEqual(['pigs'])
+    expect(ids({ name: 'pig in a blanket' })).toEqual([])
+    // An ingredient still goes first, whatever the names.
+    expect(ids({ name: 'pigs in a blanket', ingredient_id: 'chicken-thigh' })[0]).toBe('soon')
   })
 
   test('line amounts read as rationals', () => {

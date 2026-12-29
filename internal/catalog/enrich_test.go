@@ -3,9 +3,11 @@ package catalog_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,6 +25,7 @@ import (
 type fakeLLM struct {
 	srv     *httptest.Server
 	hits    atomic.Int32
+	prompt  atomic.Value              // string: the last user message
 	answers map[string]map[string]any // product name (as sent) → item fields
 }
 
@@ -37,6 +40,7 @@ func newFakeLLM(t *testing.T, answers map[string]map[string]any) *fakeLLM {
 		var prompt struct {
 			Items []struct{ Ref, Name string } `json:"items"`
 		}
+		f.prompt.Store(body.Messages[len(body.Messages)-1].Content)
 		_ = json.Unmarshal([]byte(body.Messages[len(body.Messages)-1].Content), &prompt)
 		items := []any{}
 		for _, it := range prompt.Items {
@@ -52,6 +56,15 @@ func newFakeLLM(t *testing.T, answers map[string]map[string]any) *fakeLLM {
 			}
 			for k, v := range a {
 				full[k] = v
+			}
+			if ni, ok := full["new_ingredient"].(map[string]any); ok {
+				ni = maps.Clone(ni)
+				for _, k := range []string{"scope", "language"} {
+					if _, ok := ni[k]; !ok {
+						ni[k] = ""
+					}
+				}
+				full["new_ingredient"] = ni
 			}
 			items = append(items, full)
 		}
@@ -537,6 +550,123 @@ func TestEnrichSetsDefaultPortion(t *testing.T) {
 	}
 	if r := e.row(t, odd); r.state != "done" {
 		t.Fatalf("an unusable portion failed the answer: %+v", r)
+	}
+}
+
+// Regression: "Pigs in a blanket" got only look-alike spellings (pie, pita,
+// onion) to choose from, and nothing said which parents exist.
+func TestEnrichPreparedDish(t *testing.T) {
+	ni := func(parent string) map[string]any {
+		return map[string]any{"new_ingredient": map[string]any{
+			"name": "Pigs in a blanket", "plural": "Pigs in a blanket", "parent_slug": parent, "category_slug": "", "aliases": []string{},
+		}}
+	}
+	top := ni("")
+	top["new_ingredient"].(map[string]any)["name"] = "Zorbo bites"
+	bad := ni("no-such-parent")
+	bad["new_ingredient"].(map[string]any)["name"] = "Zxqv plugh"
+	e := newEnrichEnv(t, map[string]map[string]any{"Pigs in a blanket": ni("frozen-meals"), "Zorbo bites": top, "Zxqv plugh": bad}, 100)
+	ctx := t.Context()
+	pigs, bites, unknown := e.product(t, "Pigs in a blanket"), e.product(t, "Zorbo bites"), e.product(t, "Zxqv plugh")
+	if err := e.en.Run(ctx, catalog.TriggerManual, nil); err != nil {
+		t.Fatal(err)
+	}
+	var prompt struct {
+		All []string `json:"all_ingredient_slugs"`
+	}
+	if err := json.Unmarshal([]byte(e.fake.prompt.Load().(string)), &prompt); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"frozen-meals", "sausage"} {
+		if !slices.Contains(prompt.All, want) {
+			t.Errorf("the prompt does not offer %s", want)
+		}
+	}
+	if r := e.row(t, pigs); r.slug != "pigs-in-a-blanket" || r.state != "done" {
+		t.Errorf("pigs = %+v", r)
+	}
+	// No broader kind is fine; an invented one is not.
+	if r := e.row(t, bites); r.slug != "zorbo-bites" || r.state != "done" {
+		t.Errorf("bites = %+v", r)
+	}
+	if r := e.row(t, unknown); r.state != "pending" || r.attempts != 1 {
+		t.Errorf("invented parent = %+v", r)
+	}
+}
+
+// Clearing a match queues the product again, with all its tries: a leftover
+// count would keep it pending forever.
+func TestClearedMatchIsTriedAgain(t *testing.T) {
+	e := newEnrichEnv(t, map[string]map[string]any{"Kumquats": {"ingredient_slug": "orange"}}, 100)
+	ctx := t.Context()
+	p := e.product(t, "Kumquats")
+	if _, err := e.pool.Exec(ctx, `UPDATE product SET enrich_attempts = 3, enrich_state = 'failed' WHERE id = $1`, p); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.one(t, cmd("catalog.product.update", map[string]any{"id": p, "ingredientId": nil})); r.Status != "applied" {
+		t.Fatalf("update: %+v", r)
+	}
+	if err := e.en.Run(ctx, catalog.TriggerManual, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, p); r.slug != "orange" || r.state != "done" {
+		t.Fatalf("product = %+v", r)
+	}
+}
+
+// An ingredient the LLM adds works at once for the family that typed it and
+// reaches nobody else until an admin approves it.
+func TestEnrichAddsForOneFamilyUntilApproved(t *testing.T) {
+	e := newEnrichEnv(t, map[string]map[string]any{
+		"Saucisses en croûte": {"new_ingredient": map[string]any{
+			"name": "Pigs in a blanket", "plural": "", "parent_slug": "frozen-meals", "category_slug": "",
+			"aliases": []string{"saucisses en croûte"}, "scope": "general", "language": "fr",
+		}},
+		"Zorbo bites": {"new_ingredient": map[string]any{
+			"name": "Zorbo bites", "plural": "", "parent_slug": "", "category_slug": "", "aliases": []string{}, "scope": "huge", "language": "Martian",
+		}},
+	}, 100)
+	ctx := t.Context()
+	p := e.product(t, "Saucisses en croûte")
+	e.product(t, "Zorbo bites")
+	if err := e.en.Run(ctx, catalog.TriggerManual, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, p); r.slug != "pigs-in-a-blanket" || r.state != "done" {
+		t.Fatalf("product = %+v", r)
+	}
+	other := e.household(t, "Other")
+	resolves := func(hh uuid.UUID) bool {
+		m, err := resolve.Resolver{}.Resolve(ctx, e.pool, hh, "pigs in a blanket", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m != nil && m.Slug == "pigs-in-a-blanket"
+	}
+	if !resolves(e.hh) || resolves(other) {
+		t.Fatalf("before approval: own %v, other %v; want own only", resolves(e.hh), resolves(other))
+	}
+	st, err := e.en.Status(ctx)
+	if err != nil || len(st.LLMIngredients) != 2 {
+		t.Fatalf("review list = %+v, %v", st.LLMIngredients, err)
+	}
+	for _, i := range st.LLMIngredients {
+		switch i.Slug {
+		case "pigs-in-a-blanket":
+			if i.Typed == nil || *i.Typed != "Saucisses en croûte" || i.Scope == nil || *i.Scope != "general" || i.Lang == nil || *i.Lang != "fr" {
+				t.Errorf("review = %+v", i)
+			}
+			if err := e.en.Promote(ctx, i.ID); err != nil {
+				t.Fatal(err)
+			}
+		case "zorbo-bites": // odd labels are dropped, not held against it
+			if i.Scope != nil || i.Lang != nil {
+				t.Errorf("review = %+v", i)
+			}
+		}
+	}
+	if !resolves(other) {
+		t.Fatal("approved ingredient does not reach the other family")
 	}
 }
 

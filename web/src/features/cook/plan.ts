@@ -7,6 +7,7 @@ import type {
   StockLevel,
   Substitution,
 } from '../../offline/replica'
+import { normalize } from '../catalog/suggest/text'
 import { cmp, isZero, sub } from '../inventory/decimal'
 
 /**
@@ -87,6 +88,27 @@ export function matchingItems(
   let items = pick(narrower)
   if (items.length === 0) items = pick((p) => productIngredients(p).some((i) => broader.has(i)))
   return items.sort(byExpiry)
+}
+
+/**
+ * Live stock for a recipe line: by ingredient, else (when the line or the product has none) the
+ * product of that very name.
+ */
+export function lineItems(
+  line: Pick<RecipeLine, 'ingredient_id' | 'name'>,
+  stock: StockItem[],
+  cat: Catalog,
+): StockItem[] {
+  const found = matchingItems(line.ingredient_id, stock, cat)
+  if (found.length) return found
+  const name = normalize(line.name)
+  return stock
+    .filter((it) => {
+      const p = cat.products.get(it.productId)
+      if (!p || p.recipeId || p.mealId || (line.ingredient_id && p.ingredientId)) return false
+      return normalize(p.name) === name
+    })
+    .sort(byExpiry)
 }
 
 export const byExpiry = (a: StockItem, b: StockItem) =>

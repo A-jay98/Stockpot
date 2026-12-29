@@ -286,7 +286,7 @@ function Body({ row, stores, onClose }: { row: Row; stores: Store[]; onClose: ()
               <>
                 <Link2 aria-hidden className="size-5 text-ink-muted" />
                 <span className="flex-1 text-ink-muted">
-                  {state?.kind === 'checking' ? 'Matching…' : 'Nothing yet'}
+                  {state?.kind === 'checking' ? 'Matching…' : 'No match'}
                 </span>
               </>
             )}
@@ -304,6 +304,11 @@ function Body({ row, stores, onClose }: { row: Row; stores: Store[]; onClose: ()
           </div>
           {state?.kind === 'confirm' && match === undefined && (
             <span className="t-body-sm text-ink-muted">Not sure about this one. Is it right?</span>
+          )}
+          {state?.kind === 'unmatched' && !shown && product.matchSource !== 'user' && (
+            <span className="t-body-sm text-ink-muted">
+              Couldn’t match this one automatically. Recipes will look for “{product.name}” by name.
+            </span>
           )}
           {finding && (
             <div className="flex flex-col gap-1">

@@ -29,6 +29,9 @@ const catalog: AdminCatalog = {
       id: '3d6f0a2e-0000-4000-8000-0000000000aa',
       slug: 'kumquat',
       name: 'Kumquat',
+      typed: 'کامکوات',
+      scope: 'niche',
+      language: 'fa',
       parent: 'Citrus',
       household: 'Home',
       products: 2,
@@ -78,8 +81,14 @@ test('shows the queue, deferred runs and the review lists', async () => {
   )
   const runs = within(screen.getByRole('table', { name: 'Enrichment runs' })).getAllByRole('row')
   expect(runs[1]).toHaveTextContent('deferred')
-  expect(screen.getByRole('table', { name: 'LLM ingredients' })).toHaveTextContent('Kumquat')
+  expect(screen.getByRole('table', { name: 'LLM ingredients' })).toHaveTextContent(
+    /Kumquat.*کامکوات.*Citrus.*niche.*Persian/,
+  )
   expect(screen.getByRole('table', { name: 'Products to review' })).toHaveTextContent('80%')
+  expect(screen.getByRole('link', { name: 'Zorbo fruit' })).toHaveAttribute(
+    'href',
+    '/admin/llm-log?q=Zorbo%20fruit',
+  )
 })
 
 test('Run now, Retry failed, make global and merge call the API', async () => {
@@ -96,7 +105,7 @@ test('Run now, Retry failed, make global and merge call the API', async () => {
   await screen.findByRole('table', { name: 'LLM ingredients' })
   await userEvent.click(screen.getByRole('button', { name: /Run now/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Retry failed' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Make global' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve for all' }))
   await userEvent.click(screen.getByRole('button', { name: 'Merge…' }))
   await userEvent.type(screen.getByLabelText(/Merge Kumquat into/), 'orange')
   await userEvent.click(screen.getByRole('button', { name: 'Merge' }))

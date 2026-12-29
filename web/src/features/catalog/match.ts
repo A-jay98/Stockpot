@@ -5,11 +5,19 @@ import { normalize } from './suggest/text'
 export const MATCH_CONFIDENT = 0.85
 
 /**
+ * How long a new product may read as "matching": the background job runs every 20 minutes and gives
+ * a name three tries. After that it counts as not matched, whatever holds the job up (no quota, no
+ * key); a late answer still replaces it.
+ */
+export const MATCHING_FOR_MS = 60 * 60 * 1000
+
+/**
  * What a product is matched to, for showing next to it:
  * - `matched`: the user picked it, or the resolver/LLM is confident;
- * - `checking`: the background LLM hasn't looked yet (`ingredient` is the rule's guess, if any);
- * - `confirm`: the LLM (or a failed/skipped LLM pass) left a low-confidence guess, so ask;
- * - `unmatched`: nothing found, or the user chose no match (not shown on the list).
+ * - `checking`: new, and the background LLM hasn't looked yet (`ingredient` is the rule's guess, if any);
+ * - `confirm`: the LLM (or a failed, skipped or overdue LLM pass) left a low-confidence guess, so ask;
+ * - `unmatched`: nothing found, or the user chose no match (not shown on the list). Recipes then find
+ *   it by its name.
  */
 export type MatchState =
   | { kind: 'matched'; ingredient: Ingredient; extras: Ingredient[] }
@@ -17,7 +25,12 @@ export type MatchState =
   | { kind: 'checking'; ingredient?: Ingredient; extras: Ingredient[] }
   | { kind: 'unmatched' }
 
-export function matchState(p: Product, ingredients: Map<string, Ingredient>): MatchState {
+export function matchState(
+  p: Product,
+  ingredients: Map<string, Ingredient>,
+  now = Date.now(),
+): MatchState {
+  const waiting = p.enrichState === 'pending' && now - Date.parse(p.createdAt) < MATCHING_FOR_MS
   const ingredient = p.ingredientId ? ingredients.get(p.ingredientId) : undefined
   const extras = p.extraIngredientIds.flatMap((id) => {
     const i = ingredients.get(id)
@@ -25,13 +38,13 @@ export function matchState(p: Product, ingredients: Map<string, Ingredient>): Ma
   })
   if (!ingredient)
     // The user saying "no match" is settled, whatever the enricher state.
-    return p.enrichState === 'pending' && p.matchSource !== 'user'
+    return waiting && p.matchSource !== 'user'
       ? { kind: 'checking', extras }
       : { kind: 'unmatched' }
   if (p.matchSource === 'user' || p.matchSource === 'barcode')
     return { kind: 'matched', ingredient, extras }
   if ((p.matchConfidence ?? 0) >= MATCH_CONFIDENT) return { kind: 'matched', ingredient, extras }
-  if (p.enrichState === 'pending') return { kind: 'checking', ingredient, extras }
+  if (waiting) return { kind: 'checking', ingredient, extras }
   return { kind: 'confirm', ingredient, extras }
 }
 

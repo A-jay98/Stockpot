@@ -74,6 +74,7 @@ func (s *Server) GetAdminCatalog(ctx context.Context, _ GetAdminCatalogRequestOb
 	for _, i := range st.LLMIngredients {
 		out.LlmIngredients = append(out.LlmIngredients, AdminLLMIngredient{
 			Id: i.ID, Slug: i.Slug, Name: i.Name, Parent: i.Parent, Household: i.Household, Products: i.Products, CreatedAt: i.CreatedAt,
+			Typed: i.Typed, Scope: (*AdminLLMIngredientScope)(i.Scope), Language: i.Lang,
 		})
 	}
 	for _, p := range st.Review {

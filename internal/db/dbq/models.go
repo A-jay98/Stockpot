@@ -390,6 +390,13 @@ type Ingredient struct {
 	DefaultLocationKind *string
 }
 
+type IngredientReview struct {
+	IngredientID uuid.UUID
+	Typed        string
+	Scope        *string
+	Lang         *string
+}
+
 type Invite struct {
 	ID            uuid.UUID
 	CodeHash      []byte

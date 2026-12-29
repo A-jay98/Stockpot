@@ -3940,6 +3940,16 @@ components:
         createdAt:
           type: string
           format: date-time
+        typed:
+          type: string
+          description: The product name it was made for.
+        scope:
+          type: string
+          enum: [general, niche]
+          description: "The LLM's opinion: general (many households might buy it) or niche."
+        language:
+          type: string
+          description: Language of the typed name (ISO 639).
     AdminReviewProduct:
       type: object
       required: [id, name, household, matchSource, state, attempts]

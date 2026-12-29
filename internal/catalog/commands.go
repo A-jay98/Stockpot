@@ -408,7 +408,7 @@ func (h *handlers) productUpdate(ctx context.Context, tx pgx.Tx, p ProductUpdate
 	case p.IngredientID.Set:
 		_, err = tx.Exec(ctx, `UPDATE product SET match_source = CASE WHEN ingredient_id IS NULL THEN 'none' ELSE 'user' END,
 			match_confidence = CASE WHEN ingredient_id IS NULL THEN NULL ELSE 1 END,
-			enrich_state = CASE WHEN ingredient_id IS NULL THEN 'pending' ELSE 'done' END WHERE id = $1`, p.ID)
+			enrich_state = CASE WHEN ingredient_id IS NULL THEN 'pending' ELSE 'done' END, enrich_attempts = 0 WHERE id = $1`, p.ID)
 		return err
 	case p.Name.Set || p.Brand.Set:
 		if p.Name.Set {

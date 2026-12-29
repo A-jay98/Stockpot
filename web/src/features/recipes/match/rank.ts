@@ -7,12 +7,14 @@ import type {
   StockItem,
   Substitution,
 } from '../../../offline/replica'
+import { normalize } from '../../catalog/suggest/text'
 import { daysBetween } from '../../inventory/dates'
 
 /**
  * "From your kitchen" ranking (architecture-m2 §8), pure and client-side over the replica so it is
  * instant and works offline. Matching uses M1's "is a kind of" semantics: a line asking for
- * mandarin is satisfied by clementines in stock, never the other way round.
+ * mandarin is satisfied by clementines in stock, never the other way round. When either side has no
+ * ingredient, the same name counts ("Pigs in a blanket").
  */
 
 /** Slugs assumed in every kitchen when no line says otherwise (server default of recipes.assumed_staples). */
@@ -89,6 +91,8 @@ export type Kitchen = {
   ingredients: Map<string, Ingredient>
   /** ingredient id → stock that satisfies it (the ingredient or any kind of it). */
   stockFor: Map<string, StockUse[]>
+  /** normalized product name → stock of it, for names that have no ingredient. */
+  stockNamed: Map<string, StockUse[]>
   /** Ingredient ids that are staples (or kinds of one). */
   staples: Set<string>
   /** ingredient id → swaps for it, recipe-specific first, then household, then seed. */
@@ -121,6 +125,7 @@ export function indexKitchen(d: KitchenData): Kitchen {
   const ingredients = new Map(d.ingredients.map((i) => [i.id, i]))
   const products = new Map(d.products.map((p) => [p.id, p]))
   const stockFor = new Map<string, StockUse[]>()
+  const stockNamed = new Map<string, StockUse[]>()
   for (const item of d.stock) {
     const product = products.get(item.productId)
     if (!product || !isLive(item)) continue
@@ -130,12 +135,16 @@ export function indexKitchen(d: KitchenData): Kitchen {
       days: item.expiresOn ? daysBetween(d.today, item.expiresOn) : null,
       urgency: urgency(item.expiresOn, d.today),
     }
+    if (!product.recipeId && !product.mealId) {
+      const name = normalize(product.name)
+      stockNamed.set(name, [...(stockNamed.get(name) ?? []), use])
+    }
     const satisfied = new Set<string>()
     for (const own of [product.ingredientId, ...product.extraIngredientIds])
       if (own) for (const a of lineage(own, ingredients)) satisfied.add(a)
     for (const a of satisfied) stockFor.set(a, [...(stockFor.get(a) ?? []), use])
   }
-  for (const uses of stockFor.values())
+  for (const uses of [...stockFor.values(), ...stockNamed.values()])
     uses.sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity))
 
   const slugs = new Set(d.stapleSlugs ?? DEFAULT_STAPLES)
@@ -148,7 +157,7 @@ export function indexKitchen(d: KitchenData): Kitchen {
   for (const s of d.substitutions)
     subsFor.set(s.ingredientId, [...(subsFor.get(s.ingredientId) ?? []), s])
   for (const list of subsFor.values()) list.sort((a, b) => subRank(a) - subRank(b))
-  return { today: d.today, ingredients, stockFor, staples, subsFor }
+  return { today: d.today, ingredients, stockFor, stockNamed, staples, subsFor }
 }
 
 /** Whether a swap works for this recipe with what is in the kitchen; returns the stock it uses. */
@@ -169,9 +178,13 @@ export function matchLine(k: Kitchen, line: RecipeLine, recipeId: string): LineM
   const id = line.ingredient_id
   if (line.optional || line.staple || (id && k.staples.has(id)))
     return { line, status: 'skip', stock: [], subStock: [] }
-  if (!id) return { line, status: 'missing', stock: [], subStock: [] }
-  const stock = k.stockFor.get(id) ?? []
+  let stock = (id && k.stockFor.get(id)) || []
+  if (!stock.length)
+    stock = (k.stockNamed.get(normalize(line.name)) ?? []).filter(
+      (u) => !id || !u.product.ingredientId,
+    )
   if (stock.length) return { line, status: 'have', stock, subStock: [] }
+  if (!id) return { line, status: 'missing', stock: [], subStock: [] }
   // A swap for the line's ingredient or a broader one ("shallot" swaps cover banana shallots).
   for (const a of lineage(id, k.ingredients))
     for (const s of k.subsFor.get(a) ?? []) {

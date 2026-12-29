@@ -2731,6 +2731,15 @@ export interface components {
             products: number;
             /** Format: date-time */
             createdAt: string;
+            /** @description The product name it was made for. */
+            typed?: string;
+            /**
+             * @description The LLM's opinion: general (many households might buy it) or niche.
+             * @enum {string}
+             */
+            scope?: "general" | "niche";
+            /** @description Language of the typed name (ISO 639). */
+            language?: string;
         };
         AdminReviewProduct: {
             /** Format: uuid */
