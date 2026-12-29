@@ -30,6 +30,7 @@ describe('loadPlan', () => {
 
   it('derives slots, needs and the list difference', async () => {
     await db.meal.put(meal('m', ['feta']))
+    await db.ingredient.put({ id: 'feta', slug: 'feta', name: 'Feta' } as never)
     await db.plan_entry.put(entry('a', 0, { mealId: 'm', span: 2 }))
     const plan = await loadPlan(NOW)
     expect(plan.derived.slots.get(`${plan.today}|dinner`)?.entries).toHaveLength(1)

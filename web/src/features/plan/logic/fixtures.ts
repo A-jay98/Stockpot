@@ -171,6 +171,10 @@ export function world(p: Parts = {}): PlanWorld {
   const names = new Set([
     ...recipes.flatMap((r) => r.version.ingredients.flatMap((l) => l.ingredient_id ?? [])),
     ...(p.stock ?? []).map((s) => s.productId),
+    // Key items given as a bare name are of that ingredient.
+    ...(p.meals ?? []).flatMap((m) =>
+      m.keyItems.flatMap((k) => (k.id === k.ingredient_id ? [k.id] : [])),
+    ),
   ])
   const ingredients = byId([...[...names].map((n) => ingredient(n)), ...(p.ingredients ?? [])])
   const products = byId([...[...names].map((n) => product(n)), ...(p.products ?? [])])
