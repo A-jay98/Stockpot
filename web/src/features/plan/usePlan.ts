@@ -107,11 +107,14 @@ export async function loadPlan(now: Date): Promise<PlanData> {
   return { today: today(now), now, entries, world, derived, demand: needs, diff, missed }
 }
 
-/** The plan, loaded once from the replica; undefined while loading. */
-export function usePlan(): PlanData | undefined {
+/**
+ * The plan, loaded once from the replica; undefined while loading. `enabled` false (meal
+ * planning off) loads nothing.
+ */
+export function usePlan(enabled = true): PlanData | undefined {
   const now = usePlanClock()
-  useEffect(() => void refreshStaples(), [])
-  return useLiveQuery(() => loadPlan(now), [now])
+  useEffect(() => void (enabled && refreshStaples()), [enabled])
+  return useLiveQuery(async () => (enabled ? loadPlan(now) : undefined), [now, enabled])
 }
 
 /** The full data, for suggestions: the Add sheet and "Plan it for me". */

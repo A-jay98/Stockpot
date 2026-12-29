@@ -73,6 +73,10 @@ type ItemAdd struct {
 	// RememberAmount: the unit (and quantity) were chosen by hand, so they
 	// become the product's defaults for the next add.
 	RememberAmount bool `json:"rememberAmount"`
+	// The plan fields: what a row from the meal plan stands for (see plan.go).
+	PlanKey      *string     `json:"planKey"`
+	PlanEntryIDs []uuid.UUID `json:"planEntryIds"`
+	PlanManaged  bool        `json:"planManaged"`
 	ItemFields
 }
 
@@ -139,6 +143,7 @@ func Register(r *commands.Registry, res catalog.Resolver) {
 	commands.Register(r, "shopping.trip.finish", h.tripFinish)
 	commands.Register(r, "shopping.trip.set_store", h.tripSetStore)
 	commands.Register(r, "shopping.presence.set", h.presenceSet)
+	commands.Register(r, "plan.list.apply", h.planApply)
 }
 
 type handlers struct{ res catalog.Resolver }
@@ -359,6 +364,14 @@ func (h *handlers) itemAdd(ctx context.Context, tx pgx.Tx, p ItemAdd) error {
 	if err != nil {
 		return err
 	}
+	if p.PlanKey != nil {
+		if err := checkPlanKey(*p.PlanKey); err != nil {
+			return err
+		}
+	}
+	if p.PlanEntryIDs, err = planEntries(ctx, tx, hh, p.PlanEntryIDs); err != nil {
+		return err
+	}
 	cols, args := itemCols(&p.ItemFields, []any{p.ID, hh, p.ListID})
 	names := []string{"id", "household_id", "list_id"}
 	vals := []string{"$1", "$2", "$3"}
@@ -367,6 +380,11 @@ func (h *handlers) itemAdd(ctx context.Context, tx pgx.Tx, p ItemAdd) error {
 		names, vals = append(names, name), append(vals, fmt.Sprintf("$%d", len(args)))
 	}
 	extra("origin", origin)
+	if p.PlanKey != nil {
+		extra("plan_key", *p.PlanKey)
+		extra("plan_entry_ids", p.PlanEntryIDs)
+		extra("plan_managed", p.PlanManaged)
+	}
 	if pr := identity.PrincipalFrom(ctx); pr != nil {
 		extra("added_by", pr.UserID)
 	}
@@ -392,6 +410,12 @@ func (h *handlers) itemAdd(ctx context.Context, tx pgx.Tx, p ItemAdd) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return commands.CheckOwned(ctx, tx, "shopping_item", p.ID, hh)
+	}
+	// Asked for again (or Undo of a removal): no longer declined.
+	if p.PlanKey != nil {
+		if err := undecline(ctx, tx, hh, *p.PlanKey, p.PlanEntryIDs); err != nil {
+			return err
+		}
 	}
 	// No unit given: the one the product is usually bought in ("salt" -> 1 bag).
 	if hasProduct && (!p.Unit.Set || p.Unit.Value == nil) {
@@ -455,6 +479,10 @@ func (h *handlers) itemUpdate(ctx context.Context, tx pgx.Tx, p ItemUpdate) erro
 		}
 		return nil
 	}
+	// What someone edits is theirs: the plan no longer changes or removes it.
+	if p.ProductID.Set || p.Text.Set || p.Qty.Set || p.Unit.Set {
+		cols = append(cols, "plan_managed = false")
+	}
 	tag, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE shopping_item SET %s WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, strings.Join(cols, ", ")), args...)
 	if err != nil {
 		return err
@@ -469,6 +497,14 @@ func (h *handlers) itemUpdate(ctx context.Context, tx pgx.Tx, p ItemUpdate) erro
 func (h *handlers) itemDelete(ctx context.Context, tx pgx.Tx, p IDPayload) error {
 	hh, err := identity.HouseholdID(ctx)
 	if err != nil {
+		return err
+	}
+	// Removing an unticked row the plan added says "don't buy this": its
+	// entries decline it, so the plan doesn't ask again.
+	if _, err := tx.Exec(ctx, `UPDATE plan_entry e SET declined_keys = array_append(e.declined_keys, s.plan_key)
+		FROM shopping_item s
+		WHERE s.id = $1 AND s.household_id = $2 AND s.deleted_at IS NULL AND s.checked_at IS NULL AND s.plan_managed
+			AND e.household_id = $2 AND e.id = ANY(s.plan_entry_ids) AND NOT s.plan_key = ANY(e.declined_keys)`, p.ID, hh); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE shopping_item SET deleted_at = now() WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL`, p.ID, hh)

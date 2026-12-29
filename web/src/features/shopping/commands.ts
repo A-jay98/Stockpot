@@ -89,9 +89,34 @@ registerReducer('shopping.item.add', async (db, p, { clientTime }) => {
     addedBy: lastMe.get()?.user.id ?? null,
     origin: p.origin ?? (p.recipeId ? 'recipe' : 'manual'),
     originStockId: p.originStockId ?? null,
+    ...(p.planKey
+      ? {
+          planKey: p.planKey,
+          planEntryIds: p.planEntryIds ?? [],
+          planManaged: p.planManaged ?? false,
+        }
+      : {}),
   }
   await db.shopping_item.put(row)
+  // Asked for again (or Undo of a removal): no longer declined.
+  if (p.planKey) await setDeclined(db, p.planEntryIds ?? [], p.planKey, false)
 })
+
+/** Adds a plan key to, or takes it off, the entries' "don't buy" list. */
+async function setDeclined(
+  db: import('../../offline/db').StockpotDB,
+  entryIds: string[],
+  key: string,
+  declined: boolean,
+) {
+  for (const e of await db.plan_entry.bulkGet(entryIds)) {
+    if (!e || e.declinedKeys.includes(key) === declined) continue
+    const declinedKeys = declined
+      ? [...e.declinedKeys, key]
+      : e.declinedKeys.filter((k) => k !== key)
+    await db.plan_entry.put({ ...e, declinedKeys })
+  }
+}
 
 registerReducer('shopping.item.update', async (db, p) => {
   const row = await db.shopping_item.get(p.id)
@@ -100,10 +125,54 @@ registerReducer('shopping.item.update', async (db, p) => {
   const next: Record<string, unknown> = { ...row }
   for (const [k, v] of Object.entries(fields))
     next[k] = k === 'text' ? (v ?? '') : k === 'storeIds' ? (v ?? []) : v
+  // What someone edits is theirs: the plan no longer changes or removes it.
+  if (['productId', 'text', 'qty', 'unit'].some((k) => k in fields)) next.planManaged = false
   await db.shopping_item.put(next as ShoppingItem)
 })
 
-registerReducer('shopping.item.delete', (db, p) => db.shopping_item.delete(p.id))
+registerReducer('shopping.item.delete', async (db, p) => {
+  const row = await db.shopping_item.get(p.id)
+  // Removing an unticked row the plan added says "don't buy this".
+  if (row?.planManaged && row.planKey && !row.checkedAt)
+    await setDeclined(db, row.planEntryIds ?? [], row.planKey, true)
+  await db.shopping_item.delete(p.id)
+})
+
+/** "Shop for the plan", as `internal/shopping/plan.go` applies it. */
+registerReducer('plan.list.apply', async (db, p, { clientTime }) => {
+  for (const add of p.adds ?? []) {
+    if (await db.shopping_item.get(add.id)) continue
+    const same = (await db.shopping_item.where('listId').equals(p.listId).toArray())
+      .filter((i) => i.planKey === add.planKey && !i.checkedAt)
+      .sort((a, b) => Number(!!b.planManaged) - Number(!!a.planManaged))[0]
+    if (!same) {
+      await applyReducer(
+        db,
+        'shopping.item.add',
+        { ...add, listId: p.listId, origin: 'plan' },
+        clientTime,
+      )
+      continue
+    }
+    await db.shopping_item.put({
+      ...same,
+      planEntryIds: add.planEntryIds,
+      ...(same.planManaged ? { qty: add.qty ?? null, unit: add.unit ?? null } : {}),
+    })
+    await setDeclined(db, add.planEntryIds, add.planKey, false)
+  }
+  // Only rows the plan still manages and nobody has ticked.
+  const managed = async (id: string) => {
+    const row = await db.shopping_item.get(id)
+    return row?.listId === p.listId && row.planManaged && !row.checkedAt ? row : undefined
+  }
+  for (const { id, ...fields } of p.changes ?? []) {
+    const row = await managed(id)
+    if (row) await db.shopping_item.put({ ...row, ...fields })
+  }
+  for (const id of p.removes ?? []) if (await managed(id)) await db.shopping_item.delete(id)
+  for (const d of p.declines ?? []) await db.plan_entry.update(d.entryId, { declinedKeys: d.keys })
+})
 
 registerReducer('shopping.item.reorder', async (db, p) => {
   const rows = await db.shopping_item.bulkGet(p.ids)

@@ -4709,6 +4709,7 @@ components:
         - $ref: "#/components/schemas/CmdShoppingTripFinish"
         - $ref: "#/components/schemas/CmdShoppingTripSetStore"
         - $ref: "#/components/schemas/CmdShoppingPresenceSet"
+        - $ref: "#/components/schemas/CmdPlanListApply"
         - $ref: "#/components/schemas/CmdRecipeCreate"
         - $ref: "#/components/schemas/CmdRecipeVersionCreate"
         - $ref: "#/components/schemas/CmdRecipeVersionRestore"
@@ -4788,6 +4789,7 @@ components:
           shopping.trip.finish: "#/components/schemas/CmdShoppingTripFinish"
           shopping.trip.set_store: "#/components/schemas/CmdShoppingTripSetStore"
           shopping.presence.set: "#/components/schemas/CmdShoppingPresenceSet"
+          plan.list.apply: "#/components/schemas/CmdPlanListApply"
           recipe.create: "#/components/schemas/CmdRecipeCreate"
           recipe.version.create: "#/components/schemas/CmdRecipeVersionCreate"
           recipe.version.restore: "#/components/schemas/CmdRecipeVersionRestore"
@@ -5955,6 +5957,22 @@ components:
               format: uuid
               nullable: true
               description: The stock item that ran low or out (origin low or out only).
+            planKey:
+              type: string
+              maxLength: 250
+              nullable: true
+              description: What a row from the meal plan stands for. Adding it clears the entries' decline.
+            planEntryIds:
+              type: array
+              nullable: true
+              maxItems: 100
+              items:
+                type: string
+                format: uuid
+              description: The plan entries the row is for (with planKey).
+            planManaged:
+              type: boolean
+              description: Added from the plan and not edited, so a later review may change or remove it (with planKey).
             sort:
               type: integer
               nullable: true
@@ -7414,6 +7432,138 @@ components:
             id:
               type: string
               format: uuid
+    CmdPlanListApply:
+      description: |
+        What was chosen in "Shop for the plan", in one transaction. Changes and removals
+        skip rows that are ticked, edited by someone or gone.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [plan.list.apply]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [listId]
+          properties:
+            listId:
+              type: string
+              format: uuid
+            adds:
+              type: array
+              maxItems: 300
+              description: A row whose planKey already has an unticked item updates that item instead.
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, text, planKey, planEntryIds]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  text:
+                    type: string
+                    maxLength: 200
+                  productId:
+                    type: string
+                    format: uuid
+                  ingredientId:
+                    type: string
+                    format: uuid
+                  qty:
+                    type: string
+                    nullable: true
+                    pattern: '^[0-9]+(\.[0-9]+)?$'
+                  unit:
+                    type: string
+                    maxLength: 16
+                    nullable: true
+                  categoryId:
+                    type: string
+                    format: uuid
+                    nullable: true
+                  storeIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                  note:
+                    type: string
+                    maxLength: 1000
+                    nullable: true
+                  sort:
+                    type: integer
+                  planKey:
+                    type: string
+                    maxLength: 250
+                  planEntryIds:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: string
+                      format: uuid
+                  planManaged:
+                    type: boolean
+            changes:
+              type: array
+              maxItems: 300
+              items:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  qty:
+                    type: string
+                    nullable: true
+                    pattern: '^[0-9]+(\.[0-9]+)?$'
+                  unit:
+                    type: string
+                    maxLength: 16
+                    nullable: true
+                  planEntryIds:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: string
+                      format: uuid
+                  planManaged:
+                    type: boolean
+                    description: False keeps the row as the user's own.
+            removes:
+              type: array
+              maxItems: 300
+              items:
+                type: string
+                format: uuid
+            declines:
+              type: array
+              maxItems: 300
+              items:
+                type: object
+                additionalProperties: false
+                required: [entryId, keys]
+                properties:
+                  entryId:
+                    type: string
+                    format: uuid
+                  keys:
+                    type: array
+                    maxItems: 100
+                    description: The full new list for the entry.
+                    items:
+                      type: string
+                      maxLength: 250
     CmdPlanPrefsSet:
       description: |
         The household's planning preferences. Null weekdayMaxMinutes means any length.

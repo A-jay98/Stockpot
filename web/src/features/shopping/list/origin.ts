@@ -1,5 +1,7 @@
-import type { ShoppingItem } from '../../../offline/replica'
+import type { PlanEntry, ShoppingItem } from '../../../offline/replica'
 import { firstName, initials, type Member } from '../../household/members'
+import { compareEntries } from '../../plan/logic/slots'
+import { weekday } from '../../plan/when'
 
 /** What a List row says about where it came from (architecture-ux-aplus §3). */
 export type OriginMeta =
@@ -12,6 +14,8 @@ type Ctx = {
   meName?: string
   members: Map<string, Member>
   recipeTitles: Map<string, string>
+  /** The planned entries by id, for rows from the meal plan. */
+  planEntries?: Map<string, PlanEntry>
   now: Date
 }
 
@@ -52,6 +56,21 @@ export function originMeta(item: ShoppingItem, ctx: Ctx): OriginMeta | null {
   const origin = item.origin ?? (item.recipeId ? 'recipe' : 'manual')
   if (origin === 'out') return { kind: 'out', text: `Ran out ${onDay(item.createdAt, ctx.now)}` }
   if (origin === 'low') return { kind: 'low', text: 'Low in kitchen' }
+  if (origin === 'plan') {
+    // Read live, so a moved meal is right at once.
+    const meals = (item.planEntryIds ?? [])
+      .flatMap((id) => ctx.planEntries?.get(id) ?? [])
+      .sort(compareEntries)
+    const [first] = meals
+    if (first)
+      return {
+        kind: 'recipe',
+        text:
+          meals.length > 1
+            ? `For ${meals.length} meals, from ${weekday(first.date)}`
+            : `${first.title} · ${weekday(first.date)}`,
+      }
+  }
   if (origin === 'recipe' || item.recipeId) {
     const title = item.recipeId ? ctx.recipeTitles.get(item.recipeId) : undefined
     if (title) return { kind: 'recipe', text: `For ${title}` }
