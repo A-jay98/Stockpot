@@ -1,7 +1,6 @@
 import type { PlanSlot } from '../../offline/replica'
 
-/** What `usePlan()` returns; defined with the plan logic. */
-export type PlanData = Record<string, unknown>
+export type { PlanData } from './usePlan'
 
 /** A suggestion from "Plan it for me", kept on this device until "Use plan". */
 export type PlanDraft = {

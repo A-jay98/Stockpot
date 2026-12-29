@@ -62,12 +62,14 @@ export function entryDemand(w: PlanWorld, pantry: Pantry, e: PlanEntry): EntryDe
       const said = e.keyState[k.id]
       if (said === 'have') got = { status: 'have', items: got.items }
       if (said === 'need') got = { status: 'buy', items: [] }
+      // A merged or deleted ingredient isn't repointed: fall back to the product or name.
+      const ingredient = k.ingredient_id && w.ingredients.has(k.ingredient_id)
       return {
         ...got,
         id: k.id,
-        key: planKey(k),
+        key: planKey(ingredient ? k : { ...k, ingredient_id: undefined }),
         name: k.name,
-        ingredientId: k.ingredient_id,
+        ingredientId: ingredient ? k.ingredient_id : undefined,
         productId: k.product_id,
       }
     })

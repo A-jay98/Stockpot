@@ -239,6 +239,14 @@ describe('light meals', () => {
     },
   )
 
+  it('forgets an ingredient that is gone', () => {
+    const d = run({
+      meals: [meal('m', [{ id: 'k', name: 'Feta', ingredient_id: 'gone' }])],
+      entries: [entry('a', 1, { mealId: 'm' })],
+    })
+    expect([...d.totals.keys()]).toEqual(['n:feta'])
+  })
+
   it('takes nothing from the stock', () => {
     const d = run({
       meals: [meal('m', ['onion'])],
