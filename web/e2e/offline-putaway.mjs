@@ -121,15 +121,6 @@ async function explain(page, error) {
   throw error
 }
 
-/** Waits until `n` list items are ticked in the replica (the tick is written asynchronously). */
-async function ticked(page, n) {
-  for (let i = 0; i < 40; i++) {
-    if ((await replica(page)).shopping_item.filter((x) => x.checkedAt).length >= n) return
-    await page.waitForTimeout(100)
-  }
-  throw new Error(`expected ${n} ticked items`)
-}
-
 /** Server-side state of the given household's stock and list. */
 function server(hh) {
   const rows = (q) => {
@@ -182,20 +173,35 @@ async function open(browser, token) {
   return { ctx, page }
 }
 
-/** Ticks the named items, puts them all away, reloads offline, then goes online and syncs. */
+/**
+ * Ticks the named items (a tick puts an item away, asking first when its spot is unknown), or puts
+ * the already-ticked cart away (tick: false), reloads offline, then goes online and syncs.
+ */
 async function putAwayOffline(page, ctx, names, { addFirst = [], tick = true, beforeOnline } = {}) {
   await ctx.setOffline(true)
   for (const n of addFirst) {
     await page.getByLabel('Item name').fill(n)
     await page.getByLabel('Item name').press('Enter')
   }
-  if (tick) for (const n of names) await page.getByRole('checkbox', { name: `Check ${n}` }).click()
-  await page
-    .getByRole('button', { name: `Put away ${names.length}` })
-    .click({ timeout: 8000 })
-    .catch((e) => explain(page, e))
-  await page.getByRole('button', { name: 'Add to inventory' }).click()
-  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  const add = page.getByRole('button', { name: 'Add to inventory' })
+  if (tick) {
+    for (const n of names) {
+      const box = page.getByRole('checkbox', { name: `Check ${n}` })
+      await box.click()
+      await Promise.race([
+        box.waitFor({ state: 'detached' }),
+        add.waitFor().then(() => add.click()),
+      ]).catch((e) => explain(page, e))
+      await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    }
+  } else {
+    await page
+      .getByRole('button', { name: `Put away ${names.length}` })
+      .click({ timeout: 8000 })
+      .catch((e) => explain(page, e))
+    await add.click()
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  }
   await page.reload()
   await page
     .getByLabel('Item name')
@@ -277,19 +283,15 @@ try {
     )
     await ctx.close()
   })
-  // 2. Ticked offline first (no put-away yet), put away later in the same offline session.
+  // 2. Ticked but never put away (e.g. before ticks did that): the cart's button still does it.
   await scenario('tick then put away', async () => {
     const { ids, token } = seedHousehold()
+    legacyItem(ids.household, ids.list, 'tomato')
+    sql(`UPDATE shopping_item SET checked_at = now(), product_id = ${lit(ids.tomato)}
+      WHERE list_id = ${lit(ids.list)}`)
     const { ctx, page } = await open(browser, token)
-    await ctx.setOffline(true)
-    await page.getByLabel('Item name').fill('Quargel cheese')
-    await page.getByLabel('Item name').press('Enter')
-    await page.getByRole('checkbox', { name: 'Check Quargel cheese' }).click()
-    await ticked(page, 1)
-    await page.reload()
-    await page.getByLabel('Item name').waitFor()
-    const { r, ghosts } = await putAwayOffline(page, ctx, ['Quargel cheese'], { tick: false })
-    assertSynced('tick then put away', ids.household, r, ghosts, ['Quargel cheese'])
+    const { r, ghosts } = await putAwayOffline(page, ctx, ['Tomato'], { tick: false })
+    assertSynced('tick then put away', ids.household, r, ghosts, ['Tomato'])
     await ctx.close()
   })
   // 3. Legacy items without a product: one new name, one naming an existing product.

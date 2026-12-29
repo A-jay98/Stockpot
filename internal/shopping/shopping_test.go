@@ -330,6 +330,23 @@ func TestCheckIntoInventory(t *testing.T) {
 	}
 }
 
+func TestTakeBackATick(t *testing.T) {
+	e := newEnv(t)
+	id := e.addItem(t, map[string]any{"text": "Bread"})
+	stock := uuid.New()
+	e.mustDo(t, "shopping.item.check", map[string]any{"id": id, "inventory": map[string]any{"stockItemId": stock}})
+	e.mustDo(t, "shopping.item.delete", map[string]any{"id": id})
+	back := map[string]any{"id": id, "stockItemId": stock}
+	e.mustDo(t, "shopping.item.take_back", back)
+	e.mustDo(t, "shopping.item.take_back", back) // a second time is a no-op
+	var live, purchases int
+	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM stock_item WHERE id = $1 AND deleted_at IS NULL`, stock).Scan(&live)
+	_ = e.pool.QueryRow(t.Context(), `SELECT count(*) FROM purchase WHERE shopping_item_id = $1`, id).Scan(&purchases)
+	if live != 0 || purchases != 0 {
+		t.Fatalf("after take back: %d stock, %d purchases", live, purchases)
+	}
+}
+
 func TestListAndItemLifecycle(t *testing.T) {
 	e := newEnv(t)
 	if r := e.do(t, "shopping.item.add", map[string]any{"id": uuid.New(), "listId": e.list}); r.Status != commands.StatusRejected {
@@ -514,6 +531,29 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// The client proposes a new id when the user chose "New item": a product that differs
+// only by a plural, even one for the same ingredient, must not take its place.
+func TestAddAsNewKeepsItsOwnName(t *testing.T) {
+	e := newEnv(t)
+	old := uuid.New()
+	e.mustDo(t, "catalog.product.create", map[string]any{"id": old, "name": "Mandarin"})
+	want := uuid.New()
+	item := e.addItem(t, map[string]any{"text": "Mandarins", "productId": want})
+	again := e.addItem(t, map[string]any{"text": "mandarins", "productId": uuid.New()})
+	for _, id := range []uuid.UUID{item, again} {
+		var got uuid.UUID
+		if err := e.pool.QueryRow(t.Context(), `SELECT product_id FROM shopping_item WHERE id = $1`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("item product = %s, want the new %s (old %s)", got, want, old)
+		}
+	}
+	if ids := e.productByName(t, "Mandarin"); len(ids) != 1 || ids[0] != old {
+		t.Fatalf("old product = %v", ids)
+	}
 }
 
 func TestAddFillsTheBuyUnit(t *testing.T) {
