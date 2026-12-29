@@ -742,6 +742,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/meals/key-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest what to buy for a meal
+         * @description One LLM call (feature meals_key_items, cached 30 days) from the meal
+         *     name alone. At most 6 main things, no assumed staples. Nothing is
+         *     saved. 503 llm_unavailable means add them by hand.
+         */
+        post: operations["suggestMealKeyItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/meals/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write recipe drafts for a meal
+         * @description One LLM call (feature meals_recipes, cached 1 day): 2 different
+         *     versions of the meal, or 1 draft of the description. Nothing is saved.
+         *     503 llm_unavailable means write it by hand.
+         */
+        post: operations["draftMealRecipes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recipes/staples": {
         parameters: {
             query?: never;
@@ -2319,6 +2363,33 @@ export interface components {
         RecipeIdeasRequest: {
             /** @description Free text for the model, e.g. "vegetarian, under 30 minutes". */
             note?: string;
+        };
+        MealKeyItemsRequest: {
+            name: string;
+        };
+        MealKeyItemSuggestion: {
+            name: string;
+            /** Format: uuid */
+            ingredientId?: string;
+        };
+        MealKeyItemSuggestions: {
+            items: components["schemas"]["MealKeyItemSuggestion"][];
+        };
+        MealRecipesRequest: {
+            name: string;
+            keyItems?: string[];
+            description?: string;
+        };
+        MealRecipeDraft: {
+            title: string;
+            subtitle: string;
+            servings?: number;
+            totalMinutes?: number;
+            ingredients: string[];
+            steps: string[];
+        };
+        MealRecipeDrafts: {
+            recipes: components["schemas"]["MealRecipeDraft"][];
         };
         RecipeIdeas: {
             recipeIds: string[];
@@ -4122,6 +4193,11 @@ export interface components {
                 kind: "url" | "instagram" | "photo" | "text";
                 input?: string | null;
                 blobRefs?: string[] | null;
+                /**
+                 * Format: uuid
+                 * @description The meal that gets the recipe, if it has none when the import finishes.
+                 */
+                mealId?: string | null;
                 /** Format: uuid */
                 batchId?: string | null;
             };
@@ -6099,6 +6175,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecipeIdeas"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    suggestMealKeyItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealKeyItemsRequest"];
+            };
+        };
+        responses: {
+            /** @description The suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealKeyItemSuggestions"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    draftMealRecipes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealRecipesRequest"];
+            };
+        };
+        responses: {
+            /** @description The drafts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealRecipeDrafts"];
                 };
             };
             default: components["responses"]["Problem"];

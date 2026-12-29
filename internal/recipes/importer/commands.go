@@ -24,6 +24,8 @@ type ImportCreate struct {
 	Input    *string    `json:"input"`
 	BlobRefs []string   `json:"blobRefs"`
 	BatchID  *uuid.UUID `json:"batchId"`
+	// MealID is the planned meal that gets the recipe.
+	MealID *uuid.UUID `json:"mealId"`
 }
 
 // ImportRef names an import (retry, cancel).
@@ -71,11 +73,21 @@ func (s *Service) create(ctx context.Context, tx pgx.Tx, p ImportCreate) error {
 			return commands.Invalid("at most %d recipes in one bulk import", maxBatch)
 		}
 	}
+	if p.MealID != nil {
+		// A deleted meal counts: the job attaches only to a live one.
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meal WHERE id = $1 AND household_id = $2)`, *p.MealID, hh).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return commands.Invalid("unknown meal")
+		}
+	}
 	if refs == nil {
 		refs = []string{}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO recipe_import (id, household_id, batch_id, kind, input, blob_refs, status)
-		VALUES ($1, $2, $3, $4, $5, $6, 'queued')`, p.ID, hh, p.BatchID, kind, input, refs); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO recipe_import (id, household_id, batch_id, kind, input, blob_refs, meal_id, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued')`, p.ID, hh, p.BatchID, kind, input, refs, p.MealID); err != nil {
 		return err
 	}
 	return s.enqueue(ctx, tx, p.ID, pos >= backgroundFrom)

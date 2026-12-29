@@ -1,9 +1,11 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { v7 } from 'uuid'
 import { Page } from '../../app/Page'
 import type { CommandPayloads } from '../../offline/commands'
+import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
 import type { Recipe, RecipeLine, RecipeStep, RecipeVersion } from '../../offline/replica'
 import {
@@ -53,6 +55,12 @@ const emptyDraft: Draft = {
   notes: '',
   changeSummary: '',
 }
+
+/**
+ * Router state for `/recipes/new`: a draft to start from (the server's or what was typed) and the
+ * planned meal that gets the recipe once saved.
+ */
+export type NewRecipeState = { draft?: Partial<Draft>; mealId?: string }
 
 export function draftOf(recipe: Recipe, version: RecipeVersion | null): Draft {
   return {
@@ -167,13 +175,18 @@ function EditorForm({ recipe, version }: { recipe: Recipe | null; version: Recip
   const liveBase = useRecipeVersion(version?.id)
   const base = liveBase && liveBase.id === version?.id ? liveBase : version
   const movedOn = recipe !== null && base !== null && recipe.currentVersionId !== base.id
-  const [draft, setDraft] = useState<Draft>(() => (recipe ? draftOf(recipe, version) : emptyDraft))
+  const start = useLocation().state as NewRecipeState | null
+  const mealId = recipe ? undefined : start?.mealId
+  const meal = useLiveQuery(async () => (mealId ? await db.meal.get(mealId) : undefined), [mealId])
+  const [draft, setDraft] = useState<Draft>(() =>
+    recipe ? draftOf(recipe, version) : { ...emptyDraft, ...start?.draft },
+  )
   const [cover, setCover] = useState<string | null>(recipe?.coverBlob ?? null)
   const [tried, setTried] = useState(false)
   const errors = validate(draft)
   const icon = useRecipeIcon(base)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }))
-  const backTo = recipe ? `/recipes/${recipe.id}` : '/cook/recipes'
+  const backTo = recipe ? `/recipes/${recipe.id}` : mealId ? '/cook/plan' : '/cook/recipes'
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -200,6 +213,7 @@ function EditorForm({ recipe, version }: { recipe: Recipe | null; version: Recip
         ...content,
       })
       if (cover) await dispatch('recipe.update', { id: rid, coverBlob: cover })
+      if (meal) await dispatch('meal.set_recipe', { mealId: meal.id, recipeId: rid })
       navigate(`/recipes/${rid}`, { replace: true })
       return
     }
@@ -267,6 +281,11 @@ function EditorForm({ recipe, version }: { recipe: Recipe | null; version: Recip
         </div>
       </section>
       <form onSubmit={save} className="flex flex-col gap-4" noValidate>
+        {meal ? (
+          <p className="t-body-sm m-0 rounded-lg bg-brand-soft p-3 text-brand">
+            For {meal.name}. Saving adds this recipe to it.
+          </p>
+        ) : null}
         {movedOn ? (
           <p role="status" className="t-body-sm m-0 rounded-lg bg-soon-bg p-3 text-soon">
             This recipe changed on another device since you opened it. Saving adds your text as a

@@ -69,9 +69,27 @@ export function ImportTab() {
   const shared = useMemo(() => sharedInput(search), [search])
   const [mode, setMode] = useState<Mode>(shared?.mode ?? 'links')
   const imports = useImports()
+  // `?meal=`: the planned meal the imported recipe goes to (from the plan's "Link or photo").
+  const mealParam = new URLSearchParams(search).get('meal')
+  const meal = useLiveQuery(
+    async () => (mealParam ? await db.meal.get(mealParam) : undefined),
+    [mealParam],
+  )
+  const hasRecipe = useLiveQuery(
+    async () => (meal?.recipeId ? !!(await db.recipe.get(meal.recipeId)) : false),
+    [meal?.recipeId],
+  )
+  const mealId = meal?.id
 
   return (
     <div className="flex flex-col gap-4">
+      {meal && (
+        <p role="status" className="t-body-sm m-0 rounded-lg bg-brand-soft p-3 text-brand">
+          {hasRecipe
+            ? `${meal.name} has a recipe now. Anything else you import goes to My recipes.`
+            : `For ${meal.name}. The recipe is added to it when the import finishes.`}
+        </p>
+      )}
       <section className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-card">
         <div className="flex flex-wrap gap-1.5" aria-hidden>
           <Badge tone="neutral">
@@ -88,9 +106,13 @@ export function ImportTab() {
           </Badge>
         </div>
         <Segmented value={mode} onValueChange={setMode} options={modes} aria-label="Import from" />
-        {mode === 'links' && <LinksForm initial={shared?.mode === 'links' ? shared.value : ''} />}
-        {mode === 'photo' && <PhotosForm />}
-        {mode === 'text' && <TextForm initial={shared?.mode === 'text' ? shared.value : ''} />}
+        {mode === 'links' && (
+          <LinksForm initial={shared?.mode === 'links' ? shared.value : ''} mealId={mealId} />
+        )}
+        {mode === 'photo' && <PhotosForm mealId={mealId} />}
+        {mode === 'text' && (
+          <TextForm initial={shared?.mode === 'text' ? shared.value : ''} mealId={mealId} />
+        )}
         <p className="t-body-sm m-0 text-ink-muted">
           Recipe data on the page is read first. Reels use the caption and the spoken transcript.
           Anything not in English is translated, and the original is kept.
@@ -110,7 +132,7 @@ export function ImportTab() {
   )
 }
 
-function LinksForm({ initial }: { initial: string }) {
+function LinksForm({ initial, mealId }: { initial: string; mealId?: string }) {
   const [text, setText] = useState(initial)
   useEffect(() => setText(initial), [initial])
   const { links, skipped } = parseLinks(text)
@@ -119,7 +141,7 @@ function LinksForm({ initial }: { initial: string }) {
   async function submit() {
     setBusy(true)
     try {
-      await importLinks(links)
+      await importLinks(links, mealId)
       setText('')
     } finally {
       setBusy(false)
@@ -157,12 +179,12 @@ function LinksForm({ initial }: { initial: string }) {
   )
 }
 
-function PhotosForm() {
+function PhotosForm({ mealId }: { mealId?: string }) {
   const [refs, setRefs] = useState<string[]>([])
   const [note, setNote] = useState('')
 
   async function submit() {
-    await importPhotos(refs, note)
+    await importPhotos(refs, note, mealId)
     setRefs([])
     setNote('')
   }
@@ -221,12 +243,12 @@ function PhotosForm() {
   )
 }
 
-function TextForm({ initial }: { initial: string }) {
+function TextForm({ initial, mealId }: { initial: string; mealId?: string }) {
   const [text, setText] = useState(initial)
   useEffect(() => setText(initial), [initial])
 
   async function submit() {
-    await importText(text)
+    await importText(text, mealId)
     setText('')
   }
 
