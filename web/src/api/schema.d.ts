@@ -2794,7 +2794,7 @@ export interface components {
          * @description Why an item is on the shopping list. Absent means manual, or recipe when recipeId is set. The member who added it is taken from the session.
          * @enum {string}
          */
-        ShoppingOrigin: "manual" | "recipe" | "low" | "out" | "staple" | "capture";
+        ShoppingOrigin: "manual" | "recipe" | "low" | "out" | "staple" | "capture" | "plan";
         HouseholdMember: {
             /** Format: uuid */
             id: string;
@@ -2812,6 +2812,8 @@ export interface components {
             disabled: boolean;
         };
         Me: {
+            /** @description Meal planning is switched on (flag.meal_planning). */
+            mealPlanning: boolean;
             /** @description Most people a household may have, owner included (household.max_people). */
             maxPeople: number;
             user: components["schemas"]["User"];
@@ -3100,7 +3102,7 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"];
         /**
          * @description Split a line into portions (tag capture): `parts` items in
          *     `locationId` (else the line's location), sharing the amount equally,
@@ -4422,6 +4424,205 @@ export interface components {
         RecipeStep: {
             text: string;
             minutes?: number | null;
+        };
+        /** @description Remember a typed meal. The id is uuidv5(household id, "meal:" + key of the name), so an existing id is left as it is. */
+        CmdMealCreate: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "meal.create";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                keyItems?: components["schemas"]["MealKeyItemInput"][];
+            };
+        };
+        /** @description Add or replace one key item of a meal. */
+        CmdMealItemAdd: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "meal.item.add";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                mealId: string;
+                item: components["schemas"]["MealKeyItemInput"];
+            };
+        };
+        /** @description Remove one key item of a meal. */
+        CmdMealItemRemove: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "meal.item.remove";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                mealId: string;
+                /** Format: uuid */
+                itemId: string;
+            };
+        };
+        /** @description Attach a recipe to a meal, or null to detach it. */
+        CmdMealSetRecipe: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "meal.set_recipe";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                mealId: string;
+                /** Format: uuid */
+                recipeId: string | null;
+            };
+        };
+        /** @description Plan one thing in one slot. A cook entry has exactly one of mealId and recipeId; a note has noteKind (a freezer note also stockItemId). Adding a removed id brings it back; a live id is left as it is. */
+        CmdPlanEntryAdd: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan.entry.add";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                date: string;
+                /** @enum {string} */
+                slot: "breakfast" | "lunch" | "dinner";
+                /** @enum {string} */
+                kind: "cook" | "note";
+                title: string;
+                /** Format: uuid */
+                mealId?: string | null;
+                /** Format: uuid */
+                recipeId?: string | null;
+                /** @enum {string|null} */
+                noteKind?: "eating_out" | "takeaway" | "freezer" | "leftovers_eaten" | null;
+                /** Format: uuid */
+                stockItemId?: string | null;
+                span: number;
+                people: number;
+                /** @enum {string|null} */
+                leftoverSlot?: "lunch" | "dinner" | null;
+            };
+        };
+        /** @description Change a planned entry. A new mealId or recipeId (with title) swaps the meal and clears keyState and declined keys. */
+        CmdPlanEntryUpdate: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan.entry.update";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                span?: number;
+                people?: number;
+                /** @enum {string|null} */
+                leftoverSlot?: "lunch" | "dinner" | null;
+                /** @description Merge patch: key item id to have or need; null clears one. */
+                keyState?: {
+                    [key: string]: "have" | "need" | null;
+                };
+                /** Format: uuid */
+                mealId?: string;
+                /** Format: uuid */
+                recipeId?: string;
+                title?: string;
+            };
+        };
+        /** @description Move an entry; swapId's entry takes the slot it leaves. */
+        CmdPlanEntryMove: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan.entry.move";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                date: string;
+                /** @enum {string} */
+                slot: "breakfast" | "lunch" | "dinner";
+                /** Format: uuid */
+                swapId?: string | null;
+            };
+        };
+        /** @description Remove a planned entry. */
+        CmdPlanEntryRemove: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan.entry.remove";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+            };
+        };
+        /** @description The household's planning preferences. Null weekdayMaxMinutes means any length. */
+        CmdPlanPrefsSet: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan.prefs.set";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                people?: number;
+                dinnerSpan?: number;
+                weekdayMaxMinutes?: number | null;
+            };
+        };
+        MealKeyItemInput: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            ingredientId?: string | null;
+            /** Format: uuid */
+            productId?: string | null;
         };
         CommandBatch: {
             /**

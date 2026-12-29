@@ -69,6 +69,9 @@ export class StockpotDB extends Dexie {
   shopping_trip!: Replica['shopping_trip']
   store_category_order!: Replica['store_category_order']
   location_pref!: Replica['location_pref']
+  meal!: Replica['meal']
+  plan_entry!: Replica['plan_entry']
+  plan_pref!: Replica['plan_pref']
   pending_blob!: EntityTable<PendingBlobRow, 'ref'>
 
   constructor(name = 'stockpot') {
@@ -119,6 +122,16 @@ export class StockpotDB extends Dexie {
     // migration re-revved those rows), but restart the cursors anyway for older replicas.
     this.version(5)
       .stores({ location_pref: 'id, productId' })
+      .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
+    // v6: meal planning. Existing tables gained columns (mealId, planEntryId, planKey, …) whose
+    // rows weren't re-revved, so the cursors restart.
+    this.version(6)
+      .stores({
+        meal: 'id',
+        plan_entry: 'id, date, mealId, recipeId',
+        plan_pref: 'id',
+        cook_session: 'id, recipeId, cookedOn, planEntryId',
+      })
       .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
   }
 }
