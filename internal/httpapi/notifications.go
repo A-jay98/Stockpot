@@ -86,7 +86,7 @@ func (s *Server) MarkNotificationsRead(ctx context.Context, req MarkNotification
 }
 
 func prefsOut(p alerts.Prefs) NotificationPreferences {
-	return NotificationPreferences{DigestTime: p.DigestTime, LeadDays: p.LeadDays, LowAlerts: p.LowAlerts}
+	return NotificationPreferences{DigestTime: p.DigestTime, LeadDays: p.LeadDays, LowAlerts: p.LowAlerts, ThawAlerts: p.ThawAlerts}
 }
 
 // GetNotificationPreferences serves getNotificationPreferences.
@@ -109,7 +109,7 @@ func (s *Server) SetNotificationPreferences(ctx context.Context, req SetNotifica
 		return SetNotificationPreferencesdefaultApplicationProblemPlusJSONResponse{Body: *p, StatusCode: p.Status}, nil
 	}
 	b := req.Body
-	in := alerts.PrefsUpdate{DigestTime: b.DigestTime, LeadDays: b.LeadDays, LowAlerts: b.LowAlerts}
+	in := alerts.PrefsUpdate{DigestTime: b.DigestTime, LeadDays: b.LeadDays, LowAlerts: b.LowAlerts, ThawAlerts: b.ThawAlerts}
 	if err := s.alerts.SetPrefs(ctx, user, in); err != nil {
 		if errors.Is(err, alerts.ErrInvalid) {
 			pr := problemCtx(ctx, http.StatusUnprocessableEntity, CodeInvalidValue, err.Error())

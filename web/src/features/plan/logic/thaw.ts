@@ -11,9 +11,13 @@ import { type PlanWorld, resolveEntry } from './world'
 
 const THAWS = new Set(['meat', 'seafood'])
 
-export function thawNeeded(w: PlanWorld, e: PlanEntry, cooked = false): boolean {
-  if (e.kind === 'note') return e.noteKind === 'freezer'
-  if (cooked) return false
+export const thawNeeded = (w: PlanWorld, e: PlanEntry, cooked = false): boolean =>
+  thawItems(w, e, cooked).length > 0
+
+/** What must come out, by name. */
+export function thawItems(w: PlanWorld, e: PlanEntry, cooked = false): string[] {
+  if (e.kind === 'note') return e.noteKind === 'freezer' ? [e.title] : []
+  if (cooked) return []
   const { meal, recipe, version } = resolveEntry(w, e)
   const lines: { name: string; ingredient_id?: string; product_id?: string }[] =
     recipe && version
@@ -23,7 +27,7 @@ export function thawNeeded(w: PlanWorld, e: PlanEntry, cooked = false): boolean 
   const freezers = new Set(w.locations.filter((l) => l.kind === 'freezer').map((l) => l.id))
   const frozen = (s: StockItem) => !!s.locationId && freezers.has(s.locationId)
 
-  return lines.some((l) => {
+  const out = lines.filter((l) => {
     let items = matchingItems(l.ingredient_id, live, w)
     if (!items.length)
       items = live.filter((s) => {
@@ -50,4 +54,12 @@ export function thawNeeded(w: PlanWorld, e: PlanEntry, cooked = false): boolean 
       !items.some((s) => !frozen(s) && (!s.expiresOn || s.expiresOn >= e.date))
     )
   })
+  return [...new Set(out.map((l) => l.name.trim()))]
+}
+
+/** The reminder's one line, as the alerts job words it. */
+export function thawText(names: string[]): string {
+  if (names.length > 1) return `Take ${names.length} things out to thaw, for tomorrow`
+  const [name = ''] = names
+  return `Take the ${name.charAt(0).toLowerCase()}${name.slice(1)} out to thaw, for tomorrow`
 }

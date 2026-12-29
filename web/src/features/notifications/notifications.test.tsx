@@ -60,6 +60,7 @@ const prefs: Preferences = {
   digestTime: '08:00',
   leadDays: 2,
   lowAlerts: true,
+  thawAlerts: true,
 }
 
 test('preferences save, sending only what changed', async () => {

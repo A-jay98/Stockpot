@@ -97,12 +97,12 @@ func (s *Service) MarkRead(ctx context.Context, user uuid.UUID, ids []uuid.UUID)
 func (s *Service) defaults() Prefs {
 	return Prefs{
 		DigestTime: SettingDigestTime.Get(s.d.Settings), LeadDays: SettingLeadDays.Get(s.d.Settings),
-		LowAlerts: true,
+		LowAlerts: true, ThawAlerts: true,
 	}
 }
 
 // resolve overlays a user's stored values on the system defaults.
-func (s *Service) resolve(digest *string, lead *int, low *bool) Prefs {
+func (s *Service) resolve(digest *string, lead *int, low, thaw *bool) Prefs {
 	p := s.defaults()
 	if digest != nil {
 		p.DigestTime = *digest
@@ -113,6 +113,9 @@ func (s *Service) resolve(digest *string, lead *int, low *bool) Prefs {
 	if low != nil {
 		p.LowAlerts = *low
 	}
+	if thaw != nil {
+		p.ThawAlerts = *thaw
+	}
 	return p
 }
 
@@ -120,13 +123,13 @@ func (s *Service) resolve(digest *string, lead *int, low *bool) Prefs {
 func (s *Service) GetPrefs(ctx context.Context, user uuid.UUID) (Prefs, error) {
 	var digest *string
 	var lead *int
-	var low *bool
-	err := s.d.Pool.QueryRow(ctx, `SELECT digest_time, lead_days, low_alerts FROM notification_pref WHERE user_id = $1`, user).
-		Scan(&digest, &lead, &low)
+	var low, thaw *bool
+	err := s.d.Pool.QueryRow(ctx, `SELECT digest_time, lead_days, low_alerts, thaw_alerts FROM notification_pref WHERE user_id = $1`, user).
+		Scan(&digest, &lead, &low, &thaw)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Prefs{}, err
 	}
-	return s.resolve(digest, lead, low), nil
+	return s.resolve(digest, lead, low, thaw), nil
 }
 
 // PrefsUpdate changes only the fields that are set; the others keep their
@@ -135,6 +138,7 @@ type PrefsUpdate struct {
 	DigestTime *string
 	LeadDays   *int
 	LowAlerts  *bool
+	ThawAlerts *bool
 }
 
 // SetPrefs stores the given preferences after validating them.
@@ -146,13 +150,14 @@ func (s *Service) SetPrefs(ctx context.Context, user uuid.UUID, p PrefsUpdate) e
 		return fmt.Errorf("%w: lead days are 0 to 30", ErrInvalid)
 	}
 	_, err := s.d.Pool.Exec(ctx, `
-		INSERT INTO notification_pref (user_id, digest_time, lead_days, low_alerts)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO notification_pref (user_id, digest_time, lead_days, low_alerts, thaw_alerts)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (user_id) DO UPDATE SET
 			digest_time = coalesce($2, notification_pref.digest_time),
 			lead_days = coalesce($3, notification_pref.lead_days),
 			low_alerts = coalesce($4, notification_pref.low_alerts),
+			thaw_alerts = coalesce($5, notification_pref.thaw_alerts),
 			updated_at = now()`,
-		user, p.DigestTime, p.LeadDays, p.LowAlerts)
+		user, p.DigestTime, p.LeadDays, p.LowAlerts, p.ThawAlerts)
 	return err
 }
