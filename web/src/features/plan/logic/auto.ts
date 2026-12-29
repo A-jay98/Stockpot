@@ -1,6 +1,6 @@
 import type { PlanEntry, PlanSlot } from '../../../offline/replica'
 import { derive } from './derive'
-import { type Candidate, historyOf, type Ranked, rankFor } from './rank'
+import { type Candidate, historyOf, type Ranked, rankFor, tooLong } from './rank'
 import { compareSlots, slotKey, slotOver } from './slots'
 import { suits } from './suits'
 import type { PlanWorld } from './world'
@@ -98,11 +98,13 @@ export function autoPlan({
     ).slots.get(slotKey(s.date, s.slot))
     if (at && (at.entries.length || at.leftoverOf)) continue
     const ranked = choicesFor(s, world, candidates, drafts, now)
-    // The second dinner is the new one, if one fits: ranking alone would rarely reach it. A new
-    // recipe often needs much buying; only one too long or wrong for the slot scores below -1.
-    const fresh = ranked.filter((r) => r.candidate.source === 'discover' && r.score > -1)
+    // The second dinner is the new one, if one fits: ranking alone would rarely reach it. Every
+    // other Reshuffle leaves it to the ranking.
+    const fresh = ranked.filter(
+      (r) => r.candidate.source === 'discover' && !tooLong(r.candidate, s.date, world),
+    )
     const turn = s.slot === 'dinner' && drafts.some((d) => d.slot === 'dinner')
-    const from = turn && fresh.length ? fresh : ranked
+    const from = turn && skip % 2 === 0 && fresh.length ? fresh : ranked
     const pick = from[skip % Math.min(CHOICES, from.length)]
     if (pick) drafts.push(draftOf(s, pick, world, now))
   }

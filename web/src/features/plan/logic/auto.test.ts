@@ -35,12 +35,19 @@ describe('autoPlan', () => {
   })
 
   test('one new recipe, as the second dinner, and never a breakfast', () => {
-    for (let skip = 0; skip < 6; skip++) {
+    for (let skip = 0; skip < 6; skip += 2) {
       const drafts = run({ skip })
       expect(drafts.filter((d) => d.candidate.source === 'discover')).toEqual([drafts[1]])
       expect(drafts.map((d) => d.title)).not.toContain('Pancakes')
       expect(new Set(drafts.map((d) => d.title)).size).toBe(drafts.length)
     }
+  })
+
+  test('a new recipe too long for the weekday is not forced in', () => {
+    const slow = { ...discover('Ramen'), minutes: 90 }
+    const drafts = run({ candidates: [mine('Curry'), mine('Soup'), mine('Stew'), slow] })
+    // day(2) is a Thursday.
+    expect(drafts[1]?.title).not.toBe('Ramen')
   })
 
   test('kept drafts stay through a reshuffle and planned slots are left alone', () => {

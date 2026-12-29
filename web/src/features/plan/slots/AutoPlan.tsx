@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Sparkles } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { dispatch } from '../../../offline/outbox'
 import type { PlanSlot } from '../../../offline/replica'
@@ -50,6 +50,13 @@ export function AutoPlan({
   const newOnes = useNewRecipes()
   const navigate = useNavigate()
   const using = useRef(false)
+  // Closing the sheet or leaving the page drops a suggestion still loading.
+  const run = useRef(0)
+  useEffect(() => () => void run.current++, [])
+  const show = (o: boolean) => {
+    if (!o) run.current++
+    setOpen(o)
+  }
 
   const filled = (date: string, slot: PlanSlot) => {
     const s = plan.derived.slots.get(slotKey(date, slot))
@@ -61,12 +68,14 @@ export function AutoPlan({
   )
 
   const suggest = async (slots: Suggestion['slots'], prefs: PlanPrefs) => {
+    const mine = ++run.current
     setBusy(true)
     try {
       await dispatch('plan.prefs.set', prefs)
       const world = { ...(await loadWorld()), prefs }
       const fresh = slots.some((s) => s.slot === 'dinner') ? await newOnes(world) : new Map()
       const candidates = [...ownCandidates(world), ...[...fresh.values()].map(asCandidate)]
+      if (mine !== run.current) return
       const drafts = autoPlan({ slots, world, candidates, now: plan.now })
       setOpen(false)
       if (!drafts.length) {
@@ -86,6 +95,16 @@ export function AutoPlan({
       navigate('/cook/plan', { replace: true })
     } finally {
       setBusy(false)
+    }
+  }
+
+  /** The plan and Kitchen may have changed since the suggestion was made. */
+  const current = async () => {
+    const latest = await loadWorld()
+    return (s: Suggestion) => {
+      const world = { ...latest, prefs: s.world.prefs }
+      const candidates = [...ownCandidates(world), ...[...s.fresh.values()].map(asCandidate)]
+      return { world, candidates }
     }
   }
 
@@ -113,28 +132,33 @@ export function AutoPlan({
         return { ...s, kept }
       }),
     swap: (key) =>
-      setState((s) => {
-        const old = s?.drafts.find((d) => d.id === key)
-        if (!s || !old) return s
-        const others = s.drafts.filter((d) => d !== old)
-        const choices = choicesFor(old, s.world, s.candidates, others, plan.now).filter(
-          (r) => r.candidate.id !== old.candidate.id,
-        )
-        let seen = new Set(s.seen.get(key)).add(old.candidate.id)
-        let next = choices.find((r) => !seen.has(r.candidate.id))
-        // All shown once: start over.
-        if (!next) {
-          seen = new Set([old.candidate.id])
-          next = choices[0]
-        }
-        if (!next) return s
-        const swapped = draftOf(old, next, s.world, plan.now)
-        return {
-          ...s,
-          drafts: s.drafts.map((d) => (d === old ? swapped : d)),
-          seen: new Map(s.seen).set(key, seen),
-        }
-      }),
+      void current().then((now) =>
+        setState((s) => {
+          const old = s?.drafts.find((d) => d.id === key)
+          if (!s || !old) return s
+          const { world, candidates } = now(s)
+          const others = s.drafts.filter((d) => d !== old)
+          const choices = choicesFor(old, world, candidates, others, plan.now).filter(
+            (r) => r.candidate.id !== old.candidate.id,
+          )
+          let seen = new Set(s.seen.get(key)).add(old.candidate.id)
+          let next = choices.find((r) => !seen.has(r.candidate.id))
+          // All shown once: start over.
+          if (!next) {
+            seen = new Set([old.candidate.id])
+            next = choices[0]
+          }
+          if (!next) return s
+          const swapped = draftOf(old, next, world, plan.now)
+          return {
+            ...s,
+            world,
+            candidates,
+            drafts: s.drafts.map((d) => (d === old ? swapped : d)),
+            seen: new Map(s.seen).set(key, seen),
+          }
+        }),
+      ),
     remove: (key) =>
       setState((s) => {
         const gone = s?.drafts.find((d) => d.id === key)
@@ -146,12 +170,17 @@ export function AutoPlan({
         }
       }),
     reshuffle: () =>
-      setState((s) => {
-        if (!s) return s
-        const skip = s.skip + 1
-        const kept = s.drafts.filter((d) => s.kept.has(d.id))
-        return { ...s, skip, drafts: autoPlan({ ...s, now: plan.now, skip, kept }) }
-      }),
+      void current().then((now) =>
+        setState((s) => {
+          if (!s) return s
+          const { world, candidates } = now(s)
+          const skip = s.skip + 1
+          const shown = new Set(live.map((d) => d.id))
+          const kept = s.drafts.filter((d) => s.kept.has(d.id) && shown.has(d.id))
+          const drafts = autoPlan({ ...s, world, candidates, now: plan.now, skip, kept })
+          return { ...s, world, candidates, skip, drafts }
+        }),
+      ),
     use: () => {
       if (using.current || !state) return
       using.current = true
@@ -182,7 +211,7 @@ export function AutoPlan({
   return (
     <>
       {children(controls)}
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={show}>
         {open && <Options plan={plan} filled={filled} busy={busy} onSuggest={suggest} />}
       </Sheet>
     </>

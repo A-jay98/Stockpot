@@ -86,6 +86,7 @@ test('offline it suggests own meals only', async () => {
   await user.click(screen.getAllByRole('button', { name: 'Leave this day empty' })[0]!)
   expect(screen.getAllByRole('button', { name: 'Keep' })).toHaveLength(rows - 1)
   await user.click(screen.getByRole('button', { name: 'Reshuffle' }))
+  await new Promise((r) => setTimeout(r, 100))
   // Today was emptied, so it stays empty.
   expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Add dinner')
 })

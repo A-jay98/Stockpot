@@ -117,6 +117,13 @@ function only(w: PlanWorld, c: Candidate): PlanWorld {
   return { ...w, recipes: new Map([[c.id, recipe]]), versions: new Map([[c.id, version]]) }
 }
 
+/** Longer than the weekday limit, on Monday to Thursday. */
+export function tooLong(c: Candidate, date: string, w: Pick<PlanWorld, 'prefs'>): boolean {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay()
+  const max = w.prefs.weekdayMaxMinutes
+  return day >= 1 && day <= 4 && max !== null && (c.minutes ?? 0) > max
+}
+
 /** Candidates for a slot, best first. */
 export function rankFor(
   slot: { date: string; slot: PlanSlot },
@@ -136,8 +143,6 @@ export function rankFor(
 
   const history = historyOf(w)
   const span = slot.slot === 'dinner' ? w.prefs.dinnerSpan : 1
-  const day = new Date(`${slot.date}T00:00:00Z`).getUTCDay()
-  const max = day >= 1 && day <= 4 ? w.prefs.weekdayMaxMinutes : null
 
   const out: Ranked[] = []
   for (const c of candidates) {
@@ -157,7 +162,7 @@ export function rankFor(
     score += 0.5 * expiring.length
     if (since !== null && since < 14) score -= 0.4
     if (c.source === 'discover') score -= 0.15
-    if (max !== null && (c.minutes ?? 0) > max) score -= 2
+    if (tooLong(c, slot.date, w)) score -= 2
     if (!suits(c, slot.slot, history.get(c.id))) score -= 3
 
     const reasons: string[] = []
