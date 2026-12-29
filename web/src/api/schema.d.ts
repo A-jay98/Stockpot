@@ -3311,7 +3311,7 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemTakeBack"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdPlanListApply"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"] | components["schemas"]["CmdMealCook"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemTakeBack"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdPlanListApply"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCaptureReceiptMatch"] | components["schemas"]["CmdCaptureReceiptSave"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"] | components["schemas"]["CmdMealCook"];
         /**
          * @description Split a line into portions (tag capture): `parts` items in
          *     `locationId` (else the line's location), sharing the amount equally,
@@ -3538,7 +3538,8 @@ export interface components {
         };
         /**
          * @description Remove a capture from Recent captures. Only one that added nothing:
-         *     not committed, or committed and then undone. Idempotent.
+         *     not committed, committed and then undone, or a receipt saved for its
+         *     prices alone. Idempotent.
          */
         CmdCaptureDelete: {
             /** Format: uuid */
@@ -3584,7 +3585,7 @@ export interface components {
          *     (`tickList`), and remember scanned barcodes. Ids are derived from the
          *     line id (uuidv5 "capture.item", "capture.part.N", "capture.product").
          *     A line whose product was deleted meanwhile is skipped and listed in
-         *     `summary.gone`.
+         *     `summary.gone`. Receipts are refused: they use capture.receipt.save.
          */
         CmdCaptureCommit: {
             /** Format: uuid */
@@ -3606,8 +3607,9 @@ export interface components {
         /**
          * @description Undo a commit within 24 hours: removes the stock it added that nobody
          *     used or changed since (the rest is kept and listed in `summary.kept`),
-         *     unticks the list items it ticked, and forgets its purchases. Learned
-         *     barcodes stay.
+         *     unticks the list items it ticked, gives amounts a receipt set their old
+         *     value back, and forgets its purchases. Learned barcodes and a receipt's
+         *     prices stay.
          */
         CmdCaptureUndo: {
             /** Format: uuid */
@@ -3623,6 +3625,64 @@ export interface components {
                 /** Format: uuid */
                 id: string;
             };
+        };
+        /**
+         * @description Pair a receipt in review again with what was already ticked, for items
+         *     ticked after it was read. Changes nothing else.
+         */
+        CmdCaptureReceiptMatch: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.receipt.match";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+            };
+        };
+        /**
+         * @description Save a receipt: keep the prices of the given lines and do only what was
+         *     picked for each. `price` changes nothing; `tick` crosses the open list
+         *     item `shoppingItemId` off and puts it away; `add` puts an item that
+         *     wasn't on the list in the kitchen; `amount` sets the amount of
+         *     `stockItemId`, which an item ticked before was put away as. `count`,
+         *     `qty` and `unit` are how much is for this kitchen; the line keeps what
+         *     the receipt says. A line already ticked never adds stock, and a pick
+         *     that no longer holds falls back to `price`. Lines left out are skipped.
+         */
+        CmdCaptureReceiptSave: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.receipt.save";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                lines: components["schemas"]["ReceiptSaveLine"][];
+            };
+        };
+        ReceiptSaveLine: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            action: "price" | "tick" | "add" | "amount";
+            /** Format: uuid */
+            shoppingItemId?: string;
+            /** Format: uuid */
+            stockItemId?: string;
+            count?: number;
+            qty?: string;
+            unit?: string;
         };
         CmdCatalogProductCreate: {
             /** Format: uuid */

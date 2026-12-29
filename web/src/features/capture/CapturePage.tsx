@@ -1,5 +1,7 @@
 import { useParams, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
+import { ReceiptPhotos } from '../receipts/ReceiptPhotos'
+import { ReceiptReview } from '../receipts/ReceiptReview'
 import { useCapture, useCaptureLines } from './hooks'
 import { CaptureReview } from './review/CaptureReview'
 
@@ -26,8 +28,10 @@ export function CapturePage() {
       </Page>
     )
   const pending = waiting[capture.status]
+  const receipt = capture.kind === 'receipt'
   return (
-    <Page title="Check and add">
+    <Page title={receipt ? 'Receipt' : 'Check and add'}>
+      {receipt && !lines.length && <ReceiptPhotos refs={capture.blobRefs} />}
       {pending && !lines.length ? (
         <p
           className="t-body-sm m-0 rounded-lg bg-surface p-4 text-ink-muted shadow-card"
@@ -37,6 +41,14 @@ export function CapturePage() {
         </p>
       ) : capture.status === 'cancelled' ? (
         <p className="t-body-sm m-0 text-ink-muted">This capture was cancelled.</p>
+      ) : receipt ? (
+        lines.length > 0 && (
+          <ReceiptReview
+            capture={capture}
+            lines={lines}
+            openLine={params.get('line') ?? undefined}
+          />
+        )
       ) : (
         <CaptureReview capture={capture} lines={lines} openLine={params.get('line') ?? undefined} />
       )}

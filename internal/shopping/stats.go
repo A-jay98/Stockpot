@@ -243,3 +243,18 @@ func CorrectPurchase(ctx context.Context, tx pgx.Tx, hh, item uuid.UUID, store *
 	}
 	return recompute(ctx, tx, hh, product)
 }
+
+// RestorePurchase undoes CorrectPurchase's amount: the purchase is of what
+// the item said again.
+func RestorePurchase(ctx context.Context, tx pgx.Tx, hh, item uuid.UUID) error {
+	var product uuid.UUID
+	err := tx.QueryRow(ctx, `UPDATE purchase p SET qty = s.qty, unit = s.unit FROM shopping_item s
+		WHERE p.household_id = $1 AND p.shopping_item_id = $2 AND s.id = $2 RETURNING p.product_id`, hh, item).Scan(&product)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return recompute(ctx, tx, hh, product)
+}

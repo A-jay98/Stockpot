@@ -50,10 +50,11 @@ type line struct {
 	Barcode    *string
 	Items      []uuid.UUID
 	ShopItem   *uuid.UUID
+	Source     string
 }
 
 const lineCols = `id, raw, name, qty::text, unit, count, kind, product_id, ingredient_id, location_id, expires_on, expiry_kind,
-	amount_kind, level, split, state, barcode, stock_item_ids, shopping_item_id`
+	amount_kind, level, split, state, barcode, stock_item_ids, shopping_item_id, match_source`
 
 func scanLines(rows pgx.Rows) ([]line, error) {
 	defer rows.Close()
@@ -62,7 +63,7 @@ func scanLines(rows pgx.Rows) ([]line, error) {
 		var l line
 		var split []byte
 		if err := rows.Scan(&l.ID, &l.Raw, &l.Name, &l.Qty, &l.Unit, &l.Count, &l.Kind, &l.Product, &l.Ingredient, &l.Location,
-			&l.ExpiresOn, &l.ExpiryKind, &l.AmountKind, &l.Level, &split, &l.State, &l.Barcode, &l.Items, &l.ShopItem); err != nil {
+			&l.ExpiresOn, &l.ExpiryKind, &l.AmountKind, &l.Level, &split, &l.State, &l.Barcode, &l.Items, &l.ShopItem, &l.Source); err != nil {
 			return nil, err
 		}
 		if len(split) > 0 && string(split) != "null" {
@@ -84,6 +85,16 @@ type header struct {
 	PurchasedAt *time.Time
 	CommittedAt *time.Time
 	UndoneAt    *time.Time
+}
+
+// boughtAt is when the food came in (never later than the command) and that
+// day in the household.
+func (h header) boughtAt(ctx context.Context) (at, on time.Time) {
+	at = commands.ClientTime(ctx)
+	if h.PurchasedAt != nil && h.PurchasedAt.Before(at) {
+		at = *h.PurchasedAt
+	}
+	return at, localDay(at)
 }
 
 func loadHeader(ctx context.Context, tx pgx.Tx, hh, id uuid.UUID) (header, error) {
@@ -122,18 +133,12 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 	case StatusCancelled:
 		return commands.Gone("capture was cancelled")
 	}
-	at := commands.ClientTime(ctx)
-	if h.PurchasedAt != nil && h.PurchasedAt.Before(at) {
-		at = *h.PurchasedAt
+	if h.Kind == KindReceipt {
+		// Only capture.receipt.save says what each line may change. An app
+		// from before it would add everything, ticked items included.
+		return commands.Invalid("update the app, then open this receipt again to save it")
 	}
-	on := localDay(at)
-	if h.Trip != nil {
-		// Pair again now: the cart may have changed since review opened, and
-		// a paired line must never add a second item.
-		if err := Reconcile(ctx, tx, hh, p.ID); err != nil {
-			return err
-		}
-	}
+	at, on := h.boughtAt(ctx)
 
 	rows, err := tx.Query(ctx, `SELECT `+lineCols+` FROM capture_line
 		WHERE capture_id = $1 AND id = ANY ($2) AND deleted_at IS NULL ORDER BY n`, p.ID, p.Lines)
@@ -165,20 +170,12 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 			gone = append(gone, l.ID) // deleted meanwhile: skipped and reported, like cook
 			continue
 		}
-		var (
-			items []uuid.UUID
-			shop  *uuid.UUID
-		)
-		if h.Trip != nil && l.ShopItem != nil {
-			// Paired with an item ticked in the trip: update it, never add twice.
-			if items, err = s.reconcileLine(ctx, tx, hh, p.ID, l, product, on, h.Store); err != nil {
-				return err
-			}
-			shop = l.ShopItem
-		} else if items, err = addLine(ctx, tx, hh, p.ID, l, product, on, at, h.Store); err != nil {
+		var shop *uuid.UUID
+		items, err := addLine(ctx, tx, hh, p.ID, l, product, on, at, h.Store)
+		if err != nil {
 			return err
 		}
-		if p.TickList && shop == nil && len(items) > 0 {
+		if p.TickList && len(items) > 0 {
 			if shop, err = tick(ctx, tx, hh, product, items[0], at, user, ticked); err != nil {
 				return err
 			}
@@ -195,11 +192,6 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 				return err
 			}
 		}
-		if h.Kind == KindReceipt && l.Raw != "" {
-			if err := s.d.Aliases.LearnReceiptLine(ctx, tx, hh, h.Store, l.Raw, product); err != nil {
-				return err
-			}
-		}
 		if _, err := tx.Exec(ctx, `UPDATE capture_line SET state = 'added', product_id = $2, stock_item_ids = $3, shopping_item_id = $4 WHERE id = $1`,
 			l.ID, product, items, shop); err != nil {
 			return err
@@ -209,15 +201,21 @@ func (s *Service) commit(ctx context.Context, tx pgx.Tx, p Commit) error {
 	if added == 0 && len(gone) == 0 {
 		return commands.Invalid("nothing to add: pick at least one line with a product")
 	}
+	return finishCommit(ctx, tx, p.ID, user, gone)
+}
+
+// finishCommit marks a capture committed and reports the lines skipped
+// because their product was deleted meanwhile.
+func finishCommit(ctx context.Context, tx pgx.Tx, id uuid.UUID, user *uuid.UUID, gone []uuid.UUID) error {
 	if gone == nil {
 		gone = []uuid.UUID{}
 	}
 	goneJSON, _ := json.Marshal(gone)
 	if _, err := tx.Exec(ctx, `UPDATE capture SET status = 'committed', committed_at = $4, committed_by = $2,
-		summary = summary || jsonb_build_object('gone', $3::jsonb) WHERE id = $1`, p.ID, user, goneJSON, commands.ClientTime(ctx)); err != nil {
+		summary = summary || jsonb_build_object('gone', $3::jsonb) WHERE id = $1`, id, user, goneJSON, commands.ClientTime(ctx)); err != nil {
 		return err
 	}
-	return refreshSummary(ctx, tx, p.ID)
+	return refreshSummary(ctx, tx, id)
 }
 
 // included: the user kept the line, it is food, and it has a product or a
@@ -469,6 +467,22 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 	kept := []uuid.UUID{}
 	var ids []uuid.UUID // lines whose stock all went: their purchases are forgotten
 	for _, l := range lines {
+		// A receipt only set the amount of something put away before it: give
+		// the old amount back, unless it was used or changed since.
+		if fixed, err := amountOnly(ctx, tx, l); err != nil {
+			return err
+		} else if fixed {
+			ok, err := inventory.RestoreAmount(ctx, tx, hh, p.ID, l.Items[0], EventID(l.Items[0], "receipt.undo"))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				kept = append(kept, l.Items[0])
+			} else if err := shopping.RestorePurchase(ctx, tx, hh, *l.ShopItem); err != nil {
+				return err
+			}
+			continue
+		}
 		var removed []uuid.UUID
 		for _, it := range l.Items {
 			ok, err := inventory.UndoCaptureItem(ctx, tx, hh, p.ID, it, EventID(it, "undo"))
@@ -485,15 +499,9 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 			ids = append(ids, l.ID)
 		}
 		if l.ShopItem != nil && len(removed) > 0 {
-			// A trip receipt only put the ticked item away: it goes back to the
-			// cart. Anything else ticked the item: it goes back on the list.
-			q := `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, stock_item_id = NULL
+			// The item it ticked goes back on the list.
+			q := `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, stock_item_id = NULL, deleted_at = NULL
 				WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
-			if h.Trip != nil {
-				// Put away from the review it also left the list: bring it back.
-				q = `UPDATE shopping_item SET stock_item_id = NULL, deleted_at = NULL
-					WHERE id = $1 AND household_id = $2 AND stock_item_id = ANY ($3)`
-			}
 			if _, err := tx.Exec(ctx, q, *l.ShopItem, hh, removed); err != nil {
 				return err
 			}
@@ -506,6 +514,15 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 	keptJSON, _ := json.Marshal(kept)
 	_, err = tx.Exec(ctx, `UPDATE capture SET undone_at = now(), summary = summary || jsonb_build_object('kept', $2::jsonb) WHERE id = $1`, p.ID, keptJSON)
 	return err
+}
+
+// amountOnly reports whether an added line stands for stock it didn't
+// create: a receipt line whose amount was applied to a ticked item.
+func amountOnly(ctx context.Context, tx pgx.Tx, l line) (bool, error) {
+	if l.ShopItem == nil || len(l.Items) != 1 {
+		return false, nil
+	}
+	return exists(ctx, tx, `SELECT 1 FROM stock_item WHERE id = $1 AND capture_line_id IS DISTINCT FROM $2`, l.Items[0], l.ID)
 }
 
 func ptr[T any](v T) *T { return &v }

@@ -24,9 +24,9 @@ import { Page } from '../../app/Page'
 import { dispatch } from '../../offline/outbox'
 import { Badge, List, ListItem, Switch } from '../../ui'
 import { useMe } from '../auth/session'
-import { useCaptures } from '../capture/hooks'
 import { useMembers } from '../household/members'
 import { sharePresence, useSharePresence } from '../household/presence'
+import { useReceipts } from '../receipts/hooks'
 import '../shopping/mode/commands'
 import { InviteSheet } from './InviteSheet'
 import { ReportProblemSheet } from './ReportProblemSheet'
@@ -98,7 +98,7 @@ export function MorePage() {
   const me = useMe().data
   const isAdmin = me?.user.systemRole === 'admin'
   const household = me?.households.find((h) => h.householdId === me.activeHouseholdId)
-  const toReview = useCaptures().filter((c) => c.status === 'review').length
+  const toReview = (useReceipts() ?? []).filter((c) => c.status === 'review').length
   const canInvite = isAdmin || household?.role === 'owner'
   const [sheet, setSheet] = useState<'invite' | 'report' | null>(null)
   useMembers() // brings the server's "Show when I'm shopping" to this device
@@ -152,7 +152,8 @@ export function MorePage() {
           {
             icon: Receipt,
             title: 'Receipts',
-            to: '/captures',
+            subtitle: 'Photos and prices',
+            to: '/receipts',
             ...(toReview > 0 && {
               trailing: (
                 <span className="flex items-center gap-1.5">

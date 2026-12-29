@@ -141,91 +141,10 @@ func (e *env) liveStock(t *testing.T, product uuid.UUID) []liveRow {
 	return out
 }
 
-func TestTripReceiptNeverDoublesAdds(t *testing.T) {
-	for _, linked := range []bool{false, true} {
-		name := "snapped from the trip"
-		if linked {
-			name = "snapped later, linked to the trip"
-		}
-		t.Run(name, func(t *testing.T) {
-			e := newEnv(t)
-			s := tripWithReceipt(t, e, linked)
-			if got := e.pairedItem(t, s.lOnions); got == nil || *got != s.onionItem {
-				t.Fatalf("onions paired with %v, want %s", got, s.onionItem)
-			}
-			if got := e.pairedItem(t, s.lYogurt); got == nil || *got != s.yogurtItem {
-				t.Fatalf("yogurt paired with %v, want %s", got, s.yogurtItem)
-			}
-			if got := e.pairedItem(t, s.lExtra); got != nil {
-				t.Fatalf("bananas are not on the list, paired with %s", *got)
-			}
-
-			lines := []uuid.UUID{s.lOnions, s.lYogurt, s.lExtra}
-			e.ok(t, "capture.commit", map[string]any{"id": s.receipt, "lines": lines})
-			e.ok(t, "capture.commit", map[string]any{"id": s.receipt, "lines": lines}) // a replay adds nothing
-
-			// Onions were still in the cart: put away once, as the receipt says.
-			on := e.liveStock(t, s.onions)
-			if len(on) != 1 || on[0].Qty != "3" || on[0].Unit != "lb" {
-				t.Fatalf("onions stock = %+v, want one item of 3 lb", on)
-			}
-			var onionStock *uuid.UUID
-			if err := e.pool.QueryRow(t.Context(), `SELECT stock_item_id FROM shopping_item WHERE id = $1`, s.onionItem).Scan(&onionStock); err != nil {
-				t.Fatal(err)
-			}
-			if onionStock == nil || *onionStock != on[0].ID {
-				t.Fatalf("onion item links %v, want %s", onionStock, on[0].ID)
-			}
-			// Yogurt was put away already: the same stock, corrected to 500 g.
-			yo := e.liveStock(t, s.yogurt)
-			if len(yo) != 1 || yo[0].ID != s.yogurtStock || yo[0].Qty != "500" || yo[0].Unit != "g" {
-				t.Fatalf("yogurt stock = %+v, want %s corrected to 500 g", yo, s.yogurtStock)
-			}
-			// The extra is added.
-			if ba := e.liveStock(t, s.bananas); len(ba) != 1 {
-				t.Fatalf("bananas stock = %+v, want one item", ba)
-			}
-			// One purchase per product: the ticks', with the receipt's amounts.
-			for _, p := range []struct {
-				id        uuid.UUID
-				qty, unit string
-			}{{s.onions, "3", "lb"}, {s.yogurt, "500", "g"}, {s.bananas, "1.2", "kg"}} {
-				var n int
-				var qty, unit string
-				if err := e.pool.QueryRow(t.Context(), `SELECT count(*), max(qty::text), max(unit) FROM purchase WHERE product_id = $1`, p.id).Scan(&n, &qty, &unit); err != nil {
-					t.Fatal(err)
-				}
-				if n != 1 || qty != p.qty || unit != p.unit {
-					t.Fatalf("product %s: %d purchases (%s %s), want 1 of %s %s", p.id, n, qty, unit, p.qty, p.unit)
-				}
-			}
-
-			// Review takes the put-away onions off the list, as the app does.
-			e.ok(t, "shopping.item.delete", map[string]any{"id": s.onionItem})
-			// Undo takes back only what the receipt added; the yogurt put away
-			// in the trip stays, and the onions go back to the cart.
-			e.ok(t, "capture.undo", map[string]any{"id": s.receipt})
-			if on := e.liveStock(t, s.onions); len(on) != 0 {
-				t.Fatalf("onions after undo = %+v", on)
-			}
-			var checked bool
-			if err := e.pool.QueryRow(t.Context(), `SELECT checked_at IS NOT NULL AND stock_item_id IS NULL AND deleted_at IS NULL FROM shopping_item WHERE id = $1`, s.onionItem).Scan(&checked); err != nil {
-				t.Fatal(err)
-			}
-			if !checked {
-				t.Fatal("onions should be back in the cart (ticked, not put away)")
-			}
-			if yo := e.liveStock(t, s.yogurt); len(yo) != 1 {
-				t.Fatalf("yogurt after undo = %+v", yo)
-			}
-		})
-	}
-}
-
 func TestSecondReceiptForTripDoesNotRepair(t *testing.T) {
 	e := newEnv(t)
 	s := tripWithReceipt(t, e, false)
-	e.ok(t, "capture.commit", map[string]any{"id": s.receipt, "lines": []uuid.UUID{s.lOnions, s.lYogurt}})
+	e.save(t, s.receipt, pick(s.lOnions, "price"), pick(s.lYogurt, "price"))
 	// A second receipt photo of the same trip: its onions are not the ticked ones any more.
 	second, line := uuid.New(), uuid.New()
 	err := pgx.BeginFunc(e.ctx, e.pool, func(tx pgx.Tx) error {
