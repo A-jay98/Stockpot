@@ -9,12 +9,14 @@ import type { BarcodeState } from './useBarcode'
 export type ScanLine = components['schemas']['CaptureLineInput']
 
 /** What the user named an unknown code: a product they have, or a new name. */
-export type Named = { productId?: string; name: string; ingredientId?: string }
+export type Named = { productId?: string; name: string; ingredientId?: string; asTyped?: boolean }
 
 /** A scan the Scan tab can add: known, found in a product database, or named by the user. */
 export type Hit = {
   /** The household's product, when there is one. */
   product?: Pick<Product, 'id' | 'name'> & Partial<Product>
+  /** The user named it as a new item: see {@link PickedItem.asTyped}. */
+  asTyped?: boolean
   /** The name a new product gets. */
   name: string
   ingredientId?: string | null
@@ -57,6 +59,7 @@ export function hitOf(
     if (named.productId) return { ...own(named.productId, named.name), source: 'user' }
     return {
       name: named.name,
+      asTyped: named.asTyped,
       ingredientId: named.ingredientId ?? null,
       source: 'user',
       confidence: 1,

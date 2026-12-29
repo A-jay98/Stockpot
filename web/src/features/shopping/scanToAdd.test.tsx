@@ -121,6 +121,22 @@ describe('scan to add to the shopping list', () => {
     expect(await screen.findByLabelText('Barcode number')).toBeInTheDocument()
   })
 
+  test('a scan named as a new item keeps that name, not a plural-alike product’s', async () => {
+    const user = await start()
+    await db.product.put(product('p-pig', 'Pig in a blanket'))
+    await scan(user, '5000000000005')
+    // The sheet's own name field, not the List page's behind it.
+    const sheet = screen.getByRole('dialog')
+    await user.type(await within(sheet).findByLabelText('Item name'), 'Pigs in a blanket')
+    await user.click(within(sheet).getByRole('button', { name: /New item, exactly as typed/ }))
+    await user.click(await screen.findByRole('button', { name: 'Add to list' }))
+    await waitFor(async () => {
+      const [added] = (await sent('shopping.item.add')) as { productId: string; text: string }[]
+      expect(added?.text).toBe('Pigs in a blanket')
+      expect(added?.productId).not.toBe('p-pig')
+    })
+  })
+
   test('a known code goes on the list as that product, nothing new learned', async () => {
     const user = await start()
     await scan(user, '96385074')
