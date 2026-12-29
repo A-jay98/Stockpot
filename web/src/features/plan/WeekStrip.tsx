@@ -35,7 +35,6 @@ export function WeekStrip({ plan }: { plan: PlanData }) {
       </div>
       <Link
         to="/cook/plan"
-        aria-label="Open the meal plan"
         className="grid grid-cols-7 rounded-lg bg-surface px-2.5 py-3 text-ink no-underline shadow-card"
       >
         {days.map((d, i) => {

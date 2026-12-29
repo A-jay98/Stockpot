@@ -1,5 +1,5 @@
 import { Plus, Utensils } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { api, unwrap } from '../../api/client'
 import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
@@ -95,9 +95,12 @@ function Pick({ plan, at, onAt, onNewMeal, onClose }: Omit<Props, 'at'> & { at: 
       ...(c.source === 'meal' ? { mealId: c.id } : { recipeId: c.id }),
     })
 
+  // A second Enter must not plan the meal twice while the first is still writing.
+  const adding = useRef(false)
   const addTyped = async () => {
     const household = me?.activeHouseholdId
-    if (!household || !typed) return
+    if (!household || !typed || adding.current) return
+    adding.current = true
     const id = mealId(household, typed)
     const known = await db.meal.get(id)
     await dispatch('meal.create', { id, name: typed.slice(0, 120) })
@@ -119,19 +122,27 @@ function Pick({ plan, at, onAt, onNewMeal, onClose }: Omit<Props, 'at'> & { at: 
   const savedBySource = useSavedBySource()
   const index = useMemo(() => indexCatalogue(catalogue.data ?? []), [catalogue.data])
   const query = words(normalize(typed))
+  const same = (title: string) => mealKey(title) === mealKey(typed)
+  // An exact name goes first, so the cut-off never hides it.
+  const exactFirst = <T extends { title: string }>(list: T[], limit: number) =>
+    list.sort((a, b) => Number(same(b.title)) - Number(same(a.title))).slice(0, limit)
   const found = typed
-    ? own
-        .filter((c) => matches(query, c.title))
-        .sort((a, b) => Number(b.source === 'meal') - Number(a.source === 'meal'))
-        .slice(0, 8)
+    ? exactFirst(
+        own
+          .filter((c) => matches(query, c.title))
+          .sort((a, b) => Number(b.source === 'meal') - Number(a.source === 'meal')),
+        8,
+      )
     : []
   const others =
     typed && navigator.onLine
-      ? filterCatalogue(index, { q: typed, category: '', sort: 'az' })
-          .filter((r) => !savedBySource.has(r.pageUrl) && matches(query, r.title))
-          .slice(0, 5)
+      ? exactFirst(
+          filterCatalogue(index, { q: typed, category: '', sort: 'az' }).filter(
+            (r) => !savedBySource.has(r.pageUrl) && matches(query, r.title),
+          ),
+          5,
+        )
       : []
-  const same = (title: string) => mealKey(title) === mealKey(typed)
   const exactOwn = found.find((c) => same(c.title))
   const exactOther = exactOwn ? undefined : others.find((r) => same(r.title))
 

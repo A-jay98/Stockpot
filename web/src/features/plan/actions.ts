@@ -157,6 +157,12 @@ export async function swapEntry(e: PlanEntry, to: Extract<What, { kind: 'cook' }
   const { kind: _, ...meal } = to
   await dispatch('plan.entry.update', { id: e.id, ...meal })
   say(`Swapped to ${to.title}.`, async () => {
+    const old = e.mealId ? await db.meal.get(e.mealId) : await db.recipe.get(e.recipeId ?? '')
+    // An update refuses a deleted recipe; reviving the entry takes it.
+    if (!old) {
+      await dispatch('plan.entry.remove', { id: e.id })
+      return restore(e)
+    }
     await dispatch('plan.entry.update', {
       id: e.id,
       title: e.title,

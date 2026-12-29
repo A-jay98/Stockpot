@@ -24,7 +24,7 @@ import {
 import { mealKey } from './keys'
 import { andList, capitalise, plural, SLOT_NAMES, weekday, when } from './labels'
 import type { DemandLine } from './logic/demand'
-import { ownCandidates, rankFor } from './logic/rank'
+import { historyOf, ownCandidates, rankFor } from './logic/rank'
 import { daysFrom, SLOTS, slotOver } from './logic/slots'
 import { suits } from './logic/suits'
 import { resolveEntry } from './logic/world'
@@ -123,9 +123,11 @@ function Planned({
 
   const swap = () => {
     if (!world) return
-    const tried = [...seen, e.recipeId ?? e.mealId ?? '']
-    const all = rankFor(e, ownCandidates(world), world, plan.now).filter((r) =>
-      suits(r.candidate, e.slot),
+    const current = e.recipeId ?? e.mealId ?? ''
+    const tried = [...seen, current]
+    const history = historyOf(world)
+    const all = rankFor(e, ownCandidates(world), world, plan.now).filter(
+      (r) => r.candidate.id !== current && suits(r.candidate, e.slot, history.get(r.candidate.id)),
     )
     let next = all.find((r) => !tried.includes(r.candidate.id))
     // Round again once everything has been offered.
