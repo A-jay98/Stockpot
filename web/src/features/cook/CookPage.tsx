@@ -23,8 +23,8 @@ import {
   applyTake,
   boughtRegularly,
   leftAfter,
+  lineItems,
   lineQty,
-  matchingItems,
   suggest,
   type Take,
   usableSwaps,
@@ -78,7 +78,7 @@ function resolveLine(l: RecipeLine, o: Override | undefined, c: PlanContext): Re
         (x) => x.sub.id === swapId,
       )
     : undefined
-  const candidates = swap ? swap.items : matchingItems(l.ingredient_id, c.stock, c.catalog)
+  const candidates = swap ? swap.items : lineItems(l, c.stock, c.catalog)
   const item = candidates.find((x) => x.id === o?.itemId) ?? candidates[0]
   const empty: LineState = {
     itemId: null,

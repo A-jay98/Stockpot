@@ -58,6 +58,9 @@ type ReviewIngredient struct {
 	Household  string
 	Products   int
 	CreatedAt  time.Time
+	// Typed is the product name it was made for; Scope (general, niche) and
+	// Lang (ISO 639) are the LLM's opinion. Nil when not recorded.
+	Typed, Scope, Lang *string
 }
 
 // ReviewProduct is a product whose match is unsure or unresolved.
@@ -121,15 +124,17 @@ func (e *Enricher) Status(ctx context.Context) (EnrichStatus, error) {
 	}
 	ings, err := e.d.Pool.Query(ctx, `
 		SELECT i.id, i.slug, i.name, par.name, coalesce(h.name, ''), i.created_at,
-		       (SELECT count(*) FROM product p WHERE p.deleted_at IS NULL AND (p.ingredient_id = i.id OR i.id = ANY(p.extra_ingredient_ids)))
+		       (SELECT count(*) FROM product p WHERE p.deleted_at IS NULL AND (p.ingredient_id = i.id OR i.id = ANY(p.extra_ingredient_ids))),
+		       r.typed, r.scope, r.lang
 		FROM ingredient i LEFT JOIN ingredient par ON par.id = i.parent_id LEFT JOIN household h ON h.id = i.household_id
+		LEFT JOIN ingredient_review r ON r.ingredient_id = i.id
 		WHERE i.source = 'llm' AND i.deleted_at IS NULL ORDER BY i.created_at DESC LIMIT 100`)
 	if err != nil {
 		return st, err
 	}
 	for ings.Next() {
 		var r ReviewIngredient
-		if err := ings.Scan(&r.ID, &r.Slug, &r.Name, &r.Parent, &r.Household, &r.CreatedAt, &r.Products); err != nil {
+		if err := ings.Scan(&r.ID, &r.Slug, &r.Name, &r.Parent, &r.Household, &r.CreatedAt, &r.Products, &r.Typed, &r.Scope, &r.Lang); err != nil {
 			ings.Close()
 			return st, err
 		}

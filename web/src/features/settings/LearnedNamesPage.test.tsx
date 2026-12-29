@@ -111,3 +111,28 @@ test('a name that is just its ingredient is not listed, even when searched for',
   await user.type(screen.getByLabelText('Search names'), 'eggs')
   expect(await screen.findByText('No names match “eggs”.')).toBeInTheDocument()
 })
+
+test('names without an ingredient say why', async () => {
+  renderApp('/settings/names')
+  await waitFor(async () =>
+    expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
+  )
+  const none = { ingredientId: null, matchConfidence: null, enrichState: 'pending' } as const
+  const base = product('p-pigs', 'Pigs in a blanket', 'i')
+  await db.product.bulkPut([
+    { ...base, ...none, matchSource: 'none' },
+    {
+      ...base,
+      ...none,
+      id: 'p-new',
+      name: 'Corn dogs',
+      matchSource: 'none',
+      createdAt: new Date().toISOString(),
+    },
+    { ...base, ...none, id: 'p-tape', name: 'Tape', matchSource: 'user' },
+  ])
+  const list = await screen.findByRole('list', { name: 'Learned names' })
+  expect(list).toHaveTextContent('Pigs in a blanketNo match found, used by name')
+  expect(list).toHaveTextContent('Corn dogsMatching…')
+  expect(list).toHaveTextContent('TapeNot an ingredient')
+})

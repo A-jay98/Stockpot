@@ -9,7 +9,15 @@ import type {
   Substitution,
 } from '../../../offline/replica'
 import fixture from './fixture.json'
-import { cookTonight, indexKitchen, isCandidate, isLive, rankRecipes, urgency } from './rank'
+import {
+  cookTonight,
+  indexKitchen,
+  isCandidate,
+  isLive,
+  matchLine,
+  rankRecipes,
+  urgency,
+} from './rank'
 
 const base = { householdId: 'hh', createdAt: '', updatedAt: '', rev: 1 }
 
@@ -195,4 +203,50 @@ test('live stock has something left', () => {
   expect(isLive(s({ quantity: null }))).toBe(true)
   expect(isLive(s({ amountKind: 'portions', portions: 0 }))).toBe(false)
   expect(isLive(s({ amountKind: 'level', level: 'almost_out' }))).toBe(true)
+})
+
+describe('a name without an ingredient is found by that name', () => {
+  const [first] = products
+  if (!first) throw new Error('no fixture products')
+  const pigs = { ...first, id: 'pigs', name: 'Pigs in a blanket', ingredientId: null }
+  const kitchen = (p: Product) =>
+    indexKitchen({
+      today: fixture.today,
+      ingredients,
+      products: [p],
+      stock: [stockItem({ id: 's', productId: 'pigs' })],
+      substitutions: [],
+    })
+  const line = (name: string, ingredient_id?: string): RecipeLine => ({
+    line_id: 'l',
+    raw: name,
+    name,
+    optional: false,
+    staple: false,
+    ...(ingredient_id ? { ingredient_id } : {}),
+  })
+
+  test.each([
+    ['pigs in a blanket', 'have'],
+    ['Pig in a blanket', 'missing'],
+    ['blanket', 'missing'],
+  ])('%s: %s', (name, want) => {
+    expect(matchLine(kitchen(pigs), line(name), 'r').status).toBe(want)
+  })
+
+  test('either side may lack the ingredient, but two different ones never match', () => {
+    const a = ingredients.find((i) => i.slug === 'greek-yogurt')
+    const b = ingredients.find((i) => i.slug === 'chicken')
+    if (!a || !b) throw new Error('no fixture ingredients')
+    expect(matchLine(kitchen(pigs), line(pigs.name, a.id), 'r').status).toBe('have')
+    const other = { ...pigs, ingredientId: b.id }
+    expect(matchLine(kitchen(other), line(pigs.name), 'r').status).toBe('have')
+    const kin = matchLine(kitchen(other), line(pigs.name, a.id), 'r')
+    expect(kin.stock).toEqual([])
+  })
+
+  test('leftovers of a dish are not its ingredient', () => {
+    const leftovers = { ...pigs, recipeId: 'r1' }
+    expect(matchLine(kitchen(leftovers), line(pigs.name), 'r').status).toBe('missing')
+  })
 })

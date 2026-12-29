@@ -86,10 +86,14 @@ export function LearnedNamesPage() {
               title={label(p)}
               subtitle={
                 m.kind === 'unmatched'
-                  ? 'Not matched'
+                  ? p.matchSource === 'user'
+                    ? 'Not an ingredient'
+                    : 'No match found, used by name'
                   : m.kind === 'matched'
                     ? `Means ${m.ingredient.name}`
-                    : `Maybe ${m.ingredient?.name ?? '…'}`
+                    : m.ingredient
+                      ? `Maybe ${m.ingredient.name}`
+                      : 'Matching…'
               }
             >
               <button

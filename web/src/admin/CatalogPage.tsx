@@ -32,6 +32,9 @@ const isEnrichSetting = (s: Setting) =>
   s.key === 'llm.background_reserve_pct' ||
   s.key === 'retention.enrich_run_days'
 
+const languages = new Intl.DisplayNames(['en'], { type: 'language' })
+const langName = (code: string) => languages.of(code) ?? code
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
@@ -205,12 +208,18 @@ export function CatalogPage() {
             </Table>
           </Section>
 
-          <Section title="Ingredients created by the LLM">
+          <Section title="Recently added by the LLM">
+            <p className="t-body-sm m-0 text-ink-muted">
+              Each one already works for the family it was added for. No other family gets it until
+              you approve it.
+            </p>
             <Table aria-label="LLM ingredients">
               <thead>
                 <tr>
                   <th>Ingredient</th>
+                  <th>Typed as</th>
                   <th>Kind of</th>
+                  <th>LLM says</th>
                   <th>Household</th>
                   <th>Products</th>
                   <th>Added</th>
@@ -220,7 +229,7 @@ export function CatalogPage() {
               <tbody>
                 {c.llmIngredients.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="text-ink-muted">
+                    <td colSpan={8} className="text-ink-muted">
                       None. Everything matched an existing ingredient.
                     </td>
                   </tr>
@@ -231,7 +240,17 @@ export function CatalogPage() {
                       {i.name}{' '}
                       <span className="font-mono text-[12px] text-ink-muted">{i.slug}</span>
                     </td>
+                    <td>{i.typed ?? '—'}</td>
                     <td>{i.parent ?? '—'}</td>
+                    <td>
+                      <div className="flex flex-wrap gap-1">
+                        {i.scope && (
+                          <Badge tone={i.scope === 'general' ? 'fresh' : 'soon'}>{i.scope}</Badge>
+                        )}
+                        {i.language && i.language !== 'en' && <Badge>{langName(i.language)}</Badge>}
+                        {!i.scope && (!i.language || i.language === 'en') && '—'}
+                      </div>
+                    </td>
                     <td>{i.household}</td>
                     <td className="tabular">{i.products}</td>
                     <td className="whitespace-nowrap">{formatTime(i.createdAt)}</td>
@@ -244,12 +263,15 @@ export function CatalogPage() {
                           onClick={() =>
                             promote.mutate(i.id, {
                               onSuccess: () =>
-                                toast({ title: `${i.name} is now global`, tone: 'success' }),
-                              onError: fail('Could not promote'),
+                                toast({
+                                  title: `${i.name} approved for all families`,
+                                  tone: 'success',
+                                }),
+                              onError: fail('Could not approve'),
                             })
                           }
                         >
-                          Make global
+                          Approve for all
                         </Button>
                         <MergeForm id={i.id} name={i.name} />
                         <Button

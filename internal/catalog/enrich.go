@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -309,9 +310,10 @@ var enrichSchema = json.RawMessage(`{
    "ref":{"type":"string"},
    "ingredient_slug":{"type":"string"},
    "new_ingredient":{"type":"object","additionalProperties":false,
-     "required":["name","plural","parent_slug","category_slug","aliases"],
+     "required":["name","plural","parent_slug","category_slug","aliases","scope","language"],
      "properties":{"name":{"type":"string"},"plural":{"type":"string"},"parent_slug":{"type":"string"},
-                   "category_slug":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}}}},
+                   "category_slug":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},
+                   "scope":{"type":"string"},"language":{"type":"string"}}},
    "extra_ingredient_slugs":{"type":"array","items":{"type":"string"}},
    "category_slug":{"type":"string"},
    "icon":{"type":"string"},
@@ -325,8 +327,9 @@ var enrichSchema = json.RawMessage(`{
 
 const enrichSystem = `You match grocery product names, as typed by a household in Canada, to canonical ingredients so recipes can find them.
 For each item return exactly one object with the item's "ref".
-- ingredient_slug: the slug of the single best ingredient. Choose from the item's candidates. Brands, stores, sizes and adjectives never matter: "Kirkland organic mandarins 2 lb" is mandarin. Prefer the most specific ingredient that is correct (greek-yogurt over yogurt), never a broader one when a specific one fits.
-- If no ingredient fits, leave ingredient_slug empty and fill new_ingredient (name, plural, a parent_slug that is an existing ingredient slug, category_slug, aliases). Otherwise leave new_ingredient.name empty.
+- ingredient_slug: the slug of the single best ingredient, from all_ingredient_slugs. An item's candidates are only the ingredients spelled most like it: often right for a plain name, often all wrong for a dish. Go by meaning. Brands, stores, sizes and adjectives never matter: "Kirkland organic mandarins 2 lb" is mandarin. Prefer the most specific ingredient that is correct (greek-yogurt over yogurt), never a broader one when a specific one fits.
+- You also grow the list. When you know what the item is and no ingredient is that thing, add it; do not settle for one that is merely close. Leave ingredient_slug empty and fill new_ingredient (name, plural, a parent_slug from all_ingredient_slugs or empty when nothing there is a broader kind of it, category_slug, aliases). Name it in English in its common generic form, without brand or size; for an item typed in another language put the typed name in aliases. scope: "general" when many households might buy it, "niche" when it is homemade, very local or only makes sense to one family. language: the ISO 639-1 code of the language the item was typed in (en, fr, fa). Otherwise leave new_ingredient.name, scope and language empty.
+- A prepared or frozen dish (samosas, corn dogs, spanakopita) is not its filling or its dough: when it has no ingredient of its own, make a new one under the closest kind of ready-made food, such as frozen-meals.
 - extra_ingredient_slugs: further ingredients a mix contains (e.g. stir-fry vegetables); usually empty.
 - category_slug and icon must come from the given lists; empty when unsure.
 - brand: the brand named in the text, else empty.
@@ -355,6 +358,9 @@ type newIngr struct {
 	ParentSlug   string   `json:"parent_slug"`
 	CategorySlug string   `json:"category_slug"`
 	Aliases      []string `json:"aliases"`
+	// Scope and Language only inform the admin's review.
+	Scope    string `json:"scope"`
+	Language string `json:"language"`
 }
 
 type shelfAnswer struct {
@@ -415,6 +421,10 @@ func (e *Enricher) callAndApply(ctx context.Context, items []pending, st *runSta
 	if err != nil {
 		return err
 	}
+	ings, err := e.ingredientSlugs(ctx)
+	if err != nil {
+		return err
+	}
 	type promptItem struct {
 		Ref        string   `json:"ref"`
 		Name       string   `json:"name"`
@@ -423,11 +433,12 @@ func (e *Enricher) callAndApply(ctx context.Context, items []pending, st *runSta
 		Candidates []string `json:"candidates"`
 	}
 	prompt := struct {
-		Items      []promptItem `json:"items"`
-		Categories []string     `json:"allowed_category_slugs"`
-		Icons      []string     `json:"allowed_icons"`
-		Units      []string     `json:"allowed_units"`
-	}{Categories: cats, Icons: sortedIcons(), Units: sortedUnits()}
+		Items       []promptItem `json:"items"`
+		Ingredients []string     `json:"all_ingredient_slugs"`
+		Categories  []string     `json:"allowed_category_slugs"`
+		Icons       []string     `json:"allowed_icons"`
+		Units       []string     `json:"allowed_units"`
+	}{Ingredients: ings, Categories: cats, Icons: sortedIcons(), Units: sortedUnits()}
 	for i, g := range groups {
 		ref := fmt.Sprintf("i%d", i+1)
 		for j := range g {
@@ -542,7 +553,18 @@ func sortedUnits() []string {
 }
 
 func (e *Enricher) categorySlugs(ctx context.Context) ([]string, error) {
-	rows, err := e.d.Pool.Query(ctx, `SELECT slug FROM category WHERE household_id IS NULL AND deleted_at IS NULL ORDER BY sort, slug`)
+	return e.slugs(ctx, `SELECT slug FROM category WHERE household_id IS NULL AND deleted_at IS NULL ORDER BY sort, slug`)
+}
+
+// ingredientSlugs lists the global ingredients. The trigram candidates only
+// know spelling, so a name like "Pigs in a blanket" needs the whole list.
+// Household ingredients are left out: no household data goes to the LLM.
+func (e *Enricher) ingredientSlugs(ctx context.Context) ([]string, error) {
+	return e.slugs(ctx, `SELECT slug FROM ingredient WHERE household_id IS NULL AND deleted_at IS NULL ORDER BY slug`)
+}
+
+func (e *Enricher) slugs(ctx context.Context, query string) ([]string, error) {
+	rows, err := e.d.Pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -566,6 +588,11 @@ var (
 	// errSkip: the product is gone, no longer pending or was chosen by the user.
 	errSkip = errors.New("product no longer needs enrichment")
 )
+
+// invalid is errInvalid with the reason the answer was thrown out.
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{errInvalid}, args...)...)
+}
 
 // failAttempt counts an invalid answer; the third one marks the product
 // failed (the rule result stands).
@@ -627,7 +654,7 @@ func (e *Enricher) applyOne(ctx context.Context, p pending, ans enrichItem) (app
 			return err
 		}
 		if v.ingredient == uuid.Nil {
-			if v.ingredient, err = e.createIngredient(ctx, tx, p.household, ans.NewIngredient, v); err != nil {
+			if v.ingredient, err = e.createIngredient(ctx, tx, p.household, name, ans.NewIngredient, v); err != nil {
 				return err
 			}
 		}
@@ -709,7 +736,7 @@ type validated struct {
 	extra        []uuid.UUID
 	category     uuid.UUID
 	categorySlug string
-	parent       uuid.UUID // of the new ingredient
+	parent       uuid.UUID // of the new ingredient; Nil: top level
 	parentCat    *uuid.UUID
 	shelf        []byte
 }
@@ -719,7 +746,7 @@ func ingredientIDBySlug(ctx context.Context, tx pgx.Tx, hh uuid.UUID, slug strin
 	err = tx.QueryRow(ctx, `SELECT id, category_id FROM ingredient WHERE slug = $1 AND deleted_at IS NULL
 		AND (household_id = $2 OR household_id IS NULL) ORDER BY household_id IS NULL LIMIT 1`, slug, hh).Scan(&id, &cat)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, nil, errInvalid
+		return uuid.Nil, nil, invalid("no ingredient called %q", slug)
 	}
 	return id, cat, err
 }
@@ -729,12 +756,12 @@ func ingredientIDBySlug(ctx context.Context, tx pgx.Tx, hh uuid.UUID, slug strin
 func (e *Enricher) validate(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ans enrichItem) (validated, error) {
 	var v validated
 	if ans.Confidence < 0 || ans.Confidence > 1 {
-		return v, errInvalid
+		return v, invalid("confidence %v is not between 0 and 1", ans.Confidence)
 	}
 	slug, ni := strings.TrimSpace(ans.IngredientSlug), ans.NewIngredient
 	switch {
 	case slug != "" && strings.TrimSpace(ni.Name) != "", slug == "" && strings.TrimSpace(ni.Name) == "":
-		return v, errInvalid // exactly one of the two
+		return v, invalid("needs either an ingredient or a new one")
 	case slug != "":
 		id, cat, err := ingredientIDBySlug(ctx, tx, hh, slug)
 		if err != nil {
@@ -744,16 +771,16 @@ func (e *Enricher) validate(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ans en
 	default:
 		name, ok := trimLen(ni.Name, 80)
 		if !ok || name == "" || utf8.RuneCountInString(ni.Plural) > 80 || len(ni.Aliases) > 10 {
-			return v, errInvalid
+			return v, invalid("the new ingredient's name, plural or aliases are too long")
 		}
-		if len(ni.ParentSlug) == 0 {
-			return v, errInvalid
+		// No broader kind is a valid answer; a made-up one is not.
+		if ps := strings.TrimSpace(ni.ParentSlug); ps != "" {
+			parent, pcat, err := ingredientIDBySlug(ctx, tx, hh, ps)
+			if err != nil {
+				return v, err
+			}
+			v.parent, v.parentCat = parent, pcat
 		}
-		parent, pcat, err := ingredientIDBySlug(ctx, tx, hh, strings.TrimSpace(ni.ParentSlug))
-		if err != nil {
-			return v, err
-		}
-		v.parent, v.parentCat = parent, pcat
 		// An ingredient of that name may already exist (a household's own, or
 		// another pass created it): use it instead of a duplicate.
 		if id, cat, err := ingredientIDBySlug(ctx, tx, hh, Slugify(name)); err == nil {
@@ -762,6 +789,7 @@ func (e *Enricher) validate(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ans en
 			return v, err
 		}
 		if ni.CategorySlug != "" {
+			var err error
 			if v.category, err = categoryIDBySlug(ctx, tx, hh, ni.CategorySlug); err != nil {
 				return v, err
 			}
@@ -769,7 +797,7 @@ func (e *Enricher) validate(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ans en
 	}
 	for _, s := range ans.ExtraIngredientSlugs {
 		if len(v.extra) >= 5 {
-			return v, errInvalid
+			return v, invalid("more than 5 extra ingredients")
 		}
 		id, _, err := ingredientIDBySlug(ctx, tx, hh, strings.TrimSpace(s))
 		if err != nil {
@@ -792,14 +820,14 @@ func (e *Enricher) validate(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ans en
 		v.category = *v.parentCat
 	}
 	if ans.Icon != "" && !IconExists(ans.Icon) {
-		return v, errInvalid
+		return v, invalid("no icon called %q", ans.Icon)
 	}
 	if _, ok := trimLen(ans.Brand, 100); !ok {
-		return v, errInvalid
+		return v, invalid("the brand is too long")
 	}
 	for _, d := range []int{ans.ShelfLife.Fridge, ans.ShelfLife.Freezer, ans.ShelfLife.Pantry, ans.ShelfLife.OpenedFridge} {
 		if d < 0 || d > 3650 {
-			return v, errInvalid
+			return v, invalid("a shelf life of %d days", d)
 		}
 	}
 	v.shelf = ans.ShelfLife.json()
@@ -811,13 +839,17 @@ func categoryIDBySlug(ctx context.Context, tx pgx.Tx, hh uuid.UUID, slug string)
 	err := tx.QueryRow(ctx, `SELECT id FROM category WHERE slug = $1 AND deleted_at IS NULL AND (household_id = $2 OR household_id IS NULL)
 		ORDER BY household_id IS NULL LIMIT 1`, slug, hh).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, errInvalid
+		return uuid.Nil, invalid("no category called %q", slug)
 	}
 	return id, err
 }
 
-// createIngredient adds a household ingredient with source llm.
-func (e *Enricher) createIngredient(ctx context.Context, tx pgx.Tx, hh uuid.UUID, ni newIngr, v validated) (uuid.UUID, error) {
+// langCode is a two or three letter language code.
+var langCode = regexp.MustCompile(`^[a-z]{2,3}$`)
+
+// createIngredient adds an ingredient with source llm for the product typed.
+// Only this household sees it until an admin approves it (Promote).
+func (e *Enricher) createIngredient(ctx context.Context, tx pgx.Tx, hh uuid.UUID, typed string, ni newIngr, v validated) (uuid.UUID, error) {
 	name, _ := trimLen(ni.Name, 80)
 	var plural *string
 	if p, ok := trimLen(ni.Plural, 80); ok && p != "" {
@@ -839,7 +871,20 @@ func (e *Enricher) createIngredient(ctx context.Context, tx pgx.Tx, hh uuid.UUID
 		}
 		var id uuid.UUID
 		err = tx.QueryRow(ctx, `INSERT INTO ingredient (household_id, slug, name, plural, parent_id, category_id, aliases, source)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'llm') RETURNING id`, hh, slug, name, plural, v.parent, nilUUID(v.category), aliases).Scan(&id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'llm') RETURNING id`, hh, slug, name, plural, nilUUID(v.parent), nilUUID(v.category), aliases).Scan(&id)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		// An odd scope or language is no reason to refuse the ingredient.
+		scope, lang := strings.ToLower(strings.TrimSpace(ni.Scope)), strings.ToLower(strings.TrimSpace(ni.Language))
+		if scope != "general" && scope != "niche" {
+			scope = ""
+		}
+		if !langCode.MatchString(lang) {
+			lang = ""
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO ingredient_review (ingredient_id, typed, scope, lang) VALUES ($1, $2, $3, $4)`,
+			id, typed, nullIfEmpty(scope), nullIfEmpty(lang))
 		return id, err
 	}
 	return uuid.Nil, errInvalid

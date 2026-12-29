@@ -435,6 +435,24 @@ test('an unsure LLM match asks, and Yes makes it the user match', async () => {
   await waitFor(() => expect(screen.queryByText(/Is this/)).not.toBeInTheDocument())
 })
 
+test('an item that never got a match says so instead of matching forever', async () => {
+  const user = userEvent.setup()
+  await openList()
+  await db.product.update('p-milk', {
+    name: 'Pigs in a blanket',
+    ingredientId: null,
+    matchSource: 'none',
+    matchConfidence: null,
+    enrichState: 'pending',
+  })
+  await user.type(await screen.findByLabelText('Item name'), 'pigs in a blanket{Enter}')
+  const row = await screen.findByRole('button', { name: /Pigs in a blanket/ })
+  expect(row).not.toHaveTextContent('Matching')
+  await user.click(row)
+  expect(await screen.findByText('No match')).toBeInTheDocument()
+  expect(screen.getByText(/Recipes will look for “Pigs in a blanket” by name/)).toBeInTheDocument()
+})
+
 test('a confident match asks nothing', async () => {
   const user = userEvent.setup()
   await openList()
