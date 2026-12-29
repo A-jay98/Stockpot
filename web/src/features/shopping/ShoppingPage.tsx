@@ -9,10 +9,11 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { Page } from '../../app/Page'
+import { db } from '../../offline/db'
 import { dispatch } from '../../offline/outbox'
 import type { Product, Store } from '../../offline/replica'
 import { Button, cn, Segmented, Sheet, SheetContent, toast } from '../../ui'
@@ -34,6 +35,7 @@ import { guessList, isCountUnit, listQty } from '../catalog/suggest'
 import { useMembers } from '../household/members'
 import { shoppersNow, shopperText, watchText } from '../household/presence'
 import { today as todayOf } from '../inventory/dates'
+import { placeContext } from '../inventory/place'
 import { freshness } from '../inventory/status'
 import { Tip } from '../onboarding'
 import { useMealPlanning } from '../plan/flag'
@@ -61,6 +63,7 @@ import { lastStore, storeOrder } from './mode/logic'
 import { ShoppingMode } from './mode/ShoppingMode'
 import { StorePicker } from './mode/StorePicker'
 import { PutAwaySheet } from './PutAwaySheet'
+import { needsSpot, putAwayRows } from './putAway'
 import { ScanToAdd } from './ScanToAdd'
 import { useAddToList } from './useAddToList'
 
@@ -82,6 +85,9 @@ export function ShoppingPage() {
   const [storeFilter, setStoreFilter] = useState<string | null>(null)
   const [editing, setEditing] = useState<Row | null>(null)
   const [putAway, setPutAway] = useState(false)
+  // Ticked outside shopping mode, with no usual spot: asked before it goes in.
+  const [asking, setAsking] = useState<Row | null>(null)
+  const putting = useRef(new Set<string>())
   const [managing, setManaging] = useState(false)
   const [scanning, setScanning] = useState(false)
   const addSheet = useAddSheet()
@@ -181,15 +187,58 @@ export function ShoppingPage() {
       extraIngredientIds: m.extras.map((i) => i.id),
     })
 
-  const toggle = (r: Row) =>
-    void (r.checkedAt
-      ? dispatch('shopping.item.uncheck', { id: r.id })
-      : dispatch('shopping.item.check', {
-          id: r.id,
-          ...(trip ? { tripId: trip.id } : {}),
-          ...(shopStore ? { storeId: shopStore } : {}),
-          ...productPick(r, products, uuidv7),
-        }))
+  const toggle = (r: Row) => {
+    if (r.checkedAt) void dispatch('shopping.item.uncheck', { id: r.id })
+    else if (!trip) {
+      // A double tap must not put it away twice (the second Undo would point at nothing).
+      if (putting.current.has(r.id)) return
+      putting.current.add(r.id)
+      void putAwayNow(r).finally(() => putting.current.delete(r.id))
+    } else
+      void dispatch('shopping.item.check', {
+        id: r.id,
+        tripId: trip.id,
+        ...(shopStore ? { storeId: shopStore } : {}),
+        ...productPick(r, products, uuidv7),
+      })
+  }
+  // Not on a shopping trip: a tick goes straight into the Kitchen, asking only for an unknown spot.
+  const putAwayNow = async (r: Row) => {
+    const places = await placeContext(db)
+    const product = r.product ?? productNamed(products, r.text)
+    if (needsSpot(product, places)) {
+      setAsking(r)
+      return
+    }
+    const [stockItemId] = await putAwayRows(
+      [r],
+      () => ({
+        locationId: '',
+        expiresOn: r.expiresOn ?? '',
+        noExpiry: false,
+        expiresAfterAll: false,
+      }),
+      products,
+      shopStore,
+    )
+    if (stockItemId) await putAwayToast(r, stockItemId)
+  }
+  const putAwayToast = async (r: Row, stockItemId: string) => {
+    const stocked = await db.stock_item.get(stockItemId)
+    const spot = stocked?.locationId ? await db.location.get(stocked.locationId) : undefined
+    toast({
+      title: `${r.title} put away in ${spot?.name ?? 'Kitchen'}`,
+      duration: 8000,
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          void (async () => {
+            await dispatch('shopping.item.take_back', { id: r.id, stockItemId })
+            await addAgain(r)
+          })(),
+      },
+    })
+  }
 
   const start = (storeId: string | null) => {
     setPicking(null)
@@ -236,34 +285,29 @@ export function ShoppingPage() {
     toast({
       title: `Removed ${r.title}`,
       tone: 'info',
-      action: {
-        label: 'Undo',
-        onClick: () =>
-          void dispatch('shopping.item.add', {
-            id: uuidv7(),
-            listId: r.listId,
-            text: r.text || r.title,
-            ...(r.productId ? { productId: r.productId } : {}),
-            qty: r.qty,
-            unit: r.unit,
-            sort: r.sort,
-            ...(r.recipeId ? { recipeId: r.recipeId } : {}),
-            ...(r.origin ? { origin: r.origin } : {}),
-            ...(r.originStockId ? { originStockId: r.originStockId } : {}),
-            ...(r.planKey
-              ? {
-                  planKey: r.planKey,
-                  planEntryIds: r.planEntryIds,
-                  planManaged: r.planManaged,
-                }
-              : {}),
-            ...(r.categoryId ? { categoryId: r.categoryId } : {}),
-            storeIds: r.storeIds,
-            ...(r.note ? { note: r.note } : {}),
-          }),
-      },
+      action: { label: 'Undo', onClick: () => void addAgain(r) },
     })
   }
+  // Puts a removed item back on its list as it was.
+  const addAgain = (r: Row) =>
+    dispatch('shopping.item.add', {
+      id: uuidv7(),
+      listId: r.listId,
+      text: r.text || r.title,
+      ...(r.productId ? { productId: r.productId } : {}),
+      qty: r.qty,
+      unit: r.unit,
+      sort: r.sort,
+      ...(r.recipeId ? { recipeId: r.recipeId } : {}),
+      ...(r.origin ? { origin: r.origin } : {}),
+      ...(r.originStockId ? { originStockId: r.originStockId } : {}),
+      ...(r.planKey
+        ? { planKey: r.planKey, planEntryIds: r.planEntryIds, planManaged: r.planManaged }
+        : {}),
+      ...(r.categoryId ? { categoryId: r.categoryId } : {}),
+      storeIds: r.storeIds,
+      ...(r.note ? { note: r.note } : {}),
+    })
 
   const amount = (r: Row) => {
     const a = listQty(r.qty, r.unit)
@@ -342,7 +386,7 @@ export function ShoppingPage() {
           open={swiped === r.id}
           onOpenChange={(o) => setSwiped(o ? r.id : null)}
           start={{
-            label: done ? 'Back to list' : 'In cart',
+            label: done ? 'Back to list' : trip ? 'In cart' : 'Got it',
             icon: done ? <Undo2 aria-hidden /> : <Check aria-hidden />,
             tone: 'bg-brand text-on-brand',
             onAction: () => toggle(r),
@@ -717,6 +761,17 @@ export function ShoppingPage() {
           storeId={storeFilter}
         />
       )}
+      <PutAwaySheet
+        open={asking !== null}
+        onOpenChange={(o) => !o && setAsking(null)}
+        rows={asking ? [asking] : []}
+        products={products}
+        locations={locations}
+        storeId={shopStore}
+        title={`Where does ${asking?.title ?? 'it'} go?`}
+        description="We'll remember it next time. Close to leave it on the list."
+        onDone={([id]) => asking && id && void putAwayToast(asking, id)}
+      />
       {finishSheet}
       {storePicker}
       <ScanToAdd

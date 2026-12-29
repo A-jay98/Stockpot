@@ -12,6 +12,7 @@ export function hitPick(hit: Hit): PickedItem {
     ...(hit.ingredientId ? { ingredientId: hit.ingredientId } : {}),
     ...(hit.categoryId ? { categoryId: hit.categoryId } : {}),
     name: hit.name,
+    ...(hit.asTyped ? { asTyped: true } : {}),
     storeIds: [],
   }
 }

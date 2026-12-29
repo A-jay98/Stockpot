@@ -14,6 +14,10 @@ type Props = {
   locations: Location[]
   /** The store being shopped at (the active filter), so purchases teach the right store. */
   storeId?: string | null
+  /** Heading and hint, when not the whole cart ("Where does it go?"). */
+  title?: string
+  description?: string
+  onDone?: (stockItemIds: string[]) => void
 }
 
 /**
@@ -23,7 +27,17 @@ type Props = {
  * store; things that don't expire (detergent) start as "No expiry". Leaving the date empty lets
  * the server estimate it from the food's shelf life.
  */
-export function PutAwaySheet({ open, onOpenChange, rows, products, locations, storeId }: Props) {
+export function PutAwaySheet({
+  open,
+  onOpenChange,
+  rows,
+  products,
+  locations,
+  storeId,
+  title,
+  description,
+  onDone,
+}: Props) {
   const [loc, setLoc] = useState<Record<string, string>>({})
   const [expiry, setExpiry] = useState<Record<string, string>>({})
   const [keeps, setKeeps] = useState<Record<string, boolean>>({})
@@ -36,7 +50,7 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
     keeps[r.id] ?? (!r.expiresOn && !!r.product && !!keepers?.has(r.product.id))
 
   const confirm = async () => {
-    await putAwayRows(
+    const ids = await putAwayRows(
       rows,
       (r) => {
         const none = keepsOf(r)
@@ -53,13 +67,16 @@ export function PutAwaySheet({ open, onOpenChange, rows, products, locations, st
       storeId,
     )
     onOpenChange(false)
+    onDone?.(ids)
   }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        title={`Move ${rows.length} to inventory`}
-        description="Pick where each goes. Expiry is guessed from the food unless you set it."
+        title={title ?? `Move ${rows.length} to inventory`}
+        description={
+          description ?? 'Pick where each goes. Expiry is guessed from the food unless you set it.'
+        }
         footer={
           <Button block onClick={confirm} disabled={rows.length === 0 || !places || !keepers}>
             Add to inventory

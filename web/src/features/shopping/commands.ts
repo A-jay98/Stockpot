@@ -282,6 +282,9 @@ registerReducer('shopping.item.uncheck', async (db, p) => {
     })
 })
 
+// The item itself is added again by the caller; here only what the tick put away goes.
+registerReducer('shopping.item.take_back', (db, p) => db.stock_item.delete(p.stockItemId))
+
 registerReducer('shopping.item.clear_checked', async (db, p) => {
   await db.shopping_item
     .where('listId')

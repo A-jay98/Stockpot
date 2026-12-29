@@ -61,14 +61,19 @@ export const sameName = (name: string) =>
 
 /**
  * The household product typed text names: the same name (brand-less first, as the server
- * picks), else a brand-less one that differs only by case, accents or a plural.
+ * picks), else a brand-less one that differs only by case, accents or a plural. With `asTyped`
+ * (the user chose a new item) only the same name counts.
  */
-export function productNamed(products: Product[], text: string): Product | undefined {
+export function productNamed(
+  products: Product[],
+  text: string,
+  asTyped = false,
+): Product | undefined {
   const exact = text.trim().toLowerCase()
   const byAge = (a: Product, b: Product) =>
     Number(a.brand !== null) - Number(b.brand !== null) || a.createdAt.localeCompare(b.createdAt)
   const same = products.filter((p) => p.name.trim().toLowerCase() === exact).sort(byAge)
-  if (same[0]) return same[0]
+  if (same[0] || asTyped) return same[0]
   const key = sameName(text)
   return products.filter((p) => !p.brand && sameName(p.name) === key).sort(byAge)[0]
 }

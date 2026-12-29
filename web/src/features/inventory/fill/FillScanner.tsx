@@ -147,7 +147,12 @@ export function FillScanner({ stepTitle, scans, onAdd, onUndo, onClose, onTypeIn
               context="inventory"
               autoFocus
               onPick={(it) =>
-                setNamed({ productId: it.productId, name: it.name, ingredientId: it.ingredientId })
+                setNamed({
+                  productId: it.productId,
+                  name: it.name,
+                  ingredientId: it.ingredientId,
+                  asTyped: it.asTyped,
+                })
               }
             />
             <Button

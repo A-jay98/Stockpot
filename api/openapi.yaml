@@ -4704,6 +4704,7 @@ components:
         - $ref: "#/components/schemas/CmdShoppingItemReorder"
         - $ref: "#/components/schemas/CmdShoppingItemCheck"
         - $ref: "#/components/schemas/CmdShoppingItemUncheck"
+        - $ref: "#/components/schemas/CmdShoppingItemTakeBack"
         - $ref: "#/components/schemas/CmdShoppingItemClearChecked"
         - $ref: "#/components/schemas/CmdShoppingTripStart"
         - $ref: "#/components/schemas/CmdShoppingTripFinish"
@@ -4784,6 +4785,7 @@ components:
           shopping.item.reorder: "#/components/schemas/CmdShoppingItemReorder"
           shopping.item.check: "#/components/schemas/CmdShoppingItemCheck"
           shopping.item.uncheck: "#/components/schemas/CmdShoppingItemUncheck"
+          shopping.item.take_back: "#/components/schemas/CmdShoppingItemTakeBack"
           shopping.item.clear_checked: "#/components/schemas/CmdShoppingItemClearChecked"
           shopping.trip.start: "#/components/schemas/CmdShoppingTripStart"
           shopping.trip.finish: "#/components/schemas/CmdShoppingTripFinish"
@@ -6216,6 +6218,32 @@ components:
           required: [id]
           properties:
             id:
+              type: string
+              format: uuid
+    CmdShoppingItemTakeBack:
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [shopping.item.take_back]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          description: "Undo of a tick that put the item away: removes that stock item (unless it was used, moved or changed since) and forgets the purchase. The item may already be off the list; the client adds it again itself."
+          required: [id, stockItemId]
+          properties:
+            id:
+              type: string
+              format: uuid
+            stockItemId:
               type: string
               format: uuid
     CmdShoppingItemClearChecked:

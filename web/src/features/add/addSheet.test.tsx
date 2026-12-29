@@ -245,3 +245,73 @@ test('paste to Kitchen: the same new thing twice makes one product', async () =>
   expect(b?.newProduct).toBeUndefined()
   expect(b?.productId).toBe(a?.newProduct?.id)
 })
+
+// Regression: "Pig in a blanket" was learned by mistake, and adding "Pigs in a blanket" as a new
+// item kept coming out under the old name.
+const pig: Product = { ...toothpaste, id: 'p-pig', name: 'Pig in a blanket' }
+const PIGS = 'Pigs in a blanket'
+
+async function addAsNew(user: ReturnType<typeof userEvent.setup>, sheet: HTMLElement) {
+  await user.type(within(sheet).getByRole('textbox', { name: 'Item name' }), PIGS)
+  await user.click(await within(sheet).findByRole('button', { name: /New item, exactly as typed/ }))
+}
+
+test('“New item” keeps the typed name, though a product differs only by a plural', async () => {
+  const user = userEvent.setup()
+  await db.product.put(pig)
+  const sheet = await openSheet(user)
+  await addAsNew(user, sheet)
+  await waitFor(async () => expect(await sent()).toEqual([['shopping.item.add', PIGS]]))
+  const [row] = await db.outbox.toArray()
+  const { productId } = (row?.payload ?? {}) as { productId: string }
+  expect(productId).not.toBe('p-pig')
+  expect((await db.product.get(productId))?.name).toBe(PIGS)
+  expect((await db.product.get('p-pig'))?.name).toBe('Pig in a blanket')
+  await onlyAdds()
+})
+
+test('“New item” keeps the typed name in the Kitchen too', async () => {
+  const user = userEvent.setup()
+  await db.product.put(pig)
+  const sheet = await openSheet(user, '/kitchen')
+  await addAsNew(user, sheet)
+  await waitFor(async () => expect(await db.outbox.count()).toBe(1))
+  const [row] = await db.outbox.toArray()
+  expect(row?.payload).toMatchObject({ newProduct: { name: PIGS } })
+  expect(row?.payload).not.toHaveProperty('productId')
+})
+
+test('the same new item twice asks first; Add anyway reuses it under the typed name', async () => {
+  const user = userEvent.setup()
+  await db.product.put(pig)
+  const sheet = await openSheet(user)
+  await addAsNew(user, sheet)
+  await waitFor(async () => expect(await db.shopping_item.count()).toBe(1))
+  // Typed in full again: the product made the first time is offered by its own name.
+  await user.type(within(sheet).getByRole('textbox', { name: 'Item name' }), PIGS)
+  await user.click(await within(sheet).findByRole('button', { name: /^Pigs in a blanket/ }))
+  expect((await screen.findAllByText(`${PIGS} is already on the list`)).length).toBeGreaterThan(0)
+  expect(await db.shopping_item.count()).toBe(1)
+  fireEvent.click(screen.getByText('Add anyway'))
+  await waitFor(async () => expect(await db.shopping_item.count()).toBe(2))
+  const items = await db.shopping_item.toArray()
+  expect(items.map((i) => i.text)).toEqual([PIGS, PIGS])
+  expect(new Set(items.map((i) => i.productId)).size).toBe(1)
+  expect(items[0]?.productId).not.toBe('p-pig')
+})
+
+test('paste a list: a new line keeps its own name next to a plural-alike product', async () => {
+  const user = userEvent.setup()
+  await db.product.put(pig)
+  const sheet = await openSheet(user)
+  await user.click(within(sheet).getByRole('button', { name: 'Paste a list' }))
+  const pasteSheet = await screen.findByRole('dialog', { name: 'Paste a list' })
+  await user.type(within(pasteSheet).getByRole('textbox'), PIGS)
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Review 1 item' }))
+  // A plural apart is offered as a match, which can be switched to a new item.
+  await user.click(within(pasteSheet).getByRole('button', { name: /as a new item/ }))
+  await user.click(within(pasteSheet).getByRole('button', { name: 'Add 1 to List' }))
+  await waitFor(async () => expect(await sent()).toEqual([['shopping.item.add', PIGS]]))
+  const [row] = await db.outbox.toArray()
+  expect(row?.payload).not.toMatchObject({ productId: 'p-pig' })
+})
