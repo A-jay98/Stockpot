@@ -874,6 +874,56 @@ paths:
                 $ref: "#/components/schemas/RecipeIdeas"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/meals/key-items:
+    post:
+      operationId: suggestMealKeyItems
+      summary: Suggest what to buy for a meal
+      description: |
+        One LLM call (feature meals_key_items, cached 30 days) from the meal
+        name alone. At most 6 main things, no assumed staples. Nothing is
+        saved. 503 llm_unavailable means add them by hand.
+      tags: [meals]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MealKeyItemsRequest"
+      responses:
+        "200":
+          description: The suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealKeyItemSuggestions"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/meals/recipes:
+    post:
+      operationId: draftMealRecipes
+      summary: Write recipe drafts for a meal
+      description: |
+        One LLM call (feature meals_recipes, cached 1 day): 2 different
+        versions of the meal, or 1 draft of the description. Nothing is saved.
+        503 llm_unavailable means write it by hand.
+      tags: [meals]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MealRecipesRequest"
+      responses:
+        "200":
+          description: The drafts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealRecipeDrafts"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/recipes/staples:
     get:
       operationId: getRecipeStaples
@@ -3176,6 +3226,78 @@ components:
           type: string
           maxLength: 200
           description: Free text for the model, e.g. "vegetarian, under 30 minutes".
+    MealKeyItemsRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    MealKeyItemSuggestion:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        ingredientId:
+          type: string
+          format: uuid
+    MealKeyItemSuggestions:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MealKeyItemSuggestion"
+    MealRecipesRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        keyItems:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            maxLength: 120
+        description:
+          type: string
+          maxLength: 2000
+    MealRecipeDraft:
+      type: object
+      required: [title, subtitle, ingredients, steps]
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        servings:
+          type: integer
+        totalMinutes:
+          type: integer
+        ingredients:
+          type: array
+          items:
+            type: string
+        steps:
+          type: array
+          items:
+            type: string
+    MealRecipeDrafts:
+      type: object
+      required: [recipes]
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MealRecipeDraft"
     RecipeIdeas:
       type: object
       required: [recipeIds]
@@ -6525,6 +6647,11 @@ components:
               items:
                 type: string
                 pattern: '^[0-9a-f]{64}$'
+            mealId:
+              type: string
+              format: uuid
+              nullable: true
+              description: The meal that gets the recipe, if it has none when the import finishes.
             batchId:
               type: string
               format: uuid

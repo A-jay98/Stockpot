@@ -70,6 +70,7 @@ registerReducer(
       recipeId: null,
       attempts: 0,
       detectedLang: null,
+      mealId: p.mealId ?? null,
     } as RecipeImport)
   },
   { targets: (p) => [p.id], blobs: (p) => p.blobRefs ?? [] },
@@ -100,7 +101,7 @@ registerReducer('recipe.import.cancel', async (database, p) => {
 })
 
 /** Queue one import per link (a bulk import shares a batch id). Returns the import ids. */
-export async function importLinks(links: string[]): Promise<string[]> {
+export async function importLinks(links: string[], mealId?: string): Promise<string[]> {
   const batchId = links.length > 1 ? v7() : null
   const ids: string[] = []
   for (const input of links.slice(0, MAX_BATCH)) {
@@ -111,24 +112,30 @@ export async function importLinks(links: string[]): Promise<string[]> {
       kind: isInstagram(input) ? 'instagram' : 'url',
       input,
       batchId,
+      mealId,
     })
   }
   return ids
 }
 
-export async function importText(text: string): Promise<string> {
+export async function importText(text: string, mealId?: string): Promise<string> {
   const id = v7()
-  await dispatch('recipe.import.create', { id, kind: 'text', input: text.trim() })
+  await dispatch('recipe.import.create', { id, kind: 'text', input: text.trim(), mealId })
   return id
 }
 
-export async function importPhotos(blobRefs: string[], note?: string): Promise<string> {
+export async function importPhotos(
+  blobRefs: string[],
+  note?: string,
+  mealId?: string,
+): Promise<string> {
   const id = v7()
   await dispatch('recipe.import.create', {
     id,
     kind: 'photo',
     blobRefs: blobRefs.slice(0, 4),
     input: note?.trim() || null,
+    mealId,
   })
   return id
 }

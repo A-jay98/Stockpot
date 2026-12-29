@@ -9,7 +9,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { Page } from '../../app/Page'
@@ -136,7 +136,15 @@ export function ShoppingPage() {
     [products, stats, stock, allItems],
   )
 
-  const addToList = useAddToList({ listId: list?.id, storeId: shopStore })
+  // On the List the filtered store wins, even with a trip open in the background.
+  const addStore = trip && !browsing ? trip.storeId : (storeFilter ?? trip?.storeId ?? null)
+  const addToList = useAddToList({ listId: list?.id, storeId: addStore })
+  // The + sheet adds to the same list and store.
+  const { setListView } = addSheet
+  useEffect(() => {
+    setListView({ listId: list?.id, storeId: addStore })
+    return () => setListView(null)
+  }, [setListView, list?.id, addStore])
   const add = (picked: PickedItem) => addToList(picked)
 
   // A new household's quick picks: what it usually buys once it has history, else the basics.

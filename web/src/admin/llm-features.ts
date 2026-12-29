@@ -65,6 +65,17 @@ export const llmFeatures: { name: string; what: string; withoutAI: string }[] = 
     withoutAI: 'Saved recipes are still ranked by what you have; import or add one.',
   },
   {
+    name: 'meals_key_items',
+    what: 'Meal plan → "Suggest key items": the main things to buy for a typed meal (30-day cache).',
+    withoutAI: 'Add the key items yourself.',
+  },
+  {
+    name: 'meals_recipes',
+    what: 'Meal plan → "Find one" and "Describe it": recipe drafts for a typed meal, checked before saving.',
+    withoutAI:
+      'Matching recipes still show; a description goes into the notes of a new recipe you write.',
+  },
+  {
     name: 'capture_receipt',
     what: 'Reads receipt photos (vision model): items, sizes, prices, store and date.',
     withoutAI: 'OCR + rules, unmatched lines left for you.',

@@ -14,10 +14,15 @@ export type AddSheetRequest = {
 
 export type AddSheetState = { open: boolean; target: AddTarget; mode: AddMode }
 
+/** What the List page is showing: adds to the List go to this list and filtered store. */
+export type ListView = { listId?: string; storeId?: string | null }
+
 export type AddSheetApi = {
   open: (req?: AddSheetRequest) => void
   close: () => void
   state: AddSheetState
+  /** The List page says what it shows while it is on screen (null when it leaves). */
+  setListView: (view: ListView | null) => void
 }
 
 export const AddSheetContext = createContext<AddSheetApi | null>(null)
