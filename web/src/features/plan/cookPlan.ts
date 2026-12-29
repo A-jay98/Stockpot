@@ -11,18 +11,19 @@ import { resolveEntry } from './logic/world'
 const AHEAD = 7
 
 /**
- * The entry a cook of this recipe is for: the one asked for, else the recipe's first uncooked one
- * from today on.
+ * The entry a cook of this recipe is for: the one asked for, else the recipe's first one from
+ * today on. Never one that is cooked already or has since been swapped for something else.
  */
 export async function plannedEntry(
   recipeId: string,
   asked: string | null,
   now = new Date(),
 ): Promise<PlanEntry | undefined> {
-  if (asked) return db.plan_entry.get(asked)
   const t = today(now)
   const [entries, sessions, meals] = await Promise.all([
-    db.plan_entry.where('date').between(t, addDays(t, AHEAD), true, true).toArray(),
+    asked
+      ? db.plan_entry.where('id').equals(asked).toArray()
+      : db.plan_entry.where('date').between(t, addDays(t, AHEAD), true, true).toArray(),
     db.cook_session.toArray(),
     db.meal.toArray(),
   ])
@@ -68,8 +69,9 @@ export async function plannedLeftovers(
     db.stock_item.toArray(),
     db.location.toArray(),
   ])
-  // A cook moved to today takes its leftovers with it; one saved a day late stays where it was.
-  const moved = on > entry.date || on === today(now) ? on : entry.date
+  // Cooked after its day, the leftovers count from then. A caller that moves the entry says so
+  // with its date.
+  const moved = on > entry.date ? on : entry.date
   const plan = entries.map((e) => (e.id === entry.id ? { ...e, date: moved } : e))
   const horizon = Math.max(0, daysBetween(today(now), moved)) + AHEAD
   const d = derive(plan, sessions, stock, locations, now, horizon)

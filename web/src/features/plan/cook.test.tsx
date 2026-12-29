@@ -8,6 +8,7 @@ import type { Product, StockItem } from '../../offline/replica'
 import { adminMe, renderApp } from '../../test-utils'
 import { addDays, today } from '../inventory/dates'
 import { ateIt, portionsToEat } from './ateIt'
+import { plannedEntry } from './cookPlan'
 import { AteItButton } from './slots/AteItButton'
 import '../cook/commands'
 import './commands'
@@ -169,4 +170,13 @@ test('cooking a meal planned later counts as that dinner and moves it to today',
   await waitFor(async () => expect(await payloads('recipe.cook')).toHaveLength(1))
   expect((await payloads('recipe.cook'))[0]).toMatchObject({ planEntryId: 'e', portionsMade: 4 })
   expect((await db.plan_entry.get('e'))?.date).toBe(today())
+})
+
+test('a stale plan link is ignored once that entry is cooked or swapped', async () => {
+  await entry('e', today())
+  expect(await plannedEntry('r', 'e')).toBeUndefined()
+  await db.meal.update('m', { recipeId: 'r' })
+  expect((await plannedEntry('r', 'e'))?.id).toBe('e')
+  await db.cook_session.put({ ...base('c'), planEntryId: 'e', undoneAt: null } as never)
+  expect(await plannedEntry('r', 'e')).toBeUndefined()
 })

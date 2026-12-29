@@ -186,7 +186,12 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
   const later = !!planned && !params.get('plan') && planned.date > today()
   const link = planned && (!later || counts) ? planned : undefined
   const on = cookedOn(params.get('on'))
-  const leftovers = useLiveQuery(() => (link ? plannedLeftovers(link, on) : undefined), [link, on])
+  // Cooked early: the planned dinner moves to today, if today's is free.
+  const leftovers = useLiveQuery(async () => {
+    if (!link) return undefined
+    const moves = later && (await slotFree(today(), link.slot))
+    return plannedLeftovers(moves ? { ...link, date: today() } : link, on)
+  }, [link, later, on])
   const [chosen, setMade] = useState<number | null>(
     Number.isInteger(wanted) && wanted >= 1 && wanted <= 100 ? wanted : null,
   )
@@ -288,7 +293,6 @@ function CookSheet({ data, back }: { data: CookData; back: ReactNode }) {
     }
     let movedFrom: PlanEntry | undefined
     try {
-      // Cooked early: the planned dinner happened today, if today's is free.
       if (later && link && (await slotFree(today(), link.slot))) {
         movedFrom = link
         await dispatch('plan.entry.move', { id: link.id, date: today(), slot: link.slot })

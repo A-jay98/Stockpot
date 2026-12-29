@@ -30,7 +30,6 @@ type Key = { item: MealKeyItem; stock: StockItem; regular: boolean }
 type Data = {
   entry: PlanEntry
   meal: Meal
-  recipeId: string | undefined
   cooked: boolean
   keys: Key[]
   locations: Location[]
@@ -38,10 +37,13 @@ type Data = {
   leftover: Product | undefined
 }
 
-async function load(entryId: string, on: string): Promise<(Data & { on: string }) | null> {
+type Loaded = (Data & { on: string }) | { recipeId: string; entry: PlanEntry; on: string }
+
+async function load(entryId: string, on: string): Promise<Loaded | null> {
   const entry = await db.plan_entry.get(entryId)
   if (entry?.kind !== 'cook') return null
   const { meal, recipe } = await entryRecipe(entry)
+  if (recipe) return { recipeId: recipe.id, entry, on }
   if (!meal) return null
   const [stock, products, ingredients, stats, locations, lists, sessions] = await Promise.all([
     db.stock_item.toArray(),
@@ -89,7 +91,6 @@ async function load(entryId: string, on: string): Promise<(Data & { on: string }
     on,
     entry,
     meal,
-    recipeId: recipe?.id,
     cooked: cookedEntries(sessions).has(entry.id),
     keys,
     locations: locations.sort((a, b) => a.sort - b.sort),
@@ -120,7 +121,7 @@ export function LightCookPage() {
   if (data === undefined) return <Page title="I cooked this" actions={back} />
   if (data === null) return note("This meal isn't planned any more.")
   // A recipe was attached: cook from its ingredients instead.
-  if (data.recipeId)
+  if ('recipeId' in data)
     return (
       <Navigate
         replace
