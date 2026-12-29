@@ -172,3 +172,24 @@ export async function swapEntry(e: PlanEntry, to: Extract<What, { kind: 'cook' }
       await dispatch('plan.entry.update', { id: e.id, keyState: e.keyState })
   })
 }
+
+/** "Use plan": the suggested cooks at once, with one Undo. */
+export async function addPlan(
+  entries: ({
+    date: string
+    slot: PlanSlot
+    title: string
+    span: number
+    people: number
+  } & ({ mealId: string } | { recipeId: string }))[],
+) {
+  const ids: string[] = []
+  for (const e of entries) {
+    const id = v7()
+    ids.push(id)
+    await dispatch('plan.entry.add', { id, kind: 'cook', ...e })
+  }
+  say('Plan saved.', async () => {
+    for (const id of ids) await dispatch('plan.entry.remove', { id })
+  })
+}

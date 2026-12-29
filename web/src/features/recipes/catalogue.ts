@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { normalize, SCORE_PREFIX, SCORE_TYPO, tokenScore, words } from '../catalog/suggest/text'
@@ -7,12 +7,13 @@ export type CatalogueItem = components['schemas']['DiscoverCatalogueItem']
 export type CatalogueSort = 'kitchen' | 'az'
 
 /** Every recipe from the free sources ("All recipes"): REST, online only, filtered on the device. */
-export function useCatalogue() {
-  return useQuery({
-    queryKey: ['discover', 'all'],
-    queryFn: () => unwrap(api.GET('/v1/discover/all')).then((r) => r.recipes),
-  })
+const catalogueQuery = {
+  queryKey: ['discover', 'all'],
+  queryFn: () => unwrap(api.GET('/v1/discover/all')).then((r) => r.recipes),
 }
+export const useCatalogue = () => useQuery(catalogueQuery)
+/** The same list outside a component, from the cache when it is there. */
+export const loadCatalogue = (qc: QueryClient) => qc.ensureQueryData(catalogueQuery)
 
 export type IndexedItem = { r: CatalogueItem; name: string[]; ingredients: string[] }
 
