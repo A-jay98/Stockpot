@@ -148,8 +148,9 @@ export class Pantry {
     const all = this.matches(want)
     let items = all.filter(good)
     // The nearer match is used up or expires first: a broader one still serves ("chicken").
-    if (!items.length && all.length && want.ingredient_id)
-      items = matchingItems(want.ingredient_id, this.ix.live.filter(good), this.w)
+    const id = want.ingredient_id
+    if (!items.length && all.length && id && this.w.ingredients.get(id)?.parentId)
+      items = matchingItems(id, this.ix.live.filter(good), this.w)
     return { items, late: items.length === 0 && all.some(some) }
   }
 
