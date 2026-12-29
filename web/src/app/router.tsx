@@ -14,6 +14,9 @@ import { ItemDetailPage } from '../features/inventory/ItemDetailPage'
 import { MorePage } from '../features/more/MorePage'
 import { NotificationSettingsPage } from '../features/notifications/NotificationSettingsPage'
 import { WhatsNewPage } from '../features/onboarding'
+import { PlanGate } from '../features/plan/PlanGate'
+import { PlanPage } from '../features/plan/PlanPage'
+import { LightCookPage } from '../features/plan/slots/LightCookPage'
 import { CommunityPage, PublicRecipePage } from '../features/recipes/CommunityPages'
 import { CookHomePage } from '../features/recipes/CookHomePage'
 import { DiscoverPage, DiscoverRecipePage } from '../features/recipes/DiscoverPages'
@@ -71,6 +74,13 @@ export const routes: RouteObject[] = [
           { path: 'kitchen/fill', Component: FillKitchenPage },
           { path: 'kitchen/:id', Component: ItemDetailPage },
           { path: 'cook', Component: CookHomePage },
+          {
+            Component: PlanGate,
+            children: [
+              { path: 'cook/plan', Component: PlanPage },
+              { path: 'cook/plan/:entryId/cook', Component: LightCookPage },
+            ],
+          },
           { path: 'cook/recipes', Component: RecipesPage },
           { path: 'cook/import', Component: ImportPage },
           { path: 'cook/cooked', Component: CookedLatelyPage },

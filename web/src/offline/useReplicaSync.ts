@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect } from 'react'
 import '../features/catalog/commands' // registers reducers for every command type
+import '../features/plan/commands'
 import { db } from './db'
 import { adoptHousehold, startSyncEngine } from './sync'
 

@@ -140,8 +140,9 @@ func identityProblem(err error) (status int, code, detail string, ok bool) {
 
 // --- conversions -----------------------------------------------------------------
 
-func toMe(m identity.Me) Me {
+func (s *Server) toMe(m identity.Me) Me {
 	out := Me{User: toUser(m.UserDetail), Households: toMemberships(m.Households), MaxPeople: m.MaxPeople}
+	out.MealPlanning = s.mealPlanning != nil && s.mealPlanning()
 	if m.ActiveHouseholdID != uuid.Nil {
 		id := m.ActiveHouseholdID
 		out.ActiveHouseholdId = &id
@@ -276,7 +277,7 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	if err != nil {
 		return nil, err
 	}
-	return GetMe200JSONResponse(toMe(me)), nil
+	return GetMe200JSONResponse(s.toMe(me)), nil
 }
 
 // StartFamily serves startFamily.
@@ -286,7 +287,7 @@ func (s *Server) StartFamily(ctx context.Context, req StartFamilyRequestObject) 
 		return nil, err
 	}
 	markRequest(ctx, identity.PrincipalFrom(ctx))
-	return StartFamily201JSONResponse(toMe(me)), nil
+	return StartFamily201JSONResponse(s.toMe(me)), nil
 }
 
 // SwitchHousehold serves switchHousehold.
@@ -296,7 +297,7 @@ func (s *Server) SwitchHousehold(ctx context.Context, req SwitchHouseholdRequest
 		return nil, err
 	}
 	markRequest(ctx, identity.PrincipalFrom(ctx))
-	return SwitchHousehold200JSONResponse(toMe(me)), nil
+	return SwitchHousehold200JSONResponse(s.toMe(me)), nil
 }
 
 // ListMySessions serves listMySessions.
@@ -394,7 +395,7 @@ func (s *Server) JoinWithInvite(ctx context.Context, req JoinWithInviteRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return JoinWithInvite200JSONResponse(toMe(me)), nil
+	return JoinWithInvite200JSONResponse(s.toMe(me)), nil
 }
 
 // --- admin: users ----------------------------------------------------------------------------
