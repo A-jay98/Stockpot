@@ -116,6 +116,13 @@ type ItemCheck struct {
 	Inventory *InventoryMove `json:"inventory"`
 }
 
+// ItemTakeBack is shopping.item.take_back: undo of a tick that put the item
+// away. The item may be off the list already.
+type ItemTakeBack struct {
+	ID          uuid.UUID `json:"id"`
+	StockItemID uuid.UUID `json:"stockItemId"`
+}
+
 // ListClear is shopping.item.clear_checked.
 type ListClear struct {
 	ListID uuid.UUID `json:"listId"`
@@ -134,6 +141,7 @@ func Register(r *commands.Registry, res catalog.Resolver) {
 	commands.Register(r, "shopping.item.reorder", h.itemReorder)
 	commands.Register(r, "shopping.item.check", h.itemCheck)
 	commands.Register(r, "shopping.item.uncheck", h.itemUncheck)
+	commands.Register(r, "shopping.item.take_back", h.itemTakeBack)
 	commands.Register(r, "shopping.item.clear_checked", h.clearChecked)
 	commands.Register(r, "shopping.trip.start", h.tripStart)
 	commands.Register(r, "shopping.trip.finish", h.tripFinish)
@@ -516,6 +524,26 @@ func (h *handlers) itemUncheck(ctx context.Context, tx pgx.Tx, p IDPayload) erro
 		return commands.Invalid("the item is already in inventory")
 	}
 	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET checked_at = NULL, checked_by = NULL, trip_id = NULL, expires_on = NULL WHERE id = $1`, p.ID); err != nil {
+		return err
+	}
+	return ForgetPurchase(ctx, tx, hh, p.ID)
+}
+
+// itemTakeBack is idempotent, and a no-op when the stock item was used since.
+func (h *handlers) itemTakeBack(ctx context.Context, tx pgx.Tx, p ItemTakeBack) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	ok, err := exists(ctx, tx, `SELECT 1 FROM shopping_item WHERE id = $1 AND household_id = $2 AND stock_item_id = $3`, p.ID, hh, p.StockItemID)
+	if err != nil || !ok {
+		return err
+	}
+	removed, err := inventory.UndoAdd(ctx, tx, hh, p.StockItemID, uuid.New())
+	if err != nil || !removed {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET stock_item_id = NULL, checked_at = NULL, checked_by = NULL WHERE id = $1`, p.ID); err != nil {
 		return err
 	}
 	return ForgetPurchase(ctx, tx, hh, p.ID)

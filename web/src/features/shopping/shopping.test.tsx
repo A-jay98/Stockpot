@@ -193,7 +193,7 @@ test('an empty list offers the usual ones: an overdue item goes on with its usua
   )
 })
 
-test('ticking items offers to move them to inventory', async () => {
+test('a tick puts the item straight into the kitchen, and Undo takes it back', async () => {
   const user = userEvent.setup()
   renderApp('/')
   await waitFor(async () =>
@@ -202,18 +202,13 @@ test('ticking items offers to move them to inventory', async () => {
   await seed()
   await user.type(await screen.findByLabelText('Item name'), 'milk{Enter}')
   await user.click(await screen.findByRole('checkbox', { name: 'Check Milk' }))
-  await user.click(await screen.findByRole('button', { name: 'Put away 1' }))
-  await user.click(await screen.findByRole('button', { name: 'Add to inventory' }))
   await waitFor(async () =>
     expect((await db.outbox.toArray()).map((r) => r.type)).toEqual([
       'shopping.item.add',
       'shopping.item.check',
-      'shopping.item.check',
       'shopping.item.delete',
     ]),
   )
-  const put = (await db.outbox.toArray())[2]?.payload as { inventory: { locationId: string } }
-  expect(put.inventory.locationId).toBe('loc-fridge')
   await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument())
   // Offline, the stock item exists locally at once, so nothing vanishes before the next sync.
   const stock = await db.stock_item.toArray()
@@ -223,6 +218,10 @@ test('ticking items offers to move them to inventory', async () => {
     locationId: 'loc-fridge',
     source: 'shopping',
   })
+  expect(screen.getByText('Milk put away in Fridge')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('checkbox', { name: 'Check Milk' })).not.toBeChecked()
+  expect(await db.stock_item.count()).toBe(0)
 })
 
 test('a typed-in item gets a product when added, offline too', async () => {
@@ -232,10 +231,12 @@ test('a typed-in item gets a product when added, offline too', async () => {
     expect((await db.meta.get('sync.household'))?.value).toBe(adminMe.activeHouseholdId),
   )
   await seed()
+  await db.location.put({ ...base, id: 'loc-pantry', name: 'Pantry', kind: 'pantry', sort: 3 })
   await user.type(await screen.findByLabelText('Item name'), 'Quince{Enter}')
   await user.click(await screen.findByRole('checkbox', { name: 'Check Quince' }))
-  await user.click(await screen.findByRole('button', { name: 'Put away 1' }))
-  await user.click(await screen.findByRole('button', { name: 'Add to inventory' }))
+  // Nothing says where quince goes, so it asks before putting it away.
+  const ask = await screen.findByRole('dialog', { name: 'Where does Quince go?' })
+  await user.click(within(ask).getByRole('button', { name: 'Add to inventory' }))
   await waitFor(async () => expect(await db.stock_item.count()).toBe(1))
   const add = (await db.outbox.toArray())[0]?.payload as { productId: string }
   // The add proposes the product id; the server creates it under that id.
@@ -624,10 +625,12 @@ test('put-away starts where things usually go, and detergent has no expiry', asy
     })
   await p('p-rice', 'برنج', { ingredientId: 'i-rice' })
   await p('p-tide', 'Tide', { categoryId: 'cat-household' })
+  // Already in the cart (ticked while shopping), waiting to be put away.
   for (const name of ['برنج', 'Tide']) {
     await user.type(await screen.findByLabelText('Item name'), `${name}{Enter}`)
-    await user.click(await screen.findByRole('checkbox', { name: `Check ${name}` }))
+    await screen.findByRole('checkbox', { name: `Check ${name}` })
   }
+  await db.shopping_item.toCollection().modify({ checkedAt: base.createdAt })
   await user.click(await screen.findByRole('button', { name: 'Put away 2' }))
   // No "other" spot in this household: household goods fall back to the pantry.
   await waitFor(() =>

@@ -139,6 +139,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-29-tick-puts-away',
+    title: 'Cross it off and it’s put away',
+    body: 'Ticking an item on the List without starting a shopping trip now moves it straight into the Kitchen. You’re only asked where it goes if Stockpot doesn’t know, and Undo takes it back.',
+    link: { to: '/', label: 'Open the List' },
+  },
+  {
     id: '2026-12-23-recipe-format',
     title: 'Discover recipes look like yours',
     body: 'Recipes in Discover and All recipes now show ingredient icons and amounts you can scale before saving. Portions, time and better matches are filled in over the next days, also on ones you saved and didn’t change.',

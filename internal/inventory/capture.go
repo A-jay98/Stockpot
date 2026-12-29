@@ -129,6 +129,39 @@ func UndoCaptureItem(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID 
 	})
 }
 
+// UndoAdd takes back an item a shopping tick put away, unless anything
+// happened to it since (any event besides its add). It reports whether the
+// item was removed.
+func UndoAdd(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID) (bool, error) {
+	var (
+		loc      *uuid.UUID
+		qty      *string
+		portions *int
+	)
+	err := tx.QueryRow(ctx, `SELECT location_id, quantity::text, portions FROM stock_item
+		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, item, hh).Scan(&loc, &qty, &portions)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var touched bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_event WHERE stock_item_id = $1 AND kind <> 'add')`, item).Scan(&touched); err != nil {
+		return false, err
+	}
+	if touched {
+		return false, nil
+	}
+	if err := finish(ctx, tx, item); err != nil {
+		return false, err
+	}
+	// "capture_undo": an undone add, so it is neither waste nor restorable.
+	return true, writeEvent(ctx, tx, hh, event{
+		ID: eventID, Item: item, Kind: "discard", Delta: delta(true, qty, portions), From: loc, Reason: ptr("capture_undo"),
+	})
+}
+
 // CorrectAmount gives an item the amount a receipt says it was bought in (a
 // shopping trip's item put away before its receipt was read: "was × 2" →
 // "3 lb"). Only an exact-amount item nobody has used, moved or changed since
