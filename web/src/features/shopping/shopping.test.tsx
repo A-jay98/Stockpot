@@ -570,6 +570,28 @@ test('with a store filter on, added items go to that store unless one is typed',
   expect(sent.map((p) => p.storeIds)).toEqual([['store-wm'], ['store-wm'], ['store-costco']])
 })
 
+test('with a store filter on, the + sheet and paste list add to that store too', async () => {
+  const user = userEvent.setup()
+  await openList()
+  await db.store.put({ ...base, id: 'store-wm', name: 'Walmart', sort: 2, color: null })
+  const filter = await screen.findByRole('group', { name: 'Store filter' })
+  await user.click(await within(filter).findByRole('button', { name: /Walmart/ }))
+  const tabs = screen.getByRole('navigation', { name: 'Tabs' })
+  await user.click(within(tabs).getByRole('button', { name: 'Add to List' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Add' })
+  await user.type(within(sheet).getByLabelText('Item name'), 'Quince{Enter}')
+  await user.click(within(sheet).getByRole('button', { name: 'Paste a list' }))
+  const paste = await screen.findByRole('dialog', { name: 'Paste a list' })
+  await user.type(within(paste).getByRole('textbox'), 'kumquats')
+  await user.click(within(paste).getByRole('button', { name: 'Review 1 item' }))
+  await user.click(within(paste).getByRole('button', { name: 'Add 1 to List' }))
+  await waitFor(async () => expect(await sent('shopping.item.add')).toHaveLength(2))
+  const stores = (await sent('shopping.item.add')).map(
+    (p) => (p as { storeIds?: string[] }).storeIds,
+  )
+  expect(stores).toEqual([['store-wm'], ['store-wm']])
+})
+
 test('put-away starts where things usually go, and detergent has no expiry', async () => {
   const user = userEvent.setup()
   renderApp('/')

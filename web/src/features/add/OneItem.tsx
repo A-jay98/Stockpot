@@ -14,13 +14,14 @@ import { useShoppingItems, useShoppingLists } from '../shopping/hooks'
 import { toRows } from '../shopping/items'
 import { ScanToAdd } from '../shopping/ScanToAdd'
 import { useAddToList } from '../shopping/useAddToList'
-import { type AddTarget, targetName } from './context'
+import { type AddTarget, type ListView, targetName } from './context'
 import { ItemAutocomplete } from './ItemAutocomplete'
 import { boughtLately, oftenBought } from './quick'
 import { useAddToKitchen } from './useAddToKitchen'
 
 type Props = {
   target: AddTarget
+  listView: ListView | null
   /** Names added since the sheet opened, newest last. */
   added: string[]
   onAdded: (name: string) => void
@@ -35,15 +36,15 @@ type Props = {
  * quick adds while the field is empty, and the other ways in. A suggestion adds that product by
  * its own name; Enter adds exactly what was typed. Nothing here writes an alias.
  */
-export function OneItem({ target, added, onAdded, onPaste, onLeave }: Props) {
+export function OneItem({ target, listView, added, onAdded, onPaste, onLeave }: Props) {
   const navigate = useNavigate()
   const voice = useVoiceAvailable()
   const lists = useShoppingLists()
-  const listItems = useShoppingItems(lists[0]?.id)
+  const listItems = useShoppingItems(listView?.listId ?? lists[0]?.id)
   const products = useProducts()
   const stats = useProductStats()
   const icons = useIconLookup()
-  const addToList = useAddToList()
+  const addToList = useAddToList(listView ?? {})
   const addToKitchen = useAddToKitchen()
   const [query, setQuery] = useState('')
   // Dictation of one item fills the field: a new key remounts it with that text.
