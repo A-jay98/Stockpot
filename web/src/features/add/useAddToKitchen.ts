@@ -47,7 +47,7 @@ export function useAddToKitchen(placeContext?: PlaceContext): AddToKitchen {
     if (!places?.locations.length) return
     const product: Product | undefined = picked.productId
       ? byId.get(picked.productId)
-      : (productNamed(products, picked.name) ??
+      : (productNamed(products, picked.name, picked.asTyped) ??
         // The household already has this ingredient under another name: use that product.
         (picked.ingredientId
           ? products.find((x) => !x.brand && x.ingredientId === picked.ingredientId)

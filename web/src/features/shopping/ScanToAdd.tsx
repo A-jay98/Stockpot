@@ -131,7 +131,12 @@ function ScanResult({ state, hit, rows, onName, onAdd, onSkip }: ResultProps) {
             context="shopping"
             autoFocus
             onPick={(it) =>
-              onName({ productId: it.productId, name: it.name, ingredientId: it.ingredientId })
+              onName({
+                productId: it.productId,
+                name: it.name,
+                ingredientId: it.ingredientId,
+                asTyped: it.asTyped,
+              })
             }
           />
         </div>

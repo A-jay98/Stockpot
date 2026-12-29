@@ -533,6 +533,29 @@ func deref(s *string) string {
 	return *s
 }
 
+// The client proposes a new id when the user chose "New item": a product that differs
+// only by a plural, even one for the same ingredient, must not take its place.
+func TestAddAsNewKeepsItsOwnName(t *testing.T) {
+	e := newEnv(t)
+	old := uuid.New()
+	e.mustDo(t, "catalog.product.create", map[string]any{"id": old, "name": "Mandarin"})
+	want := uuid.New()
+	item := e.addItem(t, map[string]any{"text": "Mandarins", "productId": want})
+	again := e.addItem(t, map[string]any{"text": "mandarins", "productId": uuid.New()})
+	for _, id := range []uuid.UUID{item, again} {
+		var got uuid.UUID
+		if err := e.pool.QueryRow(t.Context(), `SELECT product_id FROM shopping_item WHERE id = $1`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("item product = %s, want the new %s (old %s)", got, want, old)
+		}
+	}
+	if ids := e.productByName(t, "Mandarin"); len(ids) != 1 || ids[0] != old {
+		t.Fatalf("old product = %v", ids)
+	}
+}
+
 func TestAddFillsTheBuyUnit(t *testing.T) {
 	e := newEnv(t)
 	item := func(id uuid.UUID) (qty, unit *string) {
