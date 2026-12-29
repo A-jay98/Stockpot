@@ -452,5 +452,13 @@
       ],
       "want": false
     }
+    ,
+    {
+      "name": "frozen leftovers of a meal",
+      "entry": { "kind": "cook", "date": "2026-03-12" },
+      "lines": [{ "name": "chicken", "ingredient": "chicken" }],
+      "stock": [{ "name": "chicken", "ingredient": "chicken", "freezer": true, "leftover": true }],
+      "want": false
+    }
   ]
 }

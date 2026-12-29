@@ -2662,7 +2662,7 @@ components:
           format: uuid
         kind:
           type: string
-          enum: [expiry_digest]
+          enum: [expiry_digest, plan_thaw]
         title:
           type: string
         body:
@@ -2671,7 +2671,7 @@ components:
         payload:
           type: object
           additionalProperties: true
-          description: Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists).
+          description: Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists; for `plan_thaw`, `entryId`, `date` and `names`).
         createdAt:
           type: string
           format: date-time
@@ -2699,7 +2699,7 @@ components:
             format: uuid
     NotificationPreferences:
       type: object
-      required: [digestTime, leadDays, lowAlerts]
+      required: [digestTime, leadDays, lowAlerts, thawAlerts]
       properties:
         digestTime:
           type: string
@@ -2713,6 +2713,9 @@ components:
         lowAlerts:
           type: boolean
           description: Include running-low items in the digest (once per low episode, never while on the shopping list).
+        thawAlerts:
+          type: boolean
+          description: Remind to take planned meat or fish out of the freezer the day before.
     NotificationPreferencesUpdate:
       type: object
       properties:
@@ -2724,6 +2727,8 @@ components:
           minimum: 0
           maximum: 30
         lowAlerts:
+          type: boolean
+        thawAlerts:
           type: boolean
     BarcodeLookup:
       type: object
