@@ -432,6 +432,32 @@ type LlmCall struct {
 	Error       *string
 }
 
+type LlmLog struct {
+	ID          int64
+	Time        time.Time
+	Feature     string
+	Ask         string
+	Status      string
+	Problem     bool
+	Provider    *string
+	Model       *string
+	Cached      bool
+	Background  bool
+	UserID      *uuid.UUID
+	HouseholdID *uuid.UUID
+	RequestID   *string
+	LatencyMs   int32
+	TokensIn    int32
+	TokensOut   int32
+	Error       *string
+	Reply       *string
+	Notes       []byte
+	Names       []byte
+	Attempts    []byte
+	Request     []byte
+	Raw         []byte
+}
+
 type Location struct {
 	ID          uuid.UUID
 	HouseholdID uuid.UUID

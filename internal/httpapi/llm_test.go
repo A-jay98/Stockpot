@@ -18,6 +18,7 @@ type fakeGateway struct {
 	status  llm.Status
 	testErr error
 	keys    map[string]string
+	query   llm.LogQuery
 }
 
 func (f *fakeGateway) Status(context.Context) (llm.Status, error) { return f.status, nil }
@@ -40,6 +41,28 @@ func (f *fakeGateway) SetAPIKey(_ context.Context, id, key string) error {
 	}
 	f.keys[id] = key
 	return nil
+}
+
+func (f *fakeGateway) Log(_ context.Context, q llm.LogQuery) ([]llm.LogEntry, bool, error) {
+	f.query = q
+	return []llm.LogEntry{f.entry()}, true, nil
+}
+
+func (f *fakeGateway) LogEntry(_ context.Context, id int64) (llm.LogEntry, error) {
+	if id != 7 {
+		return llm.LogEntry{}, llm.ErrLogNotFound
+	}
+	e := f.entry()
+	e.Request = &llm.LogRequest{Messages: []llm.LogMessage{{Role: llm.RoleUser, Text: "hi", Images: []string{"ref"}}}, Schema: json.RawMessage(`{"type":"object"}`)}
+	e.Raw = []llm.LogBody{{Request: "sent", Response: "got"}}
+	return e, nil
+}
+
+func (f *fakeGateway) entry() llm.LogEntry {
+	return llm.LogEntry{
+		ID: 7, Time: time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC), Feature: "catalog_enrich", Ask: "Which?", Status: llm.LogOK, Problem: true,
+		Names: map[string]string{"i1": "Milk"}, Notes: []llm.LogNote{{Text: "Milk: not used"}}, Attempts: []llm.LogAttempt{{Provider: "gemini", Status: "ok"}},
+	}
 }
 
 type allowAll struct{}
@@ -165,5 +188,39 @@ func TestLLMProblem(t *testing.T) {
 	}
 	if _, ok := LLMProblem(t.Context(), llm.ErrInvalidRequest); ok {
 		t.Error("invalid request mapped to llm_unavailable")
+	}
+}
+
+func TestLLMLog(t *testing.T) {
+	gw := &fakeGateway{}
+	h := llmHandler(t, gw, allowAll{})
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, llmRequest(t, http.MethodGet, path, ""))
+		return rec
+	}
+
+	rec := get("/api/v1/admin/llm/log?q=pigs&deep=true&problems=true&feature=catalog_enrich&before=9")
+	var page LLMLogPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%d %s %v", rec.Code, rec.Body, err)
+	}
+	if want := (llm.LogQuery{Text: "pigs", Deep: true, Problems: true, Feature: "catalog_enrich", BeforeID: 9, Limit: 30}); gw.query != want {
+		t.Fatalf("query = %+v", gw.query)
+	}
+	if len(page.Items) != 1 || page.Items[0].Names["i1"] != "Milk" || page.NextBefore == nil || *page.NextBefore != 7 {
+		t.Fatalf("page = %+v", page)
+	}
+
+	rec = get("/api/v1/admin/llm/log/7")
+	var d LLMLogDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%d %s %v", rec.Code, rec.Body, err)
+	}
+	if d.Messages[0].Images != 1 || *d.Bodies[0].Response != "got" || d.Schema == nil {
+		t.Fatalf("detail = %+v", d)
+	}
+	if rec = get("/api/v1/admin/llm/log/8"); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing entry: %d", rec.Code)
 	}
 }

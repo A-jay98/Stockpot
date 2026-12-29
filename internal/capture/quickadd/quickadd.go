@@ -239,7 +239,15 @@ func (s *Service) ask(ctx context.Context, hh uuid.UUID, lines []string, idx []i
 	slices.Sort(slugs)
 	slugs = slices.Compact(slugs)
 	body, _ := json.Marshal(prompt) // plain data
+	names := map[string]string{}    // by ref, for the LLM log
+	question := make([]string, 0, len(prompt.Items))
+	for _, it := range prompt.Items {
+		names[it.Ref] = it.Text
+		question = append(question, it.Text)
+	}
 	resp, err := s.LLM.Complete(ctx, llm.Request{
+		Ask:     "What are these typed items?\n" + strings.Join(question, "\n"),
+		Names:   names,
 		Feature: FeatureText, Schema: textSchema(slugs, cats), SchemaName: "capture_text", MaxTokens: 200 + 80*len(idx),
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: textSystem}, {Role: llm.RoleUser, Text: string(body)}},
 	})
@@ -261,15 +269,18 @@ func (s *Service) ask(ctx context.Context, hh uuid.UUID, lines []string, idx []i
 		ref := "l" + strconv.Itoa(i+1)
 		a, ok := byRef[ref]
 		if !ok || a.NotFood {
+			resp.Log.Note(ctx, llm.LogNote{Text: names[ref] + ": left for the person to name (not food, or not answered)"})
 			continue
 		}
 		g, err := s.guess(ctx, i, a, allowed[ref], cats)
 		if err != nil {
 			return nil, err
 		}
-		if g != nil {
-			out = append(out, *g)
+		if g == nil {
+			resp.Log.Note(ctx, llm.LogNote{Text: names[ref] + ": left for the person to name, nothing usable in the answer"})
+			continue
 		}
+		out = append(out, *g)
 	}
 	return out, nil
 }
@@ -374,6 +385,7 @@ func (s *Service) Transcribe(ctx context.Context, contentType string, audio []by
 		ext = "m4a"
 	}
 	t, err := s.LLM.Transcribe(ctx, llm.TranscribeRequest{
+		Ask:     "Write down this dictated list",
 		Feature: FeatureTranscribe, Audio: audio, Filename: "dictation." + ext, MIME: mime, Language: "en",
 		Prompt: "A grocery list: 2 L milk, a dozen eggs, 1 kg chicken thighs use by Friday, cilantro, a bag of frozen dumplings.",
 	})

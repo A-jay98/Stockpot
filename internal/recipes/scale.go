@@ -143,6 +143,7 @@ func (a *Assistant) ScaleTips(ctx context.Context, hh uuid.UUID, in ScaleTipsInp
 	}{title, servings, f, in.Servings, orig, scaled, stepTexts})
 
 	resp, err := a.LLM.Complete(ctx, llm.Request{
+		Ask:     fmt.Sprintf("What should change when cooking %s at %g× the amounts?", title, f),
 		Feature: FeatureScaleTips, Schema: scaleSchema, SchemaName: "recipes_scale", MaxTokens: 900,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: scaleSystem}, {Role: llm.RoleUser, Text: string(prompt)}},
 	})

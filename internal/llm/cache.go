@@ -139,7 +139,8 @@ func (c *compiledSchema) validate(text string) (json.RawMessage, error) {
 // sweepBatch is how many rows one retention DELETE removes.
 const sweepBatch = 5000
 
-// Sweepers prune llm_call (per retention.llm_call_days) and expired
+// Sweepers prune llm_call (per retention.llm_call_days), llm_log (per
+// retention.llm_log_days) and expired
 // llm_cache entries in the daily retention job.
 func Sweepers(pool *pgxpool.Pool) []jobs.Sweeper {
 	q := dbq.New(pool)
@@ -150,6 +151,16 @@ func Sweepers(pool *pgxpool.Pool) []jobs.Sweeper {
 			Sweep: func(ctx context.Context, before time.Time) (int64, error) {
 				return jobs.SweepInBatches(ctx, sweepBatch, func(ctx context.Context) (int64, error) {
 					return q.DeleteLLMCallsBefore(ctx, dbq.DeleteLLMCallsBeforeParams{Before: before, BatchSize: sweepBatch})
+				})
+			},
+		},
+		{
+			Name: "llm_log",
+			Days: SettingLogDays,
+			Sweep: func(ctx context.Context, before time.Time) (int64, error) {
+				return jobs.SweepInBatches(ctx, sweepBatch, func(ctx context.Context) (int64, error) {
+					tag, err := pool.Exec(ctx, `DELETE FROM llm_log WHERE id IN (SELECT id FROM llm_log WHERE time < $1 ORDER BY id LIMIT $2)`, before, sweepBatch)
+					return tag.RowsAffected(), err
 				})
 			},
 		},

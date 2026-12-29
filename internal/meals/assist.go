@@ -98,7 +98,7 @@ func (a *Assistant) KeyItems(ctx context.Context, hh uuid.UUID, name string) ([]
 	var reply struct {
 		Items []string `json:"items"`
 	}
-	resp, err := a.complete(ctx, FeatureKeyItems, keyItemsSchema, keyItemsSystem, prompt, 300, &reply)
+	resp, err := a.complete(ctx, FeatureKeyItems, fmt.Sprintf("What do we need to buy to make %q?", name), keyItemsSchema, keyItemsSystem, prompt, 300, &reply)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +199,11 @@ func (a *Assistant) Recipes(ctx context.Context, hh uuid.UUID, name string, keyI
 			Steps        []string `json:"steps"`
 		} `json:"recipes"`
 	}
-	resp, err := a.complete(ctx, FeatureRecipes, recipesSchema, recipesSystem, prompt, 3000, &reply)
+	question := fmt.Sprintf("Write recipes for %q", name)
+	if description != "" {
+		question = fmt.Sprintf("Write a recipe for %q as we make it:\n%s", name, description)
+	}
+	resp, err := a.complete(ctx, FeatureRecipes, question, recipesSchema, recipesSystem, prompt, 3000, &reply)
 	if err != nil {
 		return nil, err
 	}
@@ -231,9 +235,9 @@ func (a *Assistant) Recipes(ctx context.Context, hh uuid.UUID, name string, keyI
 	return out, err
 }
 
-func (a *Assistant) complete(ctx context.Context, f llm.Feature, schema json.RawMessage, system string, prompt []byte, maxTokens int, reply any) (llm.Response, error) {
+func (a *Assistant) complete(ctx context.Context, f llm.Feature, ask string, schema json.RawMessage, system string, prompt []byte, maxTokens int, reply any) (llm.Response, error) {
 	resp, err := a.LLM.Complete(ctx, llm.Request{
-		Feature: f, Schema: schema, SchemaName: f.Name, MaxTokens: maxTokens,
+		Ask: ask, Feature: f, Schema: schema, SchemaName: f.Name, MaxTokens: maxTokens,
 		Messages: []llm.Message{{Role: llm.RoleSystem, Text: system}, {Role: llm.RoleUser, Text: string(prompt)}},
 	})
 	if err != nil {

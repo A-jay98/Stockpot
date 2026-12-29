@@ -8,7 +8,8 @@ const outcomeTone: Record<string, BadgeProps['tone']> = {
   error: 'expired',
 }
 
-function Block({ label, text }: { label: string; text: string }) {
+/** A long text behind a fold. */
+export function Block({ label, text }: { label: string; text: string }) {
   return (
     <details className="rounded-md bg-surface-2">
       <summary className="cursor-pointer px-3 py-1.5 text-[13px] text-ink-muted">

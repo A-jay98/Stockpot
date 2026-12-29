@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -131,6 +132,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 	if err != nil {
 		return llm.Response{}, fmt.Errorf("openaicompat: encode request: %w", err)
 	}
+	llm.LogWire(ctx, c.loggable(req, body), nil)
 	if c.cfg.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.cfg.Timeout)
@@ -156,6 +158,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	llm.LogWire(ctx, nil, []byte(redact(string(raw), c.cfg.APIKey)))
 	latency := time.Since(start)
 	if err != nil {
 		return llm.Response{}, &llm.ProviderError{Err: llm.ErrUpstream, Status: resp.StatusCode, Message: "reading response: " + err.Error()}
@@ -185,7 +188,23 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 	return out, nil
 }
 
+// loggable is body, the encoded req, with each image replaced by its size.
+func (c *Client) loggable(req llm.Request, body []byte) []byte {
+	if !req.NeedsVision() {
+		return body
+	}
+	b, err := json.Marshal(c.build(req, func(d []byte) string { return fmt.Sprintf("(%d bytes)", len(d)) }))
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
 func (c *Client) buildRequest(req llm.Request) chatRequest {
+	return c.build(req, base64.StdEncoding.EncodeToString)
+}
+
+func (c *Client) build(req llm.Request, encode func(image []byte) string) chatRequest {
 	cr := chatRequest{Model: c.cfg.Model, MaxTokens: req.MaxTokens, Temperature: req.Temperature}
 	msgs := req.Messages
 	if req.Schema != nil {
@@ -213,7 +232,7 @@ func (c *Client) buildRequest(req llm.Request) chatRequest {
 				parts = append(parts, contentPart{Type: "text", Text: m.Text})
 			}
 			for _, img := range m.Images {
-				url := "data:" + img.MIME + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
+				url := "data:" + img.MIME + ";base64," + encode(img.Data)
 				parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURL{URL: url}})
 			}
 			cm.Content = parts
@@ -330,6 +349,11 @@ func (c *Client) Transcribe(ctx context.Context, model string, req llm.Transcrib
 			return llm.Transcription{}, fmt.Errorf("openaicompat: encode request: %w", err)
 		}
 	}
+	sent := map[string]string{"file": fmt.Sprintf("(%s %s, %d bytes)", req.MIME, req.Filename, len(req.Audio))}
+	maps.Copy(sent, fields)
+	if b, err := json.Marshal(sent); err == nil {
+		llm.LogWire(ctx, b, nil)
+	}
 	h := make(textproto.MIMEHeader)
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, req.Filename))
 	h.Set("Content-Type", req.MIME)
@@ -368,6 +392,7 @@ func (c *Client) Transcribe(ctx context.Context, model string, req llm.Transcrib
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	llm.LogWire(ctx, nil, []byte(redact(string(raw), c.cfg.APIKey)))
 	out := llm.Transcription{Provider: c.cfg.ID, Model: model, Latency: time.Since(start)}
 	if err != nil {
 		return out, &llm.ProviderError{Err: llm.ErrUpstream, Status: resp.StatusCode, Message: "reading response: " + err.Error()}
