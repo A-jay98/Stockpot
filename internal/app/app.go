@@ -45,6 +45,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/llm/openaicompat"
 	"github.com/a-jay98/stockpot/internal/logging"
 	"github.com/a-jay98/stockpot/internal/media"
+	"github.com/a-jay98/stockpot/internal/plan"
 	"github.com/a-jay98/stockpot/internal/recipes"
 	"github.com/a-jay98/stockpot/internal/recipes/chat"
 	"github.com/a-jay98/stockpot/internal/recipes/discover"
@@ -179,6 +180,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	recipeCmds := recipes.Register(cmdRegistry, resolve.Resolver{})
 	recipeCmds.OnChatVersion = chat.MarkSaved
 	cook.Register(cmdRegistry)
+	plan.Register(cmdRegistry)
 	photos := media.New(pool, blobs)
 	// The fetcher must not reach this server, including through the home
 	// router's WAN IP (looked up, plus any the admin lists).
@@ -316,27 +318,28 @@ func Serve(ctx context.Context, cfg config.Config) error {
 
 	handler, err := httpapi.NewHandler(
 		httpapi.NewServer(httpapi.Deps{
-			Checks:    map[string]httpapi.Pinger{"database": pool, "schema": schema},
-			Admin:     adminSvc,
-			Identity:  ident,
-			LLM:       gateway,
-			Commands:  commands.NewService(pool, cmdRegistry),
-			Sync:      syncStore,
-			Backups:   backups,
-			Enrich:    enricher,
-			Matcher:   catalog.Matcher{Pool: pool, Res: resolve.Resolver{}},
-			Alerts:    alertSvc,
-			FoodRules: inventory.NewRuleService(pool),
-			Recipes:   &recipes.Assistant{Pool: pool, LLM: gateway, W: recipeCmds.W},
-			Public:    &recipes.Public{Pool: pool},
-			Discover:  discovery,
-			Reports:   reportSvc,
-			Chat:      &chat.Service{Pool: pool, LLM: gateway},
-			Blobs:     photos,
-			Imports:   imports,
-			Barcodes:  barcodes,
-			QuickAdd:  &quickadd.Service{Pool: pool, Settings: store, LLM: gateway},
-			Receipts:  receipts,
+			Checks:       map[string]httpapi.Pinger{"database": pool, "schema": schema},
+			Admin:        adminSvc,
+			Identity:     ident,
+			LLM:          gateway,
+			Commands:     commands.NewService(pool, cmdRegistry),
+			Sync:         syncStore,
+			Backups:      backups,
+			Enrich:       enricher,
+			Matcher:      catalog.Matcher{Pool: pool, Res: resolve.Resolver{}},
+			Alerts:       alertSvc,
+			FoodRules:    inventory.NewRuleService(pool),
+			Recipes:      &recipes.Assistant{Pool: pool, LLM: gateway, W: recipeCmds.W},
+			Public:       &recipes.Public{Pool: pool},
+			Discover:     discovery,
+			Reports:      reportSvc,
+			Chat:         &chat.Service{Pool: pool, LLM: gateway},
+			Blobs:        photos,
+			Imports:      imports,
+			Barcodes:     barcodes,
+			QuickAdd:     &quickadd.Service{Pool: pool, Settings: store, LLM: gateway},
+			Receipts:     receipts,
+			MealPlanning: func() bool { return plan.FlagMealPlanning.Get(store) },
 		}),
 		httpapi.Options{
 			PublicURL:  cfg.PublicURL,
