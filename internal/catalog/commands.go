@@ -35,6 +35,9 @@ type ProductFields struct {
 	Package             Opt[string]      `json:"package"`
 	DefaultLocationKind Opt[string]      `json:"defaultLocationKind"`
 	Note                Opt[string]      `json:"note"`
+	// PriceApart keeps the product out of the price history it would share
+	// with other products of its ingredient.
+	PriceApart Opt[bool] `json:"priceApart"`
 }
 
 // ProductCreate is catalog.product.create.
@@ -290,6 +293,9 @@ func (s *setter) productCols(f *ProductFields) {
 	optStr(s, "package", f.Package)
 	optStr(s, "default_location_kind", f.DefaultLocationKind)
 	optStr(s, "note", f.Note)
+	if f.PriceApart.Set {
+		s.add("price_apart", "", f.PriceApart.Value != nil && *f.PriceApart.Value)
+	}
 }
 
 func uniqueViolation(err error) bool {

@@ -74,6 +74,7 @@ export type TipId =
   | 'tip.recipes.all'
   | 'tip.plan.week'
   | 'tip.receipts.review'
+  | 'tip.item.prices'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -133,6 +134,11 @@ export const tips: Record<TipId, TipDef> = {
     title: 'Receipts are for prices',
     body: 'Saving one keeps its prices and photo. Your List and Kitchen only change where you say so.',
   },
+  'tip.item.prices': {
+    added: '2026-12-30',
+    title: 'Prices come from your receipts',
+    body: 'All brands of the same food are compared together. Money off is already taken off. Tap a price if something was read wrong.',
+  },
   'tip.recipes.community': {
     added: '2026-12-13',
     title: 'Recipes from everyone',
@@ -150,6 +156,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2026-12-30-see-prices',
+    title: 'See what an item costs over time',
+    body: 'Open an item and tap Last bought. Its prices from every receipt are there, compared by weight or piece across brands and pack sizes, with the last price at each store. Tap a price to fix it.',
+    link: { to: '/receipts', label: 'Open Receipts' },
+  },
   {
     id: '2026-12-30-restocked',
     title: 'Buying more clears “running low”',

@@ -277,7 +277,7 @@ describe('purchases', () => {
   const l = (id: string, captureId: string, state: CaptureLine['state'], cents: number) =>
     line(id, 1, { captureId, state, priceCents: cents, productId: 'p-milk' })
   const list = purchases(
-    'p-milk',
+    ['p-milk'],
     [
       l('1', 'old', 'added', 500),
       l('2', 'new', 'recorded', 549),
@@ -503,5 +503,57 @@ describe('screens', () => {
     expect(screen.getByRole('region', { name: 'Prices paid' })).toHaveTextContent('$5.99 each')
     await user.click(within(last).getByRole('button', { name: 'Open receipt photo 1' }))
     expect(await screen.findByRole('dialog', { name: 'Receipt photo' })).toBeInTheDocument()
+  })
+
+  test('an item compares brands and stores, and a price can be fixed or split off', async () => {
+    const user = userEvent.setup()
+    const at = (id: string, purchasedAt: string, storeText: string) =>
+      capture(id, { status: 'committed', committedAt: T, purchasedAt, storeText })
+    await db.capture.bulkPut([
+      at('r1', '2026-10-05T17:00:00Z', 'NO FRILLS'),
+      at('r2', '2026-11-10T17:00:00Z', 'COSTCO'),
+      at('r3', '2026-12-12T17:00:00Z', 'NO FRILLS'),
+    ])
+    const paid = (id: string, captureId: string, n: number, cents: number, extra = {}) =>
+      line(id, n, {
+        captureId,
+        priceCents: cents,
+        state: 'recorded',
+        productId: 'p-butter',
+        qty: '454',
+        unit: 'g',
+        ...extra,
+      })
+    await db.product.put({ ...salted, brand: 'Kirkland' })
+    await db.capture_line.bulkPut([
+      paid('a', 'r1', 1, 599),
+      paid('b', 'r2', 1, 1089, { productId: 'p-salted', qty: '908' }),
+      paid('c', 'r3', 1, 649),
+      paid('d', 'r3', 2, -100, { productId: null, state: 'skipped', kind: 'not_food' }),
+    ])
+    renderApp('/products/p-butter/purchases')
+
+    // The last price paid, with the money off taken off.
+    expect((await screen.findAllByText('$1.21 per 100 g'))[0]).toHaveClass('t-display')
+    const stores = screen.getByRole('region', { name: 'Last price by store' })
+    expect(within(stores).getAllByRole('button')[0]).toHaveTextContent(/COSTCO.*Cheapest/)
+    expect(screen.getByRole('region', { name: 'Price over time' })).toBeInTheDocument()
+    const list = screen.getByRole('region', { name: 'Prices paid' })
+    expect(list).toHaveTextContent('$1.00 off')
+
+    await user.click(within(list).getByRole('button', { name: /Oct 5, 2026/ }))
+    const paidField = await screen.findByLabelText('Paid')
+    await user.clear(paidField)
+    await user.type(paidField, '4,99')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await within(list).findByText('$4.99')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('switch', { name: 'Compare Kirkland Salted butter' }))
+    await waitFor(() => expect(list).not.toHaveTextContent('COSTCO'))
+    expect((await db.outbox.toArray()).map((r) => [r.type, r.payload])).toEqual([
+      ['capture.price.fix', { id: 'a', paidCents: 499 }],
+      ['catalog.product.update', { id: 'p-salted', priceApart: true }],
+    ])
+    expect(screen.getByRole('switch', { name: 'Compare Kirkland Salted butter' })).not.toBeChecked()
   })
 })

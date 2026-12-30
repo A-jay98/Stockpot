@@ -3311,7 +3311,7 @@ export interface components {
          *     UUIDv7). Fields typed nullable clear the column when sent as null;
          *     absent fields are left unchanged.
          */
-        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemTakeBack"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdPlanListApply"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCaptureReceiptRead"] | components["schemas"]["CmdCaptureReceiptMatch"] | components["schemas"]["CmdCaptureReceiptSave"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"] | components["schemas"]["CmdMealCook"];
+        Command: components["schemas"]["CmdCatalogProductCreate"] | components["schemas"]["CmdCatalogProductUpdate"] | components["schemas"]["CmdCatalogProductDelete"] | components["schemas"]["CmdCatalogProductSetIngredient"] | components["schemas"]["CmdCatalogStoreCreate"] | components["schemas"]["CmdCatalogStoreUpdate"] | components["schemas"]["CmdCatalogStoreLogo"] | components["schemas"]["CmdCatalogStoreDelete"] | components["schemas"]["CmdCatalogLocationCreate"] | components["schemas"]["CmdCatalogLocationUpdate"] | components["schemas"]["CmdCatalogLocationDelete"] | components["schemas"]["CmdCatalogIngredientCreate"] | components["schemas"]["CmdInventoryStockAdd"] | components["schemas"]["CmdInventoryStockConsume"] | components["schemas"]["CmdInventoryStockRestock"] | components["schemas"]["CmdInventoryStockAdjust"] | components["schemas"]["CmdInventoryStockSetLevel"] | components["schemas"]["CmdInventoryStockMarkLow"] | components["schemas"]["CmdInventoryStockUnmarkLow"] | components["schemas"]["CmdInventoryStockMove"] | components["schemas"]["CmdInventoryStockSplit"] | components["schemas"]["CmdInventoryStockOpen"] | components["schemas"]["CmdInventoryStockThaw"] | components["schemas"]["CmdInventoryStockFreeze"] | components["schemas"]["CmdInventoryStockDiscard"] | components["schemas"]["CmdInventoryStockUpdate"] | components["schemas"]["CmdInventoryStockUseUp"] | components["schemas"]["CmdInventoryStockRestore"] | components["schemas"]["CmdShoppingListCreate"] | components["schemas"]["CmdShoppingListRename"] | components["schemas"]["CmdShoppingListDelete"] | components["schemas"]["CmdShoppingItemAdd"] | components["schemas"]["CmdShoppingItemUpdate"] | components["schemas"]["CmdShoppingItemDelete"] | components["schemas"]["CmdShoppingItemReorder"] | components["schemas"]["CmdShoppingItemCheck"] | components["schemas"]["CmdShoppingItemUncheck"] | components["schemas"]["CmdShoppingItemTakeBack"] | components["schemas"]["CmdShoppingItemClearChecked"] | components["schemas"]["CmdShoppingTripStart"] | components["schemas"]["CmdShoppingTripFinish"] | components["schemas"]["CmdShoppingTripSetStore"] | components["schemas"]["CmdShoppingPresenceSet"] | components["schemas"]["CmdPlanListApply"] | components["schemas"]["CmdRecipeCreate"] | components["schemas"]["CmdRecipeVersionCreate"] | components["schemas"]["CmdRecipeVersionRestore"] | components["schemas"]["CmdRecipeUpdate"] | components["schemas"]["CmdRecipeDelete"] | components["schemas"]["CmdRecipeLineSetIngredient"] | components["schemas"]["CmdRecipePhotoAdd"] | components["schemas"]["CmdRecipePhotoRemove"] | components["schemas"]["CmdCatalogProductSetConversion"] | components["schemas"]["CmdRecipeCook"] | components["schemas"]["CmdRecipeCookUndo"] | components["schemas"]["CmdRecipeImportCreate"] | components["schemas"]["CmdRecipeImportRetry"] | components["schemas"]["CmdRecipeImportCancel"] | components["schemas"]["CmdRecipeImportProvide"] | components["schemas"]["CmdCaptureCreate"] | components["schemas"]["CmdCaptureLineUpdate"] | components["schemas"]["CmdCaptureLineAdd"] | components["schemas"]["CmdCaptureCancel"] | components["schemas"]["CmdCaptureDelete"] | components["schemas"]["CmdCaptureStoreSet"] | components["schemas"]["CmdCaptureCommit"] | components["schemas"]["CmdCaptureUndo"] | components["schemas"]["CmdCaptureReceiptRead"] | components["schemas"]["CmdCaptureReceiptMatch"] | components["schemas"]["CmdCaptureReceiptSave"] | components["schemas"]["CmdCapturePriceFix"] | components["schemas"]["CmdCatalogBarcodeLink"] | components["schemas"]["CmdCatalogBarcodeUnlink"] | components["schemas"]["CmdMealCreate"] | components["schemas"]["CmdMealItemAdd"] | components["schemas"]["CmdMealItemRemove"] | components["schemas"]["CmdMealSetRecipe"] | components["schemas"]["CmdPlanEntryAdd"] | components["schemas"]["CmdPlanEntryUpdate"] | components["schemas"]["CmdPlanEntryMove"] | components["schemas"]["CmdPlanEntryRemove"] | components["schemas"]["CmdPlanPrefsSet"] | components["schemas"]["CmdMealCook"];
         /**
          * @description Split a line into portions (tag capture): `parts` items in
          *     `locationId` (else the line's location), sharing the amount equally,
@@ -3690,6 +3690,36 @@ export interface components {
                 lines: components["schemas"]["ReceiptSaveLine"][];
             };
         };
+        /**
+         * @description Correct one price in an item's history: a line of a saved receipt.
+         *     `paidCents` is what the line really cost with any money off (null: as
+         *     printed), `productId` moves it to another item, and `state` confirms an
+         *     odd price (`ok`) or leaves it out (`out`). Stock, the list and recorded
+         *     purchases stay as they are.
+         */
+        CmdCapturePriceFix: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "capture.price.fix";
+            /** Format: date-time */
+            clientTime: string;
+            payload: {
+                /** Format: uuid */
+                id: string;
+                paidCents?: number | null;
+                qty?: string | null;
+                unit?: string | null;
+                count?: number;
+                /** Format: uuid */
+                productId?: string;
+                /** @enum {string|null} */
+                state?: "ok" | "out" | null;
+            };
+        };
         ReceiptSaveLine: {
             /** Format: uuid */
             id: string;
@@ -3765,6 +3795,8 @@ export interface components {
                 /** @enum {string|null} */
                 defaultLocationKind?: "fridge" | "freezer" | "pantry" | "other" | null;
                 note?: string | null;
+                /** @description Keep its prices apart from other products of the same ingredient. */
+                priceApart?: boolean;
             };
         };
         CmdCatalogProductDelete: {

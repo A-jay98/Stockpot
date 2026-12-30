@@ -16,6 +16,9 @@ func TestRestockMigrationFixesExistingStock(t *testing.T) {
 	pool := testdb.New(t)
 	if _, err := pool.Exec(ctx, `
 		ALTER TABLE stock_item DROP COLUMN merged_into;
+		-- 00046 runs again too.
+		ALTER TABLE capture_line DROP COLUMN paid_cents, DROP COLUMN price_state;
+		ALTER TABLE product DROP COLUMN price_apart;
 		DELETE FROM goose_db_version WHERE version_id >= 45;
 		INSERT INTO household (id, name) VALUES ('00000000-0000-0000-0000-0000000000aa', 'Home');
 		CREATE TEMP TABLE s (product text, qty numeric, unit text, low boolean, age int, source text, expires date, opened date);

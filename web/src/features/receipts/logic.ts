@@ -7,6 +7,7 @@ import type {
   ShoppingItem,
   StockItem,
 } from '../../offline/replica'
+import { discounts } from './prices'
 
 /**
  * Receipt review. Saving a receipt keeps its prices; it changes the Kitchen, the List or an amount
@@ -229,13 +230,15 @@ export function boughtText(l: { qty: string | null; unit: string | null; count: 
   return size
 }
 
-/** One past purchase of a product, from a saved receipt. The base price tracking builds on. */
+/** One past purchase of a product, from a saved receipt. prices.ts compares them. */
 export type Purchase = {
   line: CaptureLine
   capture: Capture
   at: string
-  /** What the line cost, for all of its count. */
+  /** What was paid for all of its count: money off is taken off, a user's correction wins. */
   cents: number | null
+  /** The money off printed under it, in cents; 0 without any. */
+  off: number
 }
 
 const kept = new Set<CaptureLine['state']>(['added', 'recorded'])
@@ -243,18 +246,28 @@ const kept = new Set<CaptureLine['state']>(['added', 'recorded'])
 /** When a receipt's shopping was done. */
 export const boughtAt = (c: Capture) => c.purchasedAt ?? c.createdAt
 
-/** A product's purchases on saved receipts, newest first. An undone receipt still has its prices. */
+/**
+ * Purchases of these products on saved receipts, newest first. An undone receipt still has its
+ * prices. `lines` are all lines of their receipts, for the discounts printed under them.
+ */
 export function purchases(
-  productId: string,
+  productIds: string[],
   lines: CaptureLine[],
   captures: Map<string, Capture>,
 ): Purchase[] {
+  const want = new Set(productIds)
+  const off = discounts(lines)
   return lines
     .flatMap((line): Purchase[] => {
       const capture = captures.get(line.captureId)
-      if (line.productId !== productId || !kept.has(line.state)) return []
+      if (!line.productId || !want.has(line.productId) || !kept.has(line.state)) return []
       if (capture?.kind !== 'receipt' || capture.status !== 'committed') return []
-      return [{ line, capture, at: boughtAt(capture), cents: line.priceCents }]
+      const less = off.get(line.id) ?? 0
+      // The receipt reader writes 0 for a price it couldn't find.
+      const cents = line.paidCents ?? (line.priceCents ? line.priceCents - less : null)
+      return [
+        { line, capture, at: boughtAt(capture), cents, off: line.paidCents == null ? less : 0 },
+      ]
     })
     .sort((a, b) => b.at.localeCompare(a.at) || a.line.n - b.line.n)
 }

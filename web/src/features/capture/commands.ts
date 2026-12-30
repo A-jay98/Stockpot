@@ -453,6 +453,23 @@ registerReducer('capture.receipt.save', async (db, p, { clientTime }) => {
   await refresh(db, c.id, clientTime)
 })
 
+registerReducer('capture.price.fix', async (db, p, { clientTime }) => {
+  const l = await db.capture_line.get(p.id)
+  if (l?.state !== 'added' && l?.state !== 'recorded') return
+  const next: CaptureLine = { ...l, updatedAt: clientTime }
+  if (p.paidCents !== undefined) next.paidCents = p.paidCents
+  if (p.qty !== undefined) next.qty = p.qty
+  if (p.unit !== undefined) next.unit = p.unit
+  if (p.count !== undefined) next.count = p.count
+  if (p.state !== undefined) next.priceState = p.state
+  if (p.productId !== undefined) {
+    next.productId = p.productId
+    next.matchSource = 'user'
+    next.matchConfidence = 1
+  }
+  await db.capture_line.put(next)
+})
+
 registerReducer('capture.undo', async (db, p, { clientTime }) => {
   const c = await db.capture.get(p.id)
   if (c?.status !== 'committed' || c.undoneAt || !c.committedAt) return
