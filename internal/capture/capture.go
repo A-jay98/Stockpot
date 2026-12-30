@@ -118,6 +118,7 @@ func (s *Service) Register(r *commands.Registry) {
 	commands.Register(r, "capture.undo", s.undo)
 	commands.Register(r, "capture.receipt.match", s.receiptMatch)
 	commands.Register(r, "capture.receipt.save", s.receiptSave)
+	commands.Register(r, "capture.price.fix", s.priceFix)
 }
 
 // Derived ids: the client's optimistic commit writes the same rows the server

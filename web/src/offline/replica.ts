@@ -97,6 +97,8 @@ export type Product = Base & {
   recipeId?: string | null
   /** Set on leftovers of a meal without a recipe: one per meal. */
   mealId?: string | null
+  /** Its prices aren't compared with other products of its ingredient. Absent on older rows. */
+  priceApart?: boolean
   /** Front image from Open Food Facts (a blob ref), used when no food icon fits. Absent before M3. */
   imageBlob?: string | null
 }
@@ -417,6 +419,10 @@ export type CaptureLine = Base & {
   stockItemIds: string[]
   shoppingItemId: string | null
   barcode: string | null
+  /** What the line really cost, corrected by the user; the receipt's price otherwise. */
+  paidCents?: number | null
+  /** ok: an odd price the user confirmed; out: left out of the price history. */
+  priceState?: 'ok' | 'out' | null
 }
 
 export type ShoppingTrip = Base & {

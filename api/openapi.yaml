@@ -4982,6 +4982,7 @@ components:
         - $ref: "#/components/schemas/CmdCaptureUndo"
         - $ref: "#/components/schemas/CmdCaptureReceiptMatch"
         - $ref: "#/components/schemas/CmdCaptureReceiptSave"
+        - $ref: "#/components/schemas/CmdCapturePriceFix"
         - $ref: "#/components/schemas/CmdCatalogBarcodeLink"
         - $ref: "#/components/schemas/CmdCatalogBarcodeUnlink"
         - $ref: "#/components/schemas/CmdMealCreate"
@@ -5066,6 +5067,7 @@ components:
           capture.undo: "#/components/schemas/CmdCaptureUndo"
           capture.receipt.match: "#/components/schemas/CmdCaptureReceiptMatch"
           capture.receipt.save: "#/components/schemas/CmdCaptureReceiptSave"
+          capture.price.fix: "#/components/schemas/CmdCapturePriceFix"
           catalog.barcode.link: "#/components/schemas/CmdCatalogBarcodeLink"
           catalog.barcode.unlink: "#/components/schemas/CmdCatalogBarcodeUnlink"
           meal.create: "#/components/schemas/CmdMealCreate"
@@ -5700,6 +5702,58 @@ components:
               maxItems: 200
               items:
                 $ref: "#/components/schemas/ReceiptSaveLine"
+    CmdCapturePriceFix:
+      description: |
+        Correct one price in an item's history: a line of a saved receipt.
+        `paidCents` is what the line really cost with any money off (null: as
+        printed), `productId` moves it to another item, and `state` confirms an
+        odd price (`ok`) or leaves it out (`out`). Stock, the list and recorded
+        purchases stay as they are.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.price.fix]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+            paidCents:
+              type: integer
+              nullable: true
+              minimum: 0
+              maximum: 1000000
+            qty:
+              type: string
+              nullable: true
+              pattern: '^[0-9]+(\.[0-9]+)?$'
+            unit:
+              type: string
+              nullable: true
+              maxLength: 16
+            count:
+              type: integer
+              minimum: 1
+              maximum: 100
+            productId:
+              type: string
+              format: uuid
+            state:
+              type: string
+              nullable: true
+              enum: [ok, out]
     ReceiptSaveLine:
       type: object
       additionalProperties: false
@@ -5873,6 +5927,9 @@ components:
                 type: string
                 nullable: true
                 maxLength: 1000
+            priceApart:
+                type: boolean
+                description: "Keep its prices apart from other products of the same ingredient."
     CmdCatalogProductDelete:
       type: object
       required: [id, type, payload, clientTime]
