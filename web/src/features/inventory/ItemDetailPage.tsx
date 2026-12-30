@@ -56,6 +56,8 @@ const eventText = (e: StockEvent, loc: (id: string | null) => string): string =>
       return `Moved to ${loc(e.toLocationId)}`
     case 'adjust':
       if (e.reason === 'undo') return 'Back after undo'
+      if (e.reason === 'merged') return `Joined with what you had (${d})`
+      if (e.reason === 'unmerged') return `Separated again (${d})`
       return e.reason === 'edit' ? 'Edited' : e.reason ? `Set to ${e.reason}` : `Changed ${d}`
     case 'open':
       return 'Opened'
@@ -68,6 +70,7 @@ const eventText = (e: StockEvent, loc: (id: string | null) => string): string =>
         ? `Split off ${d.replace('-', '')}`
         : `Split from a larger pack (${d.replace('+', '')})`
     case 'low':
+      if (e.reason === 'restocked') return 'Restocked, no longer low'
       return e.reason === 'marked' ? 'Marked low' : 'No longer low'
   }
 }

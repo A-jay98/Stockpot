@@ -90,9 +90,12 @@ func AddStock(ctx context.Context, tx pgx.Tx, hh uuid.UUID, in StockIn) (*time.T
 	}); err != nil {
 		return nil, err
 	}
-	return expires, writeEvent(ctx, tx, hh, event{
+	if err := writeEvent(ctx, tx, hh, event{
 		ID: in.Event, Item: in.Item, Kind: "add", Delta: delta(false, in.Quantity, in.Portions), Unit: in.Unit, To: &in.Location, Capture: in.Capture,
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return expires, Restocked(ctx, tx, hh, in.Item)
 }
 
 // UndoCaptureItem takes back an item a capture added, unless someone used,
@@ -114,8 +117,8 @@ func UndoCaptureItem(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID 
 		return false, err
 	}
 	var later bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_event
-		WHERE stock_item_id = $1 AND capture_id IS DISTINCT FROM $2)`, item, capture).Scan(&later); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_event e
+		WHERE e.stock_item_id = $1 AND e.capture_id IS DISTINCT FROM $2 AND NOT `+untouchedEvent+`)`, item, capture).Scan(&later); err != nil {
 		return false, err
 	}
 	if later {
@@ -124,42 +127,42 @@ func UndoCaptureItem(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID 
 	if err := finish(ctx, tx, item); err != nil {
 		return false, err
 	}
-	return true, writeEvent(ctx, tx, hh, event{
+	if err := writeEvent(ctx, tx, hh, event{
 		ID: eventID, Item: item, Kind: "discard", Delta: delta(true, qty, portions), From: loc, Reason: ptr("capture_undo"), Capture: &capture,
-	})
+	}); err != nil {
+		return false, err
+	}
+	return true, relow(ctx, tx, hh, item)
 }
 
 // UndoAdd takes back an item a shopping tick put away, unless anything
 // happened to it since (any event besides its add). It reports whether the
 // item was removed.
 func UndoAdd(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID) (bool, error) {
+	if ok, err := untouched(ctx, tx, hh, item); err != nil || !ok {
+		return false, err
+	}
+	if err := unmerge(ctx, tx, hh, item); err != nil {
+		return false, err
+	}
 	var (
 		loc      *uuid.UUID
 		qty      *string
 		portions *int
 	)
-	err := tx.QueryRow(ctx, `SELECT location_id, quantity::text, portions FROM stock_item
-		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, item, hh).Scan(&loc, &qty, &portions)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+	if err := tx.QueryRow(ctx, `SELECT location_id, quantity::text, portions FROM stock_item WHERE id = $1`, item).Scan(&loc, &qty, &portions); err != nil {
 		return false, err
-	}
-	var touched bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_event WHERE stock_item_id = $1 AND kind <> 'add')`, item).Scan(&touched); err != nil {
-		return false, err
-	}
-	if touched {
-		return false, nil
 	}
 	if err := finish(ctx, tx, item); err != nil {
 		return false, err
 	}
 	// "capture_undo": an undone add, so it is neither waste nor restorable.
-	return true, writeEvent(ctx, tx, hh, event{
+	if err := writeEvent(ctx, tx, hh, event{
 		ID: eventID, Item: item, Kind: "discard", Delta: delta(true, qty, portions), From: loc, Reason: ptr("capture_undo"),
-	})
+	}); err != nil {
+		return false, err
+	}
+	return true, relow(ctx, tx, hh, item)
 }
 
 // CorrectAmount gives an item the amount a receipt says it was bought in (a
@@ -167,27 +170,30 @@ func UndoAdd(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID) (bool,
 // "3 lb"). Only an exact-amount item nobody has used, moved or changed since
 // it was added is corrected; it reports whether it changed.
 func CorrectAmount(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID, qty, unit string, capture uuid.UUID) (bool, error) {
+	if ok, err := untouched(ctx, tx, hh, item); err != nil || !ok {
+		return false, err
+	}
+	// The receipt is about what was bought, not what it joined.
+	if err := unmerge(ctx, tx, hh, item); err != nil {
+		return false, err
+	}
+	changed, err := correctAmount(ctx, tx, hh, item, eventID, qty, unit, capture)
+	if err != nil {
+		return false, err
+	}
+	return changed, Merge(ctx, tx, hh, item)
+}
+
+func correctAmount(ctx context.Context, tx pgx.Tx, hh, item, eventID uuid.UUID, qty, unit string, capture uuid.UUID) (bool, error) {
 	var (
 		kind    string
 		cur     *string
 		curUnit *string
 	)
-	err := tx.QueryRow(ctx, `SELECT amount_kind, quantity::text, unit FROM stock_item
-		WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL FOR UPDATE`, item, hh).Scan(&kind, &cur, &curUnit)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil // used up meanwhile
-	}
-	if err != nil {
+	if err := tx.QueryRow(ctx, `SELECT amount_kind, quantity::text, unit FROM stock_item WHERE id = $1`, item).Scan(&kind, &cur, &curUnit); err != nil {
 		return false, err
 	}
 	if kind != "exact" {
-		return false, nil
-	}
-	var touched bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_event WHERE stock_item_id = $1 AND kind <> 'add')`, item).Scan(&touched); err != nil {
-		return false, err
-	}
-	if touched {
 		return false, nil
 	}
 	next := Amount{Kind: "exact", Quantity: &qty, Unit: &unit}
@@ -227,8 +233,8 @@ func RestoreAmount(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID uu
 	}
 	var corrected, touched bool
 	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(kind = 'adjust' AND capture_id IS NOT DISTINCT FROM $2), false),
-			coalesce(bool_or(kind <> 'add' AND (kind <> 'adjust' OR capture_id IS DISTINCT FROM $2)), false)
-		FROM stock_event WHERE stock_item_id = $1`, item, capture).Scan(&corrected, &touched); err != nil {
+			coalesce(bool_or(kind <> 'add' AND (kind <> 'adjust' OR capture_id IS DISTINCT FROM $2) AND NOT `+untouchedEvent+`), false)
+		FROM stock_event e WHERE stock_item_id = $1`, item, capture).Scan(&corrected, &touched); err != nil {
 		return false, err
 	}
 	if touched {
@@ -236,6 +242,9 @@ func RestoreAmount(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID uu
 	}
 	if !corrected {
 		return true, nil
+	}
+	if err := unmerge(ctx, tx, hh, item); err != nil {
+		return false, err
 	}
 	var qty, unit *string
 	err := tx.QueryRow(ctx, `UPDATE stock_item s SET quantity = e.delta, unit = e.unit
@@ -247,7 +256,10 @@ func RestoreAmount(ctx context.Context, tx pgx.Tx, hh, capture, item, eventID uu
 	if err != nil {
 		return false, err
 	}
-	return true, writeEvent(ctx, tx, hh, event{
+	if err := writeEvent(ctx, tx, hh, event{
 		ID: eventID, Item: item, Kind: "adjust", Unit: unit, Reason: ptr("undo"), Capture: &capture,
-	})
+	}); err != nil {
+		return false, err
+	}
+	return true, Merge(ctx, tx, hh, item)
 }

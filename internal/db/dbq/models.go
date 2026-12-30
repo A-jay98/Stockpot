@@ -954,6 +954,7 @@ type StockItem struct {
 	Note          *string
 	CookSessionID *uuid.UUID
 	CaptureLineID *uuid.UUID
+	MergedInto    *uuid.UUID
 }
 
 type Store struct {
