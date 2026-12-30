@@ -45,6 +45,9 @@ var (
 	trailingPrice = regexp.MustCompile(`(?i)\s*(-)?\$?\s?(\d{1,5}[.,]\d{2})\s*(-)?(?:\s+[A-Z]{1,4})?\s*$`)
 	// weightLine: "1.234 kg @ $8.80/kg 10.86" (the price is the item's).
 	weightLine = regexp.MustCompile(`(?i)^(\d+[.,]\d+)\s*(kg|lb)s?\s*@\s*\$?\s?(\d+[.,]\d{2})\s*\$?\s*/\s*(kg|lb)`)
+	// itemDiscount is Costco's money off, printed under the item as coupon
+	// number / item number: "0000123456 / 654321 2.50-".
+	itemDiscount = regexp.MustCompile(`^\W*\d{5,}\s*[/|\\]\s*\d{4,}\b`)
 	// multiLine: "2 @ 1.99" or "2 @ 2/$5.00".
 	multiLine = regexp.MustCompile(`^(\d{1,2})\s*@\s*(?:\d+\s*/\s*)?\$?\s?\d+[.,]\d{2}`)
 	dateRe    = regexp.MustCompile(`\b(\d{1,4})[/.-](\d{1,2})[/.-](\d{2,4})\b`)
@@ -172,6 +175,11 @@ func Split(text string, now time.Time) Receipt {
 		price := cents(s[m[4]:m[5]])
 		neg := m[2] >= 0 || m[6] >= 0
 		text := strings.TrimSpace(s[:m[0]])
+		if itemDiscount.MatchString(text) { // the minus is easily lost in OCR
+			pending = ""
+			add(Line{Raw: text, Name: "Discount", Count: 1, PriceCents: -price, Kind: KindNotFood})
+			continue
+		}
 		if text == "" || !letters.MatchString(text) {
 			// A price on its own line belongs to the name above it.
 			if pending != "" {

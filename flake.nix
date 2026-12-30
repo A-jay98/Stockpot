@@ -52,6 +52,13 @@
             pkgs.postgresql_17
             pkgs.nodejs_24
             pkgs.pnpm
+            # Receipt photo tests read made-up receipts with it.
+            (pkgs.tesseract.override {
+              enableLanguages = [
+                "eng"
+                "fra"
+              ];
+            })
             pkgs.gnumake # macOS ships make 3.81, which lacks .ONESHELL
             treefmt.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
           ];

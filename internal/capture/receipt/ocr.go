@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -33,7 +35,9 @@ type OCRStatus struct {
 var ErrNoOCR = errors.New("tesseract is not installed")
 
 // Tesseract runs the tesseract CLI from PATH: `tesseract stdin stdout --psm
-// 4 -l eng+fra` (psm 4: one column of variable-size text, as receipts are).
+// 4 -l eng+fra` on the cleaned photo (cleanPhoto), and again with --psm 6.
+// psm 4 (one column of variable-size text) reads flat receipts best, psm 6 (one
+// block) keeps the prices of crumpled ones. The text with more prices wins.
 type Tesseract struct {
 	// Bin defaults to "tesseract".
 	Bin string
@@ -107,11 +111,60 @@ func (t *Tesseract) Text(ctx context.Context, image []byte) (string, error) {
 	if timeout <= 0 {
 		timeout = 90 * time.Second
 	}
-	out, err := t.run(ctx, timeout, image, "stdin", "stdout", "--psm", "4", "-l", strings.Join(st.Langs, "+"))
-	if err != nil {
-		return "", err
+	if clean, err := cleanPhoto(image); err == nil {
+		image = clean
+	} else {
+		slog.WarnContext(ctx, "receipt: photo not cleaned for OCR", "err", err)
 	}
-	return string(out), nil
+	best, most := "", -1
+	for _, psm := range []string{"4", "6"} {
+		out, err := t.run(ctx, timeout, image, "stdin", "stdout", "--psm", psm, "-l", strings.Join(st.Langs, "+"))
+		if err != nil {
+			if most >= 0 && ctx.Err() == nil {
+				break
+			}
+			return "", err
+		}
+		if n := pricedLines(string(out)); n > most {
+			best, most = string(out), n
+		}
+	}
+	return best, nil
+}
+
+var (
+	pricedLine = regexp.MustCompile(`(?:\p{L}{3,}|\d{5,}).*\s-?\$?\d{1,4}[.,]\d{2}(?:\D|$)`)
+	priceAlone = regexp.MustCompile(`^\W*\d{1,4}[.,]\d{2}\W*(?:[A-Z]{1,4})?$`)
+	word       = regexp.MustCompile(`\p{L}{4,}`)
+)
+
+// pricedLines counts the lines with an item and its price.
+func pricedLines(text string) int {
+	n := 0
+	for l := range strings.Lines(text) {
+		if pricedLine.MatchString(l) {
+			n++
+		}
+	}
+	return n
+}
+
+// readable reports whether OCR text can hold a receipt's items: a line with
+// an item and its price, or names and prices on lines of their own.
+func readable(text string) bool {
+	if pricedLines(text) > 0 {
+		return true
+	}
+	prices, words := 0, 0
+	for l := range strings.Lines(text) {
+		switch l = strings.TrimSpace(l); {
+		case priceAlone.MatchString(l):
+			prices++
+		case word.MatchString(l):
+			words++
+		}
+	}
+	return prices > 1 && words > 1
 }
 
 func (t *Tesseract) run(ctx context.Context, timeout time.Duration, stdin []byte, args ...string) ([]byte, error) {
