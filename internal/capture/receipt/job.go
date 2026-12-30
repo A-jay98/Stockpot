@@ -34,6 +34,7 @@ var (
 	probNoReader  = problem{"receipt_unavailable", "Receipts can't be read right now. Type the items instead."}
 	probNotRecpt  = problem{"not_a_receipt", "That doesn't look like a receipt. Retake the photo or type the items."}
 	probNoLines   = problem{"no_lines", "No items could be read from this photo. Retake it closer, or type the items."}
+	probBlurry    = problem{"unreadable", "The text on this photo couldn't be read. Retake it flat and close up, in even light, or type the items."}
 	probPhotoGone = problem{"photo_missing", "A photo of this receipt is missing. Retake it."}
 	probQuota     = problem{"llm_unavailable", "Waiting for AI quota. It continues by itself."}
 )
@@ -260,6 +261,13 @@ func (s *Service) read(ctx context.Context, r row, prio llm.Priority) (Receipt, 
 		return Receipt{}, false, visionErr
 	}
 	text = redact(text)
+	if !readable(text) {
+		s.trace(ctx, LogEntry{Step: StepOCR, Outcome: OutcomeError, Detail: "no line with an item and a price in the OCR text"})
+		if errors.Is(visionErr, llm.ErrUnavailable) && !s.quotaBack(ctx).IsZero() {
+			return Receipt{}, false, visionErr // the vision model may still read it
+		}
+		return Receipt{}, false, &needsInput{probBlurry}
+	}
 	if useLLM {
 		rc, err := s.readText(ctx, text, prio)
 		if err == nil {

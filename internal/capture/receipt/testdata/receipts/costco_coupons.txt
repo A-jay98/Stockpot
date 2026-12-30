@@ -1,0 +1,12 @@
+COSTCO
+WHOLESALE
+Example Town #999
+
+  123456 OLIVE OIL 2L          21.99
+0000111222 / 123456             5.00-
+  123456 OLIVE OIL 2L          21.99
+0000111222 / 123456             5.00
+  654321 PEANUT BUTTER          9.49
+                     SUBTOTAL  43.47
+                    **** TOTAL  43.47
+11/29/2026 10:05

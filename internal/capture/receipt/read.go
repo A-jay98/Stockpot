@@ -56,6 +56,8 @@ const readRules = `Rules:
   - count: how many of the item ("2 @ 1.99" → 2), else 1. Fold the "2 @" and weight lines into the item they belong to; they are not lines of their own.
   - price_cents: the line's price in cents (negative for money off), 0 if none.
   - kind: food for food and drink; not_food for anything else: bag fees, deposits and eco fees, discounts and coupons, non-food products (soap, paper towels, batteries); unclear when the line can't be read.
+- Items bought several times are printed several times: give every printed line its own entry, never merge them.
+- Money off printed under an item without a name, only numbers ("0000123456 / 654321  2.50-", coupon number / item number), is a discount on the item above: its own entry right after that item, raw as printed without the price, name "Discount", negative price_cents, kind not_food.
 - Leave out subtotal, tax, total, payment, change, card, approval and loyalty lines entirely.
 - Never output card numbers, account or member numbers, approval codes or loyalty IDs, in any field.
 - total_cents: the receipt's total in cents, 0 if not visible.
@@ -64,7 +66,7 @@ Reply with JSON only.`
 const visionSystem = `You read photos of a grocery receipt for a household kitchen app in Canada. The photos are parts of the same receipt, top to bottom; a line repeated where two photos overlap counts once.
 ` + readRules
 
-const textSystem = `You read the text of a grocery receipt, from OCR on a photo, for a household kitchen app in Canada. OCR makes mistakes (0/O, 1/l, 5/S, split or merged lines): fix them from context.
+const textSystem = `You read the text of a grocery receipt, from OCR on a photo, for a household kitchen app in Canada. OCR makes mistakes (0/O, 1/l, 5/S, split or merged lines): fix them from context, such as the same item or price printed clearly on another line.
 ` + readRules
 
 // photo is a receipt photo for the vision model.

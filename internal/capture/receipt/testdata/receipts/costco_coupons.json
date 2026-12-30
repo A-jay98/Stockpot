@@ -1,0 +1,54 @@
+{
+  "is_receipt": true,
+  "store": "Costco",
+  "purchased_at": "2026-11-29",
+  "currency": "CAD",
+  "lines": [
+    {
+      "raw": "OLIVE OIL 2L",
+      "name": "Olive oil",
+      "qty": "2",
+      "unit": "l",
+      "count": 1,
+      "price_cents": 2199,
+      "kind": "food"
+    },
+    {
+      "raw": "0000111222 / 123456",
+      "name": "Discount",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": -500,
+      "kind": "not_food"
+    },
+    {
+      "raw": "OLIVE OIL 2L",
+      "name": "Olive oil",
+      "qty": "2",
+      "unit": "l",
+      "count": 1,
+      "price_cents": 2199,
+      "kind": "food"
+    },
+    {
+      "raw": "0000111222 / 123456",
+      "name": "Discount",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": -500,
+      "kind": "not_food"
+    },
+    {
+      "raw": "PEANUT BUTTER",
+      "name": "Peanut butter",
+      "qty": "",
+      "unit": "",
+      "count": 1,
+      "price_cents": 949,
+      "kind": "food"
+    }
+  ],
+  "total_cents": 4347
+}

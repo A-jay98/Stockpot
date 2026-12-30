@@ -431,6 +431,31 @@ func TestOCRFallbacks(t *testing.T) {
 }
 
 func TestHandBacks(t *testing.T) {
+	t.Run("OCR text that is only noise asks for a new photo", func(t *testing.T) {
+		e := newEnv(t)
+		e.set(t, SettingMode.Key(), `"ocr_text"`)
+		e.ocr.text = "kq{ ¥e\n8a BR 4z 7.\n~; pv"
+		id := e.receipt(t)
+		if err := e.read(t, id, 1); err != nil {
+			t.Fatal(err)
+		}
+		if c := e.capture(t, id); c.Status != capture.StatusNeedsInput || c.Code != probBlurry.Code {
+			t.Fatalf("capture = %+v", c)
+		}
+		if got := e.llm.features(); len(got) != 0 {
+			t.Errorf("asked %v about noise", got)
+		}
+	})
+	t.Run("OCR noise waits for the vision model's quota", func(t *testing.T) {
+		e := newEnv(t)
+		e.ocr.text = "kq{ ¥e"
+		e.llm.back = time.Now().Add(time.Hour)
+		id := e.receipt(t)
+		var snooze *river.JobSnoozeError
+		if err := e.read(t, id, 1); !errors.As(err, &snooze) {
+			t.Fatalf("err = %v, want a snooze", err)
+		}
+	})
 	t.Run("no vision model and no OCR", func(t *testing.T) {
 		e := newEnv(t)
 		e.ocr.err = ErrNoOCR
