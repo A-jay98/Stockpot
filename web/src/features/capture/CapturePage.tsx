@@ -1,5 +1,6 @@
 import { useParams, useSearchParams } from 'react-router'
 import { Page } from '../../app/Page'
+import { ReadAgain } from '../receipts/ReadAgain'
 import { ReceiptPhotos } from '../receipts/ReceiptPhotos'
 import { ReceiptReview } from '../receipts/ReceiptReview'
 import { useCapture, useCaptureLines } from './hooks'
@@ -53,9 +54,12 @@ export function CapturePage() {
         <CaptureReview capture={capture} lines={lines} openLine={params.get('line') ?? undefined} />
       )}
       {(capture.status === 'needs_input' || capture.status === 'failed') && !lines.length && (
-        <p className="t-body-sm m-0 text-ink-muted">
-          {capture.error?.detail ?? 'This one needs you.'}
-        </p>
+        <>
+          <p className="t-body-sm m-0 text-ink-muted">
+            {capture.error?.detail ?? 'This one needs you.'}
+          </p>
+          <ReadAgain capture={capture} />
+        </>
       )}
     </Page>
   )

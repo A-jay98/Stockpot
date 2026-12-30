@@ -153,7 +153,6 @@ func newEnv(t *testing.T) *env {
 		e.loc[k] = id
 	}
 	rows.Close()
-	e.set(t, capture.FlagReceipt.Key(), `true`)
 	return e
 }
 
@@ -493,6 +492,7 @@ func TestHandBacks(t *testing.T) {
 	})
 	t.Run("turned off", func(t *testing.T) {
 		e := newEnv(t)
+		e.llm.replies[FeatureVision.Name] = reply(Receipt{IsReceipt: true, Lines: []Line{{Raw: "MILK 2%", Name: "Milk", Count: 1, Kind: KindFood}}})
 		id := e.receipt(t)
 		e.set(t, capture.FlagReceipt.Key(), `false`)
 		if err := e.read(t, id, 1); err != nil {
@@ -500,6 +500,34 @@ func TestHandBacks(t *testing.T) {
 		}
 		if c := e.capture(t, id); c.Status != capture.StatusNeedsInput || c.Code != probOff.Code {
 			t.Fatalf("capture = %+v", c)
+		}
+		// Snapped while off: handed back at once.
+		off := e.receipt(t)
+		if c := e.capture(t, off); c.Status != capture.StatusNeedsInput || c.Code != probOff.Code {
+			t.Fatalf("new capture = %+v", c)
+		}
+		// Back on: the user reads both again.
+		e.set(t, capture.FlagReceipt.Key(), `true`)
+		for _, id := range []uuid.UUID{id, off} {
+			e.do(t, "capture.receipt.read", map[string]any{"id": id})
+			if c := e.capture(t, id); c.Status != capture.StatusQueued || c.Code != "" {
+				t.Fatalf("after read again = %+v", c)
+			}
+			var jobs int
+			if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM river_job WHERE args->>'capture_id' = $1 AND state = 'available'`, id.String()).Scan(&jobs); err != nil || jobs != 1 {
+				t.Fatalf("jobs = %d %v", jobs, err)
+			}
+			if err := e.read(t, id, 1); err != nil {
+				t.Fatal(err)
+			}
+			if c := e.capture(t, id); c.Status != capture.StatusReview {
+				t.Fatalf("after the read = %+v", c)
+			}
+			// In review: reading again changes nothing.
+			e.do(t, "capture.receipt.read", map[string]any{"id": id})
+			if c := e.capture(t, id); c.Status != capture.StatusReview {
+				t.Fatalf("read again in review = %+v", c)
+			}
 		}
 	})
 }
