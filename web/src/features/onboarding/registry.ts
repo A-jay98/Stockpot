@@ -151,6 +151,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2026-12-30-restocked',
+    title: 'Buying more clears “running low”',
+    body: 'When you buy or add something that was running low, it stops showing as low and leaves Due again. If the new one matches what you have (same place, unit and date), they join into one row. Different dates stay separate.',
+    link: { to: '/kitchen', label: 'Open the Kitchen' },
+  },
+  {
     id: '2026-12-29-your-receipts',
     title: 'Receipts keep prices and leave the rest alone',
     body: 'Saving a receipt no longer changes what you already ticked. It asks before crossing things off, and you set how many are yours. More → Receipts has every photo, and an item shows when you last bought it and what you paid.',

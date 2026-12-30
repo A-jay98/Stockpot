@@ -3,7 +3,7 @@ import { applyReducer, registerReducer } from '../../offline/reducers'
 import type { ShoppingItem, ShoppingList, StockItem } from '../../offline/replica'
 import { lastMe } from '../auth/session'
 import '../catalog/commands' // a free-text check creates its product
-import { learnNoExpiry } from '../inventory/commands'
+import { learnNoExpiry, restocked } from '../inventory/commands'
 import { estimate, noExpiry } from '../inventory/estimate'
 import { buildChain } from '../inventory/foodRules'
 import { homeLocation, placeContext, rememberPick } from '../inventory/place'
@@ -231,6 +231,8 @@ async function optimisticStock(
     note: null,
   }
   await db.stock_item.put(row)
+  // The server also joins it to identical stock; the next pull shows that.
+  await restocked(db, row)
 }
 
 /** The local calendar day of an ISO time, as `YYYY-MM-DD`. */

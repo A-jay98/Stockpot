@@ -810,12 +810,21 @@ func (h *handlers) addToInventory(ctx context.Context, tx pgx.Tx, hh, item, prod
 	if pr := identity.PrincipalFrom(ctx); pr != nil {
 		actor = &pr.UserID
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO stock_event (id, household_id, stock_item_id, kind, delta, unit, to_location_id, actor_id)
-		VALUES ($1, $2, $3, 'add', $4::text::numeric, $5, $6, $7)`, uuid.New(), hh, m.StockItemID, qty, unit, loc, actor); err != nil {
+	var cmd *uuid.UUID
+	if id, ok := commands.ID(ctx); ok {
+		cmd = &id
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO stock_event (id, household_id, stock_item_id, kind, delta, unit, to_location_id, actor_id, command_id)
+		VALUES ($1, $2, $3, 'add', $4::text::numeric, $5, $6, $7, $8)`, uuid.New(), hh, m.StockItemID, qty, unit, loc, actor, cmd); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE shopping_item SET stock_item_id = $2 WHERE id = $1`, item, m.StockItemID)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE shopping_item SET stock_item_id = $2 WHERE id = $1`, item, m.StockItemID); err != nil {
+		return err
+	}
+	if err := inventory.Restocked(ctx, tx, hh, m.StockItemID); err != nil {
+		return err
+	}
+	return inventory.Merge(ctx, tx, hh, m.StockItemID)
 }
 
 // today is the household-local date the command was performed, as a UTC-midnight date value.
