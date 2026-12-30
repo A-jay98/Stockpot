@@ -4980,6 +4980,7 @@ components:
         - $ref: "#/components/schemas/CmdCaptureStoreSet"
         - $ref: "#/components/schemas/CmdCaptureCommit"
         - $ref: "#/components/schemas/CmdCaptureUndo"
+        - $ref: "#/components/schemas/CmdCaptureReceiptRead"
         - $ref: "#/components/schemas/CmdCaptureReceiptMatch"
         - $ref: "#/components/schemas/CmdCaptureReceiptSave"
         - $ref: "#/components/schemas/CmdCapturePriceFix"
@@ -5065,6 +5066,7 @@ components:
           capture.store.set: "#/components/schemas/CmdCaptureStoreSet"
           capture.commit: "#/components/schemas/CmdCaptureCommit"
           capture.undo: "#/components/schemas/CmdCaptureUndo"
+          capture.receipt.read: "#/components/schemas/CmdCaptureReceiptRead"
           capture.receipt.match: "#/components/schemas/CmdCaptureReceiptMatch"
           capture.receipt.save: "#/components/schemas/CmdCaptureReceiptSave"
           capture.price.fix: "#/components/schemas/CmdCapturePriceFix"
@@ -5629,6 +5631,31 @@ components:
         type:
           type: string
           enum: [capture.undo]
+        clientTime:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+    CmdCaptureReceiptRead:
+      description: |
+        Read a receipt again that couldn't be read (needs_input or failed).
+        Any other receipt is left as it is.
+      type: object
+      required: [id, type, payload, clientTime]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [capture.receipt.read]
         clientTime:
           type: string
           format: date-time

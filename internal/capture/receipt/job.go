@@ -30,7 +30,7 @@ type problem struct {
 }
 
 var (
-	probOff       = problem{"receipt_off", "Reading receipts is turned off. Type the items instead."}
+	probOff       = problem{"receipt_off", capture.ReceiptOffDetail}
 	probNoReader  = problem{"receipt_unavailable", "Receipts can't be read right now. Type the items instead."}
 	probNotRecpt  = problem{"not_a_receipt", "That doesn't look like a receipt. Retake the photo or type the items."}
 	probNoLines   = problem{"no_lines", "No items could be read from this photo. Retake it closer, or type the items."}

@@ -524,3 +524,32 @@ test('a replayed split leaves parts that already exist alone', async () => {
   )
   expect((await db.stock_item.get(part))?.quantity).toBe('0.2')
 })
+
+test('new stock of a product clears low on what was there', async () => {
+  await db.location.put(location('l-pantry', 'pantry'))
+  await db.product.bulkPut([
+    { ...base, id: 'p-paste', name: 'Toothpaste' } as Product,
+    { ...base, id: 'p-soap', name: 'Soap' } as Product,
+  ])
+  const low = (id: string, productId: string) =>
+    ({ ...base, id, productId, locationId: 'l-pantry', low: true, quantity: '1' }) as StockItem
+  await db.stock_item.bulkPut([low('s-old', 'p-paste'), low('s-soap', 'p-soap')])
+  const add = (id: string, amount: object) =>
+    dispatch(
+      'inventory.stock.add',
+      {
+        id,
+        eventId: `${id}-e`,
+        productId: 'p-paste',
+        locationId: 'l-pantry',
+        source: 'manual',
+        ...amount,
+      } as never,
+      db,
+    )
+  await add('s-little', { amountKind: 'level', level: 'almost_out' })
+  expect((await db.stock_item.get('s-old'))?.low).toBe(true)
+  await add('s-new', { amountKind: 'exact', quantity: '4', unit: 'ea' })
+  expect((await db.stock_item.get('s-old'))?.low).toBe(false)
+  expect((await db.stock_item.get('s-soap'))?.low).toBe(true)
+})

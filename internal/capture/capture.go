@@ -23,7 +23,7 @@ import (
 // needs_input ("Type the items instead").
 var FlagReceipt = settings.Define(settings.Def[bool]{
 	Key:         "flag.capture_receipt",
-	Default:     false,
+	Default:     true,
 	Description: "Receipt photos: read them on the server and match the lines to products. Off: receipts ask the user to type the items.",
 })
 
@@ -116,6 +116,7 @@ func (s *Service) Register(r *commands.Registry) {
 	commands.Register(r, "capture.store.set", s.storeSet)
 	commands.Register(r, "capture.commit", s.commit)
 	commands.Register(r, "capture.undo", s.undo)
+	commands.Register(r, "capture.receipt.read", s.receiptRead)
 	commands.Register(r, "capture.receipt.match", s.receiptMatch)
 	commands.Register(r, "capture.receipt.save", s.receiptSave)
 	commands.Register(r, "capture.price.fix", s.priceFix)

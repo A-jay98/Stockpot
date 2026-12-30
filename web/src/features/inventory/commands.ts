@@ -61,6 +61,14 @@ export async function learnNoExpiry(db: StockpotDB, product: Product, none: bool
   })
 }
 
+/** Mirrors the server's Restocked: new stock means the product's other items aren't low any more. */
+export async function restocked(db: StockpotDB, item: StockItem) {
+  if (item.level === 'low' || item.level === 'almost_out') return
+  await db.stock_item
+    .filter((o) => o.productId === item.productId && o.id !== item.id && o.low)
+    .modify({ low: false })
+}
+
 type Amount = {
   amountKind: StockItem['amountKind']
   quantity?: string | null
@@ -114,7 +122,7 @@ registerReducer(
     }
     if (p.source === 'manual' || p.source === 'shopping')
       await rememberPick(db, product.id, p.locationId, clientTime)
-    await db.stock_item.put({
+    const row: StockItem = {
       ...(await base(db, p.id, clientTime)),
       productId: product.id,
       locationId: p.locationId,
@@ -128,7 +136,9 @@ registerReducer(
       source: p.source,
       parentItemId: null,
       note: p.note ?? null,
-    })
+    }
+    await db.stock_item.put(row)
+    await restocked(db, row)
     await logEvent(db, clientTime, {
       id: p.eventId,
       stockItemId: p.id,

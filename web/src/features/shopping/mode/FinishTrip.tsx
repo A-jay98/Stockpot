@@ -11,6 +11,7 @@ import { useCaptureLines } from '../../capture/hooks'
 import { useNoExpiry } from '../../inventory/foodRules'
 import { homeLocation, usePlaceContext } from '../../inventory/place'
 import { PhotoPicker } from '../../photos/PhotoPicker'
+import { ReadAgain } from '../../receipts/ReadAgain'
 import { ReceiptReview } from '../../receipts/ReceiptReview'
 import type { Row } from '../items'
 import { type PutAwayChoice, putAwayRows } from '../putAway'
@@ -315,6 +316,7 @@ function TripReceipt({
           </span>
         </span>
       </div>
+      {stuck && <ReadAgain capture={capture} />}
       {cart.length > 0 && (
         <Button
           block

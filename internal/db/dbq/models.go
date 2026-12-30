@@ -219,6 +219,8 @@ type CaptureLine struct {
 	ShoppingItemID  *uuid.UUID
 	Barcode         *string
 	Level           *string
+	PaidCents       *int32
+	PriceState      *string
 }
 
 type CaptureLog struct {
@@ -630,6 +632,7 @@ type Product struct {
 	RecipeID            *uuid.UUID
 	ImageBlob           *string
 	MealID              *uuid.UUID
+	PriceApart          bool
 }
 
 type ProductBarcode struct {
@@ -954,6 +957,7 @@ type StockItem struct {
 	Note          *string
 	CookSessionID *uuid.UUID
 	CaptureLineID *uuid.UUID
+	MergedInto    *uuid.UUID
 }
 
 type Store struct {

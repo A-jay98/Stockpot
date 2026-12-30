@@ -29,8 +29,12 @@ type problem struct {
 	Detail string `json:"detail"`
 }
 
+// ReceiptOffDetail tells the user why FlagReceipt stopped a receipt and where
+// the switch is.
+const ReceiptOffDetail = "Reading receipts is turned off. An admin can turn it on under Admin → Capture, or you can type the items."
+
 var (
-	receiptOff         = problem{"receipt_off", "Reading receipts is turned off. Type the items instead."}
+	receiptOff         = problem{"receipt_off", ReceiptOffDetail}
 	receiptUnavailable = problem{"receipt_unavailable", "Receipts can't be read yet. Type the items instead."}
 )
 

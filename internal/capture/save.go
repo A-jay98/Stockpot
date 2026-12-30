@@ -90,6 +90,25 @@ func (s *Service) receiptMatch(ctx context.Context, tx pgx.Tx, p Ref) error {
 	return Reconcile(ctx, tx, hh, p.ID)
 }
 
+// receiptRead reads a receipt again that couldn't be read (reading was off,
+// no reader was available, or it failed). Any other receipt is left alone.
+func (s *Service) receiptRead(ctx context.Context, tx pgx.Tx, p Ref) error {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := loadOpen(ctx, tx, hh, p.ID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE capture c SET status = 'queued', error = NULL, attempts = 0
+		WHERE id = $1 AND kind = 'receipt' AND status IN ('needs_input', 'failed') AND cardinality(blob_refs) > 0
+		  AND NOT EXISTS (SELECT 1 FROM capture_line l WHERE l.capture_id = c.id AND l.deleted_at IS NULL)`, p.ID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.enqueue(ctx, tx, p.ID)
+}
+
 func (s *Service) receiptSave(ctx context.Context, tx pgx.Tx, p ReceiptSave) error {
 	hh, err := identity.HouseholdID(ctx)
 	if err != nil {

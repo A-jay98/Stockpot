@@ -10,6 +10,7 @@ import type { CaptureStatus } from '../../../offline/replica'
 import { Button, toast } from '../../../ui'
 import { BlobImage } from '../../photos/BlobImage'
 import { PhotoPicker } from '../../photos/PhotoPicker'
+import { ReadAgain } from '../../receipts/ReadAgain'
 import { ReceiptReview } from '../../receipts/ReceiptReview'
 import { useCaptureLines } from '../hooks'
 import '../commands'
@@ -188,6 +189,7 @@ export function ReceiptTab() {
             {capture.error?.detail ?? "This receipt couldn't be read."}
           </p>
           <div className="flex flex-wrap gap-2">
+            <ReadAgain capture={capture} />
             <Button asChild variant="secondary" size="sm">
               <Link to="/capture" onClick={retake}>
                 <Keyboard aria-hidden />
