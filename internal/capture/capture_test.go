@@ -28,6 +28,7 @@ func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }
 
 type env struct {
 	pool *pgxpool.Pool
+	set  *settings.Store
 	svc  *commands.Service
 	hh   uuid.UUID
 	ctx  context.Context
@@ -55,7 +56,7 @@ func newEnv(t *testing.T) *env {
 	})
 	shopping.Register(reg, resolve.Resolver{})
 	capture.New(capture.Deps{Pool: pool, Settings: store, Resolver: resolve.Resolver{}}).Register(reg)
-	e := &env{pool: pool, svc: commands.NewService(pool, reg), loc: map[string]uuid.UUID{}}
+	e := &env{pool: pool, set: store, svc: commands.NewService(pool, reg), loc: map[string]uuid.UUID{}}
 	if err := pool.QueryRow(t.Context(), `INSERT INTO household (id, name) VALUES (gen_random_uuid(), 'Home') RETURNING id`).Scan(&e.hh); err != nil {
 		t.Fatal(err)
 	}
@@ -462,6 +463,9 @@ func TestLineUpdateAndReceiptFlagOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	rid := uuid.New()
+	if err := settings.SetValue(t.Context(), e.set, capture.FlagReceipt, false, nil); err != nil {
+		t.Fatal(err)
+	}
 	e.ok(t, "capture.create", map[string]any{"id": rid, "kind": "receipt", "blobRefs": []string{ref}})
 	if st, _, _ := e.summary(t, rid); st != "needs_input" {
 		t.Fatalf("receipt with the flag off: %s", st)

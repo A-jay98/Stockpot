@@ -149,6 +149,17 @@ describe('Receipt tab', () => {
       error: { code: 'not_a_receipt', detail: "That doesn't look like a receipt." },
     })
     await screen.findByText("That doesn't look like a receipt.")
+    expect(screen.queryByText('Read it again')).toBeNull() // the same photo won't help
+
+    // Reading was off: the same photos can be read once it is on.
+    await db.capture.update(c?.id ?? '', {
+      error: { code: 'receipt_off', detail: 'Reading receipts is turned off.' },
+    })
+    await userEvent.click(await screen.findByText('Read it again'))
+    await screen.findByText('Waiting to be read…')
+    expect(await db.capture.get(c?.id ?? '')).toMatchObject({ status: 'queued', error: null })
+    await db.capture.update(c?.id ?? '', { status: 'needs_input', error: null })
+    await screen.findByText('Type the items instead')
     expect(screen.getByText('Type the items instead').closest('a')).toHaveAttribute(
       'href',
       '/capture',

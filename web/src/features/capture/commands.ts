@@ -357,6 +357,28 @@ registerReducer('capture.commit', async (db, p, { clientTime }) => {
   await refresh(db, p.id, clientTime)
 })
 
+/** Reasons a receipt wasn't read that the photo has nothing to do with. */
+const notThePhoto = new Set(['receipt_off', 'receipt_unavailable'])
+
+/** Whether reading the same photos again may work (capture.receipt.read). */
+export const canReadAgain = (c: Pick<Capture, 'kind' | 'status' | 'blobRefs' | 'error'>) =>
+  c.kind === 'receipt' &&
+  c.blobRefs.length > 0 &&
+  (c.status === 'failed' ||
+    (c.status === 'needs_input' && (!c.error || notThePhoto.has(c.error.code ?? ''))))
+
+registerReducer('capture.receipt.read', async (db, p, { clientTime }) => {
+  const c = await db.capture.get(p.id)
+  if (c?.kind === 'receipt' && (c.status === 'needs_input' || c.status === 'failed'))
+    await db.capture.put({
+      ...c,
+      status: 'queued',
+      error: null,
+      attempts: 0,
+      updatedAt: clientTime,
+    })
+})
+
 /** Items ticked after a receipt was read are paired with it on the server; the pull brings it. */
 registerReducer('capture.receipt.match', async () => {})
 
