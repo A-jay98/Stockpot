@@ -1,6 +1,7 @@
 import {
   type InfiniteData,
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -8,6 +9,8 @@ import {
 } from '@tanstack/react-query'
 import { api, unwrap } from '../api/client'
 import type { components } from '../api/schema'
+import { accessKey } from '../features/access/api'
+import { meKey } from '../features/auth/session'
 
 type S = components['schemas']
 export type Overview = S['AdminOverview']
@@ -24,6 +27,7 @@ export const adminKeys = {
   overview: () => [...adminKeys.all, 'overview'] as const,
   logs: (f: LogFilters) => [...adminKeys.all, 'logs', f] as const,
   jobs: (f: JobFilters) => [...adminKeys.all, 'jobs', f] as const,
+  access: () => [...adminKeys.all, 'api-access'] as const,
   settings: () => [...adminKeys.all, 'settings'] as const,
 }
 
@@ -144,6 +148,13 @@ function replaceSetting(old: { items: Setting[] } | undefined, next: Setting) {
   return { items: old.items.map((s) => (s.key === next.key ? next : s)) }
 }
 
+/** The public API's settings show in Connected apps, and its flag in the account. */
+function refreshAccess(qc: QueryClient, key: string) {
+  if (!key.startsWith('api.') && key !== 'flag.public_api' && key !== 'flag.static_keys') return
+  for (const queryKey of [accessKey, adminKeys.access(), meKey])
+    void qc.invalidateQueries({ queryKey })
+}
+
 export function useSaveSetting() {
   const qc = useQueryClient()
   return useMutation({
@@ -152,6 +163,7 @@ export function useSaveSetting() {
     onSuccess: (s) => {
       qc.setQueryData<SettingList>(adminKeys.settings(), (old) => replaceSetting(old, s))
       void qc.invalidateQueries({ queryKey: [...adminKeys.all, 'audit'] })
+      refreshAccess(qc, s.key)
     },
   })
 }
@@ -164,6 +176,7 @@ export function useResetSetting() {
     onSuccess: (s) => {
       qc.setQueryData<SettingList>(adminKeys.settings(), (old) => replaceSetting(old, s))
       void qc.invalidateQueries({ queryKey: [...adminKeys.all, 'audit'] })
+      refreshAccess(qc, s.key)
     },
   })
 }

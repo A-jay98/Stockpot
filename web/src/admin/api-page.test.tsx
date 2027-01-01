@@ -9,6 +9,7 @@ const item = (over: Partial<Access>): Access => ({
   kind: 'oauth',
   name: 'Hallway screen',
   scopes: ['list:read'],
+  householdId: 'h1',
   householdName: 'Home',
   clientId: 'hallway',
   userName: 'AJ',

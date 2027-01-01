@@ -18,5 +18,8 @@ export function lastUsed(iso: string | undefined, now = new Date()): string {
   return days === 1 ? 'Yesterday' : day(iso)
 }
 
+/** The household it was for is gone, or the person left it: the server refuses it. */
+export const isHomeless = (a: { householdId?: string }) => !a.householdId
+
 export const isExpired = (a: { expiresAt?: string }, now = new Date()) =>
   !!a.expiresAt && new Date(a.expiresAt) <= now

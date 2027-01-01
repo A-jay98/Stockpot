@@ -15,11 +15,15 @@ API=${quote(resource)}
 CLIENT=${quote(clientId)}
 KEEP="$HOME/.stockpot-sign-in"  # one file per script
 
-get() { printf '%s' "$1" | jq -r "$2"; }
+get() { printf '%s' "$1" | jq -r "$2" 2>/dev/null; }
 
 # Each answer has a new refresh token. It must replace the old one.
 keep() {
-  (umask 077; get "$1" .refresh_token > "$KEEP.new") && mv "$KEEP.new" "$KEEP"
+  new=$(get "$1" '.refresh_token // empty')
+  [ -z "$new" ] || (
+    umask 077; rm -f "$KEEP.new"
+    printf '%s' "$new" > "$KEEP.new" && mv "$KEEP.new" "$KEEP"
+  )
 }`
 
   const signIn = `if [ ! -s "$KEEP" ]; then
@@ -32,11 +36,14 @@ keep() {
   echo "and enter $(get "$ask" .user_code)"
 
   wait=$(get "$ask" '.interval // 5')
-  while :; do
+  left=$(get "$ask" '.expires_in // 900')
+  while [ "$left" -gt 0 ]; do
     sleep "$wait"
-    answer=$(curl -s "$ID/api/oidc/token" \\
+    left=$((left - wait))
+    # Secrets go through stdin or a file, so they don't show in the process list.
+    answer=$(printf '%s' "$code" | curl -s "$ID/api/oidc/token" \\
       -d grant_type=urn:ietf:params:oauth:grant-type:device_code \\
-      -d "client_id=$CLIENT" --data-urlencode "device_code=$code")
+      -d "client_id=$CLIENT" --data-urlencode device_code@-)
     case $(get "$answer" '.error // "none"') in
       none) break ;;
       "" | authorization_pending) ;;
@@ -45,16 +52,17 @@ keep() {
     esac
   done
   keep "$answer"
+  [ -s "$KEEP" ] || { echo "Not connected: no approval in time."; exit 1; }
 fi`
 
   const use = `answer=$(curl -s "$ID/api/oidc/token" \\
   -d grant_type=refresh_token -d "client_id=$CLIENT" \\
-  --data-urlencode "refresh_token=$(cat "$KEEP")")
+  --data-urlencode "refresh_token@$KEEP")
 token=$(get "$answer" '.access_token // empty')
 [ "$token" ] || { echo "Couldn't renew: $answer. On invalid_grant, delete $KEEP and run this again."; exit 1; }
 keep "$answer"
 
-curl -s "$API/v1/list" -H "Authorization: Bearer $token"`
+printf 'Authorization: Bearer %s' "$token" | curl -s -H @- "$API/v1/list"`
 
   return { setup, signIn, use, whole: `${setup}\n\n${signIn}\n\n${use}\n` }
 }

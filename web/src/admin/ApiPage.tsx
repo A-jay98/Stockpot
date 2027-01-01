@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { type Access, type AccessOverview, errorText } from '../features/access/api'
 import { CopyRows, NotRecommended, ScopeList } from '../features/access/parts'
 import { allScopes } from '../features/access/scopes'
-import { day, isExpired, lastUsed } from '../features/access/when'
+import { day, isExpired, isHomeless, lastUsed } from '../features/access/when'
 import {
   Badge,
   Button,
@@ -24,9 +24,13 @@ import { AdminPage, ErrorNote } from './ui'
 const heading = 't-label m-0 text-ink-muted'
 
 /** Why something works or doesn't, in one word. */
-function status(a: Access, o: AccessOverview): 'On' | 'Off' | 'Disconnected' | 'Expired' {
+function status(
+  a: Access,
+  o: AccessOverview,
+): 'On' | 'Off' | 'Disconnected' | 'Expired' | 'No household' {
   if (a.endedAt) return 'Disconnected'
   if (isExpired(a)) return 'Expired'
+  if (isHomeless(a)) return 'No household'
   return o.publicApi && (a.kind === 'oauth' || o.staticKeys) ? 'On' : 'Off'
 }
 
@@ -104,7 +108,7 @@ function Switches({ overview: o }: { overview: AccessOverview }) {
           subtitle={
             o.staticKeys
               ? 'Everyone can create their own. Signing in with J ID is safer.'
-              : 'All stopped. Turn on to let them work again.'
+              : 'All stopped. Turn on to let them work again. Signing in with J ID is safer.'
           }
           trailing={
             <Switch
@@ -181,7 +185,12 @@ function Everyone({ overview: o }: { overview: AccessOverview }) {
         Admins can disconnect or revoke any of these. They can’t see a key.
       </p>
       <Dialog open={!!current} onOpenChange={(open) => !open && setOpenId(undefined)}>
-        {current && <Detail item={current} onDone={() => setOpenId(undefined)} />}
+        {current && (
+          <Detail
+            item={current}
+            onDone={() => setOpenId((id) => (id === current.id ? undefined : id))}
+          />
+        )}
       </Dialog>
     </section>
   )
@@ -205,6 +214,12 @@ function Detail({ item: a, onDone }: { item: Access; onDone: () => void }) {
       description={key ? 'Static key' : 'Signed in with J ID'}
       className="[overflow-wrap:anywhere]"
     >
+      {key && (
+        <p className="t-body-sm m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-muted">
+          <NotRecommended />
+          <span>Signing in with J ID is safer.</span>
+        </p>
+      )}
       <ScopeList scopes={a.scopes} />
       <dl className="t-body-sm m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <Row label="Person">{a.userName}</Row>

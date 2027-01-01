@@ -5,7 +5,7 @@ import { Badge, Button, List, ListItem } from '../../ui'
 import type { Access, AccessOverview } from './api'
 import { BackTo, Column, Heading, NotRecommended, note, WithAccess } from './parts'
 import { brief } from './scopes'
-import { day, isExpired, lastUsed } from './when'
+import { day, isExpired, isHomeless, lastUsed } from './when'
 
 /** Settings → Connected apps: what can use Stockpot as this person. */
 export function AppsPage() {
@@ -78,8 +78,14 @@ function AppRow({ app: a, script }: { app: Access; script: boolean }) {
       asChild
       leading={script ? <Terminal /> : <Monitor />}
       title={a.name}
-      subtitle={a.endedAt ? 'Disconnected' : `${brief(a.scopes)} · ${lastUsed(a.lastUsedAt)}`}
-      trailing={a.endedAt && <Badge>Off</Badge>}
+      subtitle={
+        a.endedAt
+          ? 'Disconnected'
+          : isHomeless(a)
+            ? 'Needs a household'
+            : `${brief(a.scopes)} · ${lastUsed(a.lastUsedAt)}`
+      }
+      trailing={(a.endedAt || isHomeless(a)) && <Badge>Off</Badge>}
     >
       <Link to={`/settings/apps/${a.id}`} />
     </ListItem>
@@ -97,11 +103,13 @@ function KeyRow({ item: k, on }: { item: Access; on: boolean }) {
       subtitle={
         expired
           ? `Expired ${until}`
-          : on
-            ? `${brief(k.scopes)} · until ${until}`
-            : 'Stopped by an admin'
+          : !on
+            ? 'Stopped by an admin'
+            : isHomeless(k)
+              ? 'Its household is gone'
+              : `${brief(k.scopes)} · until ${until}`
       }
-      trailing={(expired || !on) && <Badge>Off</Badge>}
+      trailing={(expired || !on || isHomeless(k)) && <Badge>Off</Badge>}
     >
       <Link to={`/settings/apps/${k.id}`} />
     </ListItem>

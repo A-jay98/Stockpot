@@ -21,7 +21,7 @@ Every sign-in asks for:
 - the [scopes](#scopes) you need, and no others.
 - `offline_access`, to stay signed in.
 
-The access token lasts an hour. Use the refresh token to get the next one. **Each renewal returns a new refresh token that must replace the old one.** The old one works for one more minute, in case the answer got lost. Using it after that ends the sign-in, and the person has to approve the app again.
+The access token lasts an hour. Use the refresh token to get the next one. **Each renewal returns a new refresh token that must replace the old one.** The old one works for one more minute, in case the answer got lost. Using it after that ends the sign-in, and the person has to approve the app again. A sign-in also ends when it isn't renewed for about 30 days.
 
 The person must have signed in to Stockpot once before. Tokens that an app gets for itself (client credentials) are refused, because there is no person behind them.
 
@@ -65,7 +65,7 @@ An admin adds your app in Pocket ID and gives it access to the Stockpot API. Tha
 
 ### Scripts: device code
 
-Scripts share one ready-made app, so you don't need an admin. Connected apps → Connect an app → A script shows its client ID, and this script with your own addresses filled in:
+Scripts share one ready-made app, so once an admin has set that up you don't need one. Connected apps → Connect an app → A script shows its client ID, and this script with your own addresses filled in:
 
 ```sh
 #!/bin/sh
@@ -75,11 +75,15 @@ API='https://stockpot.example.com/api/public'
 CLIENT='your-client-id'
 KEEP="$HOME/.stockpot-sign-in"  # one file per script
 
-get() { printf '%s' "$1" | jq -r "$2"; }
+get() { printf '%s' "$1" | jq -r "$2" 2>/dev/null; }
 
 # Each answer has a new refresh token. It must replace the old one.
 keep() {
-  (umask 077; get "$1" .refresh_token > "$KEEP.new") && mv "$KEEP.new" "$KEEP"
+  new=$(get "$1" '.refresh_token // empty')
+  [ -z "$new" ] || (
+    umask 077; rm -f "$KEEP.new"
+    printf '%s' "$new" > "$KEEP.new" && mv "$KEEP.new" "$KEEP"
+  )
 }
 
 if [ ! -s "$KEEP" ]; then
@@ -92,11 +96,14 @@ if [ ! -s "$KEEP" ]; then
   echo "and enter $(get "$ask" .user_code)"
 
   wait=$(get "$ask" '.interval // 5')
-  while :; do
+  left=$(get "$ask" '.expires_in // 900')
+  while [ "$left" -gt 0 ]; do
     sleep "$wait"
-    answer=$(curl -s "$ID/api/oidc/token" \
+    left=$((left - wait))
+    # Secrets go through stdin or a file, so they don't show in the process list.
+    answer=$(printf '%s' "$code" | curl -s "$ID/api/oidc/token" \
       -d grant_type=urn:ietf:params:oauth:grant-type:device_code \
-      -d "client_id=$CLIENT" --data-urlencode "device_code=$code")
+      -d "client_id=$CLIENT" --data-urlencode device_code@-)
     case $(get "$answer" '.error // "none"') in
       none) break ;;
       "" | authorization_pending) ;;
@@ -105,16 +112,17 @@ if [ ! -s "$KEEP" ]; then
     esac
   done
   keep "$answer"
+  [ -s "$KEEP" ] || { echo "Not connected: no approval in time."; exit 1; }
 fi
 
 answer=$(curl -s "$ID/api/oidc/token" \
   -d grant_type=refresh_token -d "client_id=$CLIENT" \
-  --data-urlencode "refresh_token=$(cat "$KEEP")")
+  --data-urlencode "refresh_token@$KEEP")
 token=$(get "$answer" '.access_token // empty')
 [ "$token" ] || { echo "Couldn't renew: $answer. On invalid_grant, delete $KEEP and run this again."; exit 1; }
 keep "$answer"
 
-curl -s "$API/v1/list" -H "Authorization: Bearer $token"
+printf 'Authorization: Bearer %s' "$token" | curl -s -H @- "$API/v1/list"
 ```
 
 Only enter a code that your own script just showed you: whoever started the sign-in gets the access.
@@ -135,7 +143,7 @@ A write scope doesn't include reading. Ask for both if you need both.
 
 ## Endpoints
 
-The examples use:
+The examples use curl 7.82 or newer, for `--json`:
 
 ```sh
 API=https://stockpot.example.com/api/public/v1
@@ -267,6 +275,7 @@ Errors are problem documents (RFC 9457, `application/problem+json`). `code` is s
 
 | status | `code` | what to do |
 | --- | --- | --- |
+| 400 | `bad_request` | The request isn't valid JSON or doesn't match the contract. |
 | 401 | `invalid_token` | Renew the token. If that fails, ask the person to sign in again. A key that gets this is wrong, expired or revoked. |
 | 403 | `insufficient_scope` | Ask for one of `required_scopes`. |
 | 403 | `app_disconnected` | The person or an admin disconnected the app. Signing in again doesn't undo that; they can allow it again in Connected apps. |

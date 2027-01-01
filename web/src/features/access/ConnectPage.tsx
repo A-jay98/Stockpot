@@ -127,7 +127,8 @@ function ConnectScript({ overview: o }: { overview: AccessOverview }) {
       </Part>
       <Part title="3. Renew and call the API" code={s.use} label="Renewal and call">
         An access token lasts an hour. Each renewal returns a new refresh token that must replace
-        the old one; using an old one again ends the sign-in.
+        the old one; using an old one again ends the sign-in. So does not using it for about 30
+        days.
       </Part>
     </>
   )

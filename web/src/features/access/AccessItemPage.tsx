@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Page } from '../../app/Page'
 import {
@@ -83,6 +83,7 @@ function useChange() {
 function AppDetail({ item: a }: { item: Access }) {
   const { run, pending } = useChange()
   const [moving, setMoving] = useState(false)
+  const [household, setHousehold] = useState(a.householdId)
   const households = (useMe().data?.households ?? []).filter((h) => !h.disabled)
   if (a.endedAt)
     return (
@@ -125,7 +126,10 @@ function AppDetail({ item: a }: { item: Access }) {
                 variant="secondary"
                 className="h-9"
                 aria-label="Change household"
-                onClick={() => setMoving(true)}
+                onClick={() => {
+                  setHousehold(a.householdId)
+                  setMoving(true)
+                }}
               >
                 Change
               </Button>
@@ -149,24 +153,35 @@ function AppDetail({ item: a }: { item: Access }) {
           title="Which household?"
           description={`${a.name} sees and changes only this one.`}
         >
-          <fieldset aria-label="Household" className={choices} disabled={pending}>
-            {households.map((h) => (
-              <Choice
-                key={h.householdId}
-                type="radio"
-                name="household"
-                title={h.name}
-                checked={h.householdId === a.householdId}
-                onChange={() =>
-                  run(
-                    { do: 'update', id: a.id, householdId: h.householdId },
-                    `Uses ${h.name} now`,
-                    () => setMoving(false),
-                  )
-                }
-              />
-            ))}
-          </fieldset>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const to = households.find((h) => h.householdId === household)
+              if (to && !pending)
+                run(
+                  { do: 'update', id: a.id, householdId: to.householdId },
+                  `Uses ${to.name} now`,
+                  () => setMoving(false),
+                )
+            }}
+          >
+            <fieldset aria-label="Household" className={choices}>
+              {households.map((h) => (
+                <Choice
+                  key={h.householdId}
+                  type="radio"
+                  name="household"
+                  title={h.name}
+                  checked={h.householdId === household}
+                  onChange={() => setHousehold(h.householdId)}
+                />
+              ))}
+            </fieldset>
+            <Button type="submit" disabled={!household || pending}>
+              Save
+            </Button>
+          </form>
         </SheetContent>
       </Sheet>
     </>
@@ -176,6 +191,13 @@ function AppDetail({ item: a }: { item: Access }) {
 function KeyDetail({ item: k, on }: { item: Access; on: boolean }) {
   const { run, pending } = useChange()
   const navigate = useNavigate()
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const expired = isExpired(k)
   return (
     <>
@@ -210,11 +232,10 @@ function KeyDetail({ item: k, on }: { item: Access; on: boolean }) {
         description="Anything using this key stops working right away. You can’t undo this, but you can create a new key."
         disabled={pending}
         onConfirm={() =>
-          run(
-            { do: 'end', id: k.id },
-            'Key revoked',
-            () => void navigate('/settings/apps', { replace: true }),
-          )
+          run({ do: 'end', id: k.id }, 'Key revoked', () => {
+            // Not when they went elsewhere while it was pending.
+            if (mounted.current) void navigate('/settings/apps', { replace: true })
+          })
         }
       />
     </>

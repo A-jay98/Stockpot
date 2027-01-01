@@ -152,6 +152,8 @@ describe('one app or key', () => {
     renderApp('/settings/apps/a1', { me })
     await user.click(await screen.findByRole('button', { name: 'Change household' }))
     await user.click(screen.getByRole('radio', { name: 'Cabin' }))
+    expect(calls).toEqual([]) // arrow keys select too, so only Save moves it
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     await user.click(screen.getByRole('button', { name: 'Rename' }))
@@ -273,6 +275,19 @@ describe('a new static key', () => {
     expect(screen.getByText(KEY)).toBeInTheDocument()
     online.mockReturnValue(true)
     window.dispatchEvent(new Event('online')) // TanStack Query keeps track for later tests
+  })
+
+  test('a lost answer says the key may exist', async () => {
+    const user = userEvent.setup()
+    mockApi({}, () => {
+      throw new TypeError('network')
+    })
+    renderApp('/settings/apps/new-key', { me })
+    await toForm(user)
+    await user.type(screen.getByRole('textbox', { name: 'What is it for?' }), 'Button')
+    await user.click(screen.getByRole('checkbox', { name: /Add to the List/ }))
+    await user.click(screen.getByRole('button', { name: 'Create key' }))
+    expect(await screen.findByText(/may have been created/)).toBeInTheDocument()
   })
 
   test('a refusal keeps the form as it was', async () => {

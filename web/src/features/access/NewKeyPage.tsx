@@ -2,12 +2,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Copy, TriangleAlert } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { ApiError } from '../../api/problem'
 import { Page } from '../../app/Page'
 import { useHideTabs } from '../../app/shell-context'
 import { useOnline } from '../../pwa/useOnline'
 import { Button, Field, Input, Segmented } from '../../ui'
 import { useMe } from '../auth/session'
-import { accessKey, createKey, errorText, type Scope, useAccess } from './api'
+import { accessKey, createKey, type Scope, useAccess } from './api'
 import {
   BackTo,
   Choice,
@@ -28,6 +29,7 @@ import { allScopes, scopeText } from './scopes'
  */
 export function NewKeyPage() {
   const [step, setStep] = useState<'warning' | 'form'>('warning')
+  const [returned, setReturned] = useState(false)
   const [key, setKey] = useState<string>()
   // Nothing may take the key off the screen before it's copied, such as the connection dropping.
   if (key) return <ShownKey value={key} />
@@ -40,7 +42,10 @@ export function NewKeyPage() {
             variant="secondary"
             size="icon"
             aria-label="Back"
-            onClick={() => setStep('warning')}
+            onClick={() => {
+              setStep('warning')
+              setReturned(true)
+            }}
           >
             <ArrowLeft aria-hidden />
           </Button>
@@ -53,18 +58,32 @@ export function NewKeyPage() {
         {step === 'form' ? (
           <KeyForm onCreated={setKey} />
         ) : (
-          <Warning onGo={() => setStep('form')} />
+          <Warning returned={returned} onGo={() => setStep('form')} />
         )}
       </Column>
     </Page>
   )
 }
 
-function Warning({ onGo }: { onGo: () => void }) {
+/** Takes the focus when a step replaces the one before, so it isn't lost and gets read out. */
+function useFocused<T extends HTMLElement>(on = true) {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    if (on) ref.current?.focus()
+  }, [on])
+  return ref
+}
+
+function Warning({ onGo, returned }: { onGo: () => void; returned: boolean }) {
+  const title = useFocused<HTMLHeadingElement>(returned)
   return (
     <>
       <section className="flex flex-col gap-2.5 rounded-lg bg-soon-bg p-4">
-        <h2 className="t-title m-0 flex items-center gap-2 text-[18px] text-soon">
+        <h2
+          ref={title}
+          tabIndex={-1}
+          className="t-title m-0 flex outline-none items-center gap-2 text-[18px] text-soon"
+        >
           <TriangleAlert aria-hidden className="size-5 shrink-0" />
           Static keys aren’t recommended
         </h2>
@@ -107,6 +126,7 @@ const lengths = [
 
 function KeyForm({ onCreated }: { onCreated: (key: string) => void }) {
   const qc = useQueryClient()
+  const intro = useFocused<HTMLParagraphElement>()
   const online = useOnline()
   const me = useMe().data
   const off = useAccess().data?.staticKeys === false
@@ -136,10 +156,16 @@ function KeyForm({ onCreated }: { onCreated: (key: string) => void }) {
         expiresInDays: Number(days),
       })
       onCreated(made.key)
-      void qc.invalidateQueries({ queryKey: accessKey })
     } catch (err) {
-      setError(errorText(err))
+      // Without an answer nobody knows whether the key was made.
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'No answer from the server. The key may have been created: check Connected apps and revoke it there before you try again.',
+      )
       setBusy(false)
+    } finally {
+      void qc.invalidateQueries({ queryKey: accessKey })
     }
   }
 
@@ -155,7 +181,11 @@ function KeyForm({ onCreated }: { onCreated: (key: string) => void }) {
 
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
-      <p className={`${note} flex flex-wrap items-center gap-x-2 gap-y-1`}>
+      <p
+        ref={intro}
+        tabIndex={-1}
+        className={`${note} flex flex-wrap outline-none items-center gap-x-2 gap-y-1`}
+      >
         <NotRecommended />
         <span>
           <Link to="/settings/apps/connect">Connect with J ID</Link> if it can sign in.
@@ -232,9 +262,7 @@ function KeyForm({ onCreated }: { onCreated: (key: string) => void }) {
 
 function ShownKey({ value }: { value: string }) {
   useHideTabs(true)
-  const intro = useRef<HTMLParagraphElement>(null)
-  // The form is gone; say where they are now.
-  useEffect(() => intro.current?.focus(), [])
+  const intro = useFocused<HTMLParagraphElement>()
   return (
     <Page title="Copy your key">
       <Column>
@@ -254,6 +282,10 @@ function ShownKey({ value }: { value: string }) {
         <p className="t-body-sm m-0 rounded-lg bg-soon-bg p-4">
           Treat it like a password. If it ends up somewhere it shouldn’t, revoke it in Connected
           apps.
+        </p>
+        <p className={`${note} flex flex-wrap items-center gap-x-2 gap-y-1`}>
+          <NotRecommended />
+          <span>If this can sign in, J ID is safer.</span>
         </p>
         <Button asChild variant="secondary">
           <Link to="/settings/apps" replace>

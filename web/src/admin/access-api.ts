@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../api/client'
 import { type AccessOverview, accessKey } from '../features/access/api'
-import { meKey } from '../features/auth/session'
 import { adminKeys, useSaveSetting } from './api'
 
-const key = [...adminKeys.all, 'api-access'] as const
+const key = adminKeys.access()
 
 /** Everyone's apps and keys, with the addresses and switches. Never a key itself. */
 export function useAdminAccess() {
@@ -46,10 +45,8 @@ export function useAccessSwitch() {
   return useMutation({
     mutationFn: ({ name, on }: { name: Switch; on: boolean }) =>
       save.mutateAsync({ key: flags[name], value: on }),
-    onSuccess: (_s, { name, on }) => {
-      qc.setQueryData<AccessOverview>(key, (old) => old && { ...old, [name]: on })
-      void qc.invalidateQueries({ queryKey: accessKey })
-      void qc.invalidateQueries({ queryKey: meKey }) // Me.publicApi shows or hides Connected apps
-    },
+    // Saving a flag also refreshes this list (useSaveSetting).
+    onSuccess: (_s, { name, on }) =>
+      qc.setQueryData<AccessOverview>(key, (old) => old && { ...old, [name]: on }),
   })
 }
