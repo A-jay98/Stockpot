@@ -1,4 +1,5 @@
 {
+  "about": "Cases the TypeScript parser (web/src/features/capture/text/parse.ts) and the Go one (internal/capture/text) agree on. `pairs` replaces the known pairs; `units` is every unit word.",
   "today": "2026-12-02",
   "cases": [
     {
@@ -590,6 +591,326 @@
         }
       ],
       "note": "nothing to name: Name it"
+    },
+    {
+      "text": "2 crème fraîche, jalapeños and açaí",
+      "items": [
+        {
+          "name": "Crème fraîche",
+          "qty": "2"
+        },
+        {
+          "name": "Jalapeños"
+        },
+        {
+          "name": "Açaí"
+        }
+      ],
+      "note": "accents, also next to the word boundary"
+    },
+    {
+      "text": "épinards et crème, œufs x6",
+      "items": [
+        {
+          "name": "Épinards et crème"
+        },
+        {
+          "name": "Œufs",
+          "qty": "6"
+        }
+      ],
+      "note": "accented first letters get a capital; only English \"and\" splits"
+    },
+    {
+      "text": "شیر، نان, 2 kg برنج",
+      "items": [
+        {
+          "name": "شیر، نان"
+        },
+        {
+          "name": "برنج",
+          "qty": "2",
+          "unit": "kg"
+        }
+      ],
+      "note": "Persian: the Persian comma doesn't split"
+    },
+    {
+      "text": "ماست and سبزی‌خوردن",
+      "items": [
+        {
+          "name": "ماست"
+        },
+        {
+          "name": "سبزی‌خوردن"
+        }
+      ],
+      "note": "Persian with a zero-width non-joiner"
+    },
+    {
+      "text": "۲ نان",
+      "items": [
+        {
+          "name": "۲ نان"
+        }
+      ],
+      "note": "Persian digits aren't read as an amount"
+    },
+    {
+      "text": "½ cup cream, 1 ½ kg flour, ¼kg nuts",
+      "items": [
+        {
+          "name": "Cream",
+          "qty": "0.5",
+          "unit": "cup"
+        },
+        {
+          "name": "1 ½ kg flour"
+        },
+        {
+          "name": "Nuts",
+          "qty": "0.25",
+          "unit": "kg"
+        }
+      ],
+      "note": "fraction signs; a mixed number needs a plain fraction"
+    },
+    {
+      "text": "1 1/2 lb beef",
+      "items": [
+        {
+          "name": "Beef",
+          "qty": "1.5",
+          "unit": "lb"
+        }
+      ],
+      "note": "a mixed number"
+    },
+    {
+      "text": "1,5 l milk, 2,5 kg rice,bread",
+      "items": [
+        {
+          "name": "Milk",
+          "qty": "1.5",
+          "unit": "l"
+        },
+        {
+          "name": "Rice",
+          "qty": "2.5",
+          "unit": "kg"
+        },
+        {
+          "name": "Bread"
+        }
+      ],
+      "note": "decimal commas next to separating ones"
+    },
+    {
+      "text": "rice 1,5kg",
+      "items": [
+        {
+          "name": "Rice",
+          "qty": "1.5",
+          "unit": "kg"
+        }
+      ],
+      "note": "a decimal comma at the end"
+    },
+    {
+      "text": "shrimp and grits and limes",
+      "pairs": [
+        "shrimp and grits"
+      ],
+      "items": [
+        {
+          "name": "Shrimp and grits"
+        },
+        {
+          "name": "Limes"
+        }
+      ],
+      "note": "\"and\" inside a name from the catalog"
+    },
+    {
+      "text": "Salt and Pepper and candy and sandwiches",
+      "items": [
+        {
+          "name": "Salt and Pepper"
+        },
+        {
+          "name": "Candy"
+        },
+        {
+          "name": "Sandwiches"
+        }
+      ],
+      "note": "case is kept, \"and\" inside words doesn't split"
+    },
+    {
+      "text": "unsalt and pepper",
+      "items": [
+        {
+          "name": "Unsalt"
+        },
+        {
+          "name": "Pepper"
+        }
+      ],
+      "note": "a pair only counts as whole words"
+    },
+    {
+      "text": "brandy & crackers plus dip",
+      "items": [
+        {
+          "name": "Brandy"
+        },
+        {
+          "name": "Crackers"
+        },
+        {
+          "name": "Dip"
+        }
+      ],
+      "note": "& and plus"
+    },
+    {
+      "text": "milk 2l\r\n\teggs",
+      "items": [
+        {
+          "name": "Milk",
+          "qty": "2",
+          "unit": "l"
+        },
+        {
+          "name": "Eggs"
+        }
+      ],
+      "note": "no-break spaces, tabs and Windows line ends"
+    },
+    {
+      "text": "0 eggs, 1/0 figs",
+      "items": [
+        {
+          "name": "0 eggs"
+        },
+        {
+          "name": "1/0 figs"
+        }
+      ],
+      "note": "numbers that aren't amounts"
+    },
+    {
+      "text": "milk use by 31/02/2027",
+      "items": [
+        {
+          "name": "Milk",
+          "unsureDate": "31/02/2027",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "a day that doesn't exist"
+    },
+    {
+      "text": "ham good for 2 months, pie keeps 1.5 weeks",
+      "items": [
+        {
+          "name": "Ham",
+          "expiresOn": "2027-02-02",
+          "expiryKind": "use_by"
+        },
+        {
+          "name": "Pie",
+          "expiresOn": "2026-12-13",
+          "expiryKind": "use_by"
+        }
+      ],
+      "note": "months and part weeks"
+    },
+    {
+      "text": "milk eggs and bread",
+      "items": [
+        {
+          "name": "Milk eggs"
+        },
+        {
+          "name": "Bread"
+        }
+      ],
+      "note": "dictated without commas stays one item"
+    },
+    {
+      "text": " , ; \n and ",
+      "items": [],
+      "note": "nothing but separators"
+    },
+    {
+      "text": "1/08 kg tea, 010 figs, 1 05/010 l oil",
+      "items": [
+        {
+          "name": "Tea",
+          "qty": "0.125",
+          "unit": "kg"
+        },
+        {
+          "name": "Figs",
+          "qty": "10"
+        },
+        {
+          "name": "Oil",
+          "qty": "1.5",
+          "unit": "l"
+        }
+      ],
+      "note": "leading zeros are not octal"
     }
-  ]
+  ],
+  "units": {
+    "g": "g",
+    "gram": "g",
+    "grams": "g",
+    "kg": "kg",
+    "kgs": "kg",
+    "kilo": "kg",
+    "kilos": "kg",
+    "lb": "lb",
+    "lbs": "lb",
+    "pound": "lb",
+    "pounds": "lb",
+    "oz": "oz",
+    "ounce": "oz",
+    "ounces": "oz",
+    "ml": "ml",
+    "l": "l",
+    "lt": "l",
+    "litre": "l",
+    "litres": "l",
+    "liter": "l",
+    "liters": "l",
+    "tsp": "tsp",
+    "tbsp": "tbsp",
+    "cup": "cup",
+    "cups": "cup",
+    "ea": "ea",
+    "each": "ea",
+    "pack": "pack",
+    "packs": "pack",
+    "bag": "bag",
+    "bags": "bag",
+    "can": "can",
+    "cans": "can",
+    "jar": "jar",
+    "jars": "jar",
+    "bottle": "bottle",
+    "bottles": "bottle",
+    "box": "box",
+    "boxes": "box",
+    "bunch": "bunch",
+    "bunches": "bunch",
+    "head": "head",
+    "heads": "head",
+    "tub": "tub",
+    "tubs": "tub",
+    "carton": "carton",
+    "cartons": "carton"
+  }
 }

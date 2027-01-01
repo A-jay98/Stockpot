@@ -75,6 +75,7 @@ export function productNamed(
   const same = products.filter((p) => p.name.trim().toLowerCase() === exact).sort(byAge)
   if (same[0] || asTyped) return same[0]
   const key = sameName(text)
+  if (!key) return undefined // only symbols: nothing to compare
   return products.filter((p) => !p.brand && sameName(p.name) === key).sort(byAge)[0]
 }
 

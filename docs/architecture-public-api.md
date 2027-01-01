@@ -95,17 +95,21 @@ All under `/api/public/v1`.
 | --- | --- | --- |
 | `GET /openapi.yaml` | public | the contract itself |
 | `GET /me` | any credential | person's display name, household name, app name, scopes, key expiry |
-| `GET /list` | `list:read` | items not ticked; `?ticked=true` adds the ticked ones still on the List |
+| `GET /list` | `list:read` | items not ticked; `?ticked=true` adds the last 100 ticked ones |
 | `POST /list/items` | `list:add`, `list:write` | §7 |
-| `PATCH /list/items/{id}` | `list:write` | `name`, `amount`, `unit`, `stores`, `note`, `ticked` |
-| `DELETE /list/items/{id}` | `list:write` | deleting twice is fine |
+| `PATCH /list/items/{id}` | `list:write` | `name`, `amount`, `unit`, `stores`, `note`, `ticked`; 204, because `list:write` may not read the List |
+| `DELETE /list/items/{id}` | `list:write` | 204; deleting twice is fine |
 | `GET /kitchen` | `kitchen:read` | `q`, `place` (fridge, freezer, pantry, other), `expires_within` (days, includes expired), `low`, `limit` (100, at most 500), `cursor` |
 | `POST /kitchen/items` | `kitchen:write` | text or items, each with optional `amount`, `unit`, `place`, `expires_on` |
-| `PATCH /kitchen/items/{id}` | `kitchen:write` | exactly one of `amount` (+ `unit`), `portions`, `level`, `low`, `used_up: true` |
+| `PATCH /kitchen/items/{id}` | `kitchen:write` | exactly one of `amount` (+ `unit`), `portions`, `level`, `low`, `used_up: true`; 204 |
 
 - The List is the household's first list (`ORDER BY sort, id`, as in `cook.liveList`). Other lists can come later as an optional parameter.
 - List item: `id, name, amount, unit, category, stores[], note, added_by, added_via, added_at, ticked`. Kitchen item: `id, name, amount_kind, amount, unit, portions, level, low, place, location, expires_on, expiry_kind, opened_on`. Amounts are decimal strings. Ids are the app's own ids. Store and location are names in, names out; an unknown store name is 422, never created.
-- `ticked: true` does what a tick outside a trip does in the app: `shopping.item.check` with an inventory move and no location, so the server picks the usual spot. `ticked: false` is `take_back` when it was put away, else `uncheck`.
+- `ticked: true` does what a tick outside a trip does in the app: `shopping.item.check` with an inventory move and no location, so the server picks the usual spot. `ticked: false` is `take_back` when it was put away, else `uncheck`. An item that was used or moved since stays ticked: 409 `already_used`. So does one whose stock joined that of a later tick; untick the later one first.
+- Fields without a value are left out of answers, never `null`: the contract uses OpenAPI 3.0 types. In a PATCH, `""` or `[]` clears a field and an absent one stays as it is.
+- A new `name` links the item to the product with that name, or to a new one.
+- Refusals of writes: `invalid_value`, `unknown_store`, `no_place` (the Kitchen has no location of that kind), `no_list`, `nothing_to_add`, `idempotency_key_reused` (all 422), `payload_too_large` (413), `already_used` (409). Each has a `say`.
+- Marking something low here doesn't put it on the List, as the app's Low button does: that needs a list scope. Changing an item's unit or store doesn't change what is usual for it either.
 - An edit and a tick in one PATCH both apply or neither does.
 - `GET` answers carry `Cache-Control: no-store`.
 
@@ -132,9 +136,13 @@ Response 200, also when everything was there already:
 2. Else a new product named as typed, linked by the resolver as `linkNewProduct` does. Typed words never become a learned name.
 3. Amount and unit: as given, else the product's usual ones, else the unit it is bought in.
 4. Stores: as given, else the product's usual ones.
-5. Already there = an unticked item with the same product, the same text, or a product with the same ingredient. The same rule holds inside one request.
+5. Already there = an unticked item with the same product, the same text, or a product with the same ingredient. The same rule holds inside one request. An ingredient the matcher isn't sure of doesn't count: an add may not be dropped over a guess.
 
 No AI is needed to add: unknown products are enriched by the existing background job.
+
+For the Kitchen there are no duplicates, and a name whose ingredient the household already has without a brand ("rice" when there is "Basmati") is that product, as in the app.
+
+**One write at a time** per household through this API. The others wait without a database connection, and names are matched to ingredients before the transaction, so a big add can't hold up the server.
 
 **Once only.** New `commands.Service.Do(ctx, Action{ID, Type, Request, Audit}, func(ctx, tx) (result, error))`: the same transaction, household lock, `applied_command` row, savepoint and audit as a normal command, plus the JSON result saved in `applied_command.result` and returned on a replay. Inside it a handler can run registered commands through the registry on the same transaction. Every public write uses it, so matching and the duplicate check happen under the lock and a multi-item add is atomic.
 

@@ -113,7 +113,18 @@ func newHandler(spec *openapi3.T, si StrictServerInterface, opts Options) (http.
 			ErrorHandlerWithOpts: rejectRequest,
 		}),
 	)
-	return HandlerWithOptions(strict, ChiServerOptions{BaseURL: baseURL, BaseRouter: r}), nil
+	return HandlerWithOptions(strict, ChiServerOptions{
+		BaseURL: baseURL, BaseRouter: r,
+		// A path or header value of the wrong type, which the validator lets through.
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			f := badRequest
+			var format *InvalidParamFormatError
+			if errors.As(err, &format) {
+				f.detail = format.ParamName + ": not a valid value"
+			}
+			f.write(w, r)
+		},
+	}), nil
 }
 
 // ParseScopes reads x-scopes from every operation, by operation id. A
@@ -258,19 +269,45 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
-// rejectRequest answers a request the OpenAPI validator refused. Its text
-// names schema internals, so the reason goes to the log.
+// rejectRequest answers a request the OpenAPI validator refused, naming the
+// field or parameter that broke the contract. What was sent stays out of the
+// log: it is someone's shopping list.
 func rejectRequest(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, opts nethttpmiddleware.ErrorHandlerOpts) {
 	f := badRequest
-	var tooBig *http.MaxBytesError
+	var (
+		tooBig *http.MaxBytesError
+		schema *openapi3.SchemaError
+		reason any = err
+	)
+	if errors.As(err, &schema) {
+		f.detail = contractBreach(err, schema)
+		reason = f.detail
+	}
 	switch {
 	case errors.As(err, &tooBig):
 		f = tooLarge
+	case schema != nil && (schema.SchemaField == "maxItems" || schema.SchemaField == "maxLength"):
+		f.status, f.code, f.say = tooLarge.status, tooLarge.code, tooLarge.say
 	case opts.StatusCode == http.StatusNotFound:
 		f = notFound
 	case errors.Is(err, routers.ErrMethodNotAllowed):
 		f = methodNotAllowed
 	}
-	slog.InfoContext(ctx, "request rejected", "method", r.Method, "path", r.URL.Path, "status", f.status, "err", err)
+	slog.InfoContext(ctx, "request rejected", "method", r.Method, "path", r.URL.Path, "status", f.status, "err", reason)
 	f.write(w, r)
+}
+
+// contractBreach is where in the request schema failed and how: "items/0/amount: value must be a string".
+func contractBreach(err error, schema *openapi3.SchemaError) string {
+	where := strings.Join(schema.JSONPointer(), "/")
+	var re *openapi3filter.RequestError
+	if errors.As(err, &re) && re.Parameter != nil {
+		where = re.Parameter.Name
+	}
+	how := schema.Reason
+	// Parameters go through another validator, which wraps its reason.
+	if _, after, ok := strings.Cut(how, "- at '': "); ok {
+		how = after
+	}
+	return strings.TrimPrefix(where+": "+how, ": ")
 }

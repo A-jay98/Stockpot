@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,11 +20,109 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 const (
 	BearerScopes bearerContextKey = "bearer.Scopes"
 )
+
+// Defines values for KitchenItemAmountKind.
+const (
+	KitchenItemAmountKindExact    KitchenItemAmountKind = "exact"
+	KitchenItemAmountKindLevel    KitchenItemAmountKind = "level"
+	KitchenItemAmountKindPortions KitchenItemAmountKind = "portions"
+)
+
+// Valid indicates whether the value is a known member of the KitchenItemAmountKind enum.
+func (e KitchenItemAmountKind) Valid() bool {
+	switch e {
+	case KitchenItemAmountKindExact:
+		return true
+	case KitchenItemAmountKindLevel:
+		return true
+	case KitchenItemAmountKindPortions:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KitchenItemExpiryKind.
+const (
+	KitchenItemExpiryKindBestBefore KitchenItemExpiryKind = "best_before"
+	KitchenItemExpiryKindEstimated  KitchenItemExpiryKind = "estimated"
+	KitchenItemExpiryKindNone       KitchenItemExpiryKind = "none"
+	KitchenItemExpiryKindUseBy      KitchenItemExpiryKind = "use_by"
+)
+
+// Valid indicates whether the value is a known member of the KitchenItemExpiryKind enum.
+func (e KitchenItemExpiryKind) Valid() bool {
+	switch e {
+	case KitchenItemExpiryKindBestBefore:
+		return true
+	case KitchenItemExpiryKindEstimated:
+		return true
+	case KitchenItemExpiryKindNone:
+		return true
+	case KitchenItemExpiryKindUseBy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Level.
+const (
+	LevelAlmostOut Level = "almost_out"
+	LevelFull      Level = "full"
+	LevelHalf      Level = "half"
+	LevelLow       Level = "low"
+	LevelMost      Level = "most"
+)
+
+// Valid indicates whether the value is a known member of the Level enum.
+func (e Level) Valid() bool {
+	switch e {
+	case LevelAlmostOut:
+		return true
+	case LevelFull:
+		return true
+	case LevelHalf:
+		return true
+	case LevelLow:
+		return true
+	case LevelMost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Place.
+const (
+	PlaceFreezer Place = "freezer"
+	PlaceFridge  Place = "fridge"
+	PlaceOther   Place = "other"
+	PlacePantry  Place = "pantry"
+)
+
+// Valid indicates whether the value is a known member of the Place enum.
+func (e Place) Valid() bool {
+	switch e {
+	case PlaceFreezer:
+		return true
+	case PlaceFridge:
+		return true
+	case PlaceOther:
+		return true
+	case PlacePantry:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for Scope.
 const (
@@ -52,6 +151,164 @@ func (e Scope) Valid() bool {
 	}
 }
 
+// AddText A list as typed or dictated, on lines or with commas and "and" between the items.
+type AddText = string
+
+// Added defines model for Added.
+type Added struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
+// Amount A decimal number, as a string.
+type Amount = string
+
+// ItemName defines model for ItemName.
+type ItemName = string
+
+// Kitchen defines model for Kitchen.
+type Kitchen struct {
+	Items []KitchenItem `json:"items"`
+
+	// NextCursor Send it as `cursor` for the next page. Absent on the last one.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// KitchenAdd Either `text` or `items`.
+type KitchenAdd struct {
+	Items *[]NewKitchenItem `json:"items,omitempty"`
+
+	// Text A list as typed or dictated, on lines or with commas and "and" between the items.
+	Text *AddText `json:"text,omitempty"`
+}
+
+// KitchenAdded defines model for KitchenAdded.
+type KitchenAdded struct {
+	Added []string `json:"added"`
+	Items []Added  `json:"items"`
+	Say   string   `json:"say"`
+}
+
+// KitchenItem defines model for KitchenItem.
+type KitchenItem struct {
+	Amount *string `json:"amount,omitempty"`
+
+	// AmountKind How its amount is kept: `exact` (amount and unit), `portions` or `level`.
+	AmountKind KitchenItemAmountKind `json:"amount_kind"`
+	ExpiresOn  *openapi_types.Date   `json:"expires_on,omitempty"`
+
+	// ExpiryKind `estimated` is Stockpot's guess; `none` means it doesn't expire.
+	ExpiryKind *KitchenItemExpiryKind `json:"expiry_kind,omitempty"`
+	Id         openapi_types.UUID     `json:"id"`
+
+	// Level A rough amount.
+	Level *Level `json:"level,omitempty"`
+
+	// Location The household's own name for the place.
+	Location *string `json:"location,omitempty"`
+
+	// Low Marked as running low.
+	Low      bool                `json:"low"`
+	Name     string              `json:"name"`
+	OpenedOn *openapi_types.Date `json:"opened_on,omitempty"`
+
+	// Place A kind of place in the Kitchen.
+	Place    *Place  `json:"place,omitempty"`
+	Portions *int    `json:"portions,omitempty"`
+	Unit     *string `json:"unit,omitempty"`
+}
+
+// KitchenItemAmountKind How its amount is kept: `exact` (amount and unit), `portions` or `level`.
+type KitchenItemAmountKind string
+
+// KitchenItemExpiryKind `estimated` is Stockpot's guess; `none` means it doesn't expire.
+type KitchenItemExpiryKind string
+
+// KitchenUpdate Exactly one change.
+type KitchenUpdate struct {
+	// Amount A decimal number, as a string.
+	Amount *Amount `json:"amount,omitempty"`
+
+	// Level A rough amount.
+	Level *Level `json:"level,omitempty"`
+
+	// Low Mark it as running low, or not any more.
+	Low      *bool `json:"low,omitempty"`
+	Portions *int  `json:"portions,omitempty"`
+
+	// Unit Only with `amount`. Left out, the item keeps its unit.
+	Unit *string `json:"unit,omitempty"`
+
+	// UsedUp Only `true`. There is none left.
+	UsedUp *bool `json:"used_up,omitempty"`
+}
+
+// Level A rough amount.
+type Level string
+
+// List defines model for List.
+type List struct {
+	Items []ListItem `json:"items"`
+}
+
+// ListAdd Either `text` or `items`.
+type ListAdd struct {
+	Items *[]NewListItem `json:"items,omitempty"`
+
+	// Text A list as typed or dictated, on lines or with commas and "and" between the items.
+	Text *AddText `json:"text,omitempty"`
+}
+
+// ListAdded defines model for ListAdded.
+type ListAdded struct {
+	Added []string `json:"added"`
+
+	// AlreadyOnList What you sent that the List had already, in your words.
+	AlreadyOnList []string `json:"already_on_list"`
+
+	// Items The added items with their ids.
+	Items []Added `json:"items"`
+
+	// Say The result as something to speak.
+	Say string `json:"say"`
+}
+
+// ListItem defines model for ListItem.
+type ListItem struct {
+	AddedAt time.Time `json:"added_at"`
+
+	// AddedBy Display name of who added it.
+	AddedBy *string `json:"added_by,omitempty"`
+
+	// AddedVia The app or key it was added with. Absent when added in Stockpot itself.
+	AddedVia *string            `json:"added_via,omitempty"`
+	Amount   *string            `json:"amount,omitempty"`
+	Category *string            `json:"category,omitempty"`
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
+	Note     *string            `json:"note,omitempty"`
+	Stores   []string           `json:"stores"`
+	Ticked   bool               `json:"ticked"`
+	Unit     *string            `json:"unit,omitempty"`
+}
+
+// ListUpdate defines model for ListUpdate.
+type ListUpdate struct {
+	// Amount A decimal number, as a string. Empty clears it.
+	Amount *string   `json:"amount,omitempty"`
+	Name   *ItemName `json:"name,omitempty"`
+
+	// Note Empty clears it.
+	Note *string `json:"note,omitempty"`
+
+	// Stores Names of the household's stores. An empty list clears them.
+	Stores *[]string `json:"stores,omitempty"`
+	Ticked *bool     `json:"ticked,omitempty"`
+
+	// Unit Empty clears it.
+	Unit *string `json:"unit,omitempty"`
+}
+
 // Me defines model for Me.
 type Me struct {
 	// App Name of the app or key in Connected apps.
@@ -67,6 +324,35 @@ type Me struct {
 	Person string  `json:"person"`
 	Scopes []Scope `json:"scopes"`
 }
+
+// NewKitchenItem defines model for NewKitchenItem.
+type NewKitchenItem struct {
+	// Amount A decimal number, as a string.
+	Amount    *Amount             `json:"amount,omitempty"`
+	ExpiresOn *openapi_types.Date `json:"expires_on,omitempty"`
+	Name      ItemName            `json:"name"`
+
+	// Place A kind of place in the Kitchen.
+	Place *Place `json:"place,omitempty"`
+
+	// Unit The unit of `amount`; pieces when left out.
+	Unit *string `json:"unit,omitempty"`
+}
+
+// NewListItem defines model for NewListItem.
+type NewListItem struct {
+	// Amount A decimal number, as a string.
+	Amount *Amount  `json:"amount,omitempty"`
+	Name   ItemName `json:"name"`
+	Note   *string  `json:"note,omitempty"`
+
+	// Store The name of one of the household's stores. Left out, its usual one.
+	Store *string `json:"store,omitempty"`
+	Unit  *string `json:"unit,omitempty"`
+}
+
+// Place A kind of place in the Kitchen.
+type Place string
 
 // Problem defines model for Problem.
 type Problem struct {
@@ -92,11 +378,103 @@ type Problem struct {
 // Scope defines model for Scope.
 type Scope string
 
+// IdempotencyKey defines model for IdempotencyKey.
+type IdempotencyKey = string
+
+// ItemId defines model for ItemId.
+type ItemId = openapi_types.UUID
+
 // bearerContextKey is the context key for bearer security scheme
 type bearerContextKey string
 
+// GetKitchenParams defines parameters for GetKitchen.
+type GetKitchenParams struct {
+	// Q Only items with this in their name, brand or ingredient. Case and accents don't matter.
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Place *Place  `form:"place,omitempty" json:"place,omitempty"`
+
+	// ExpiresWithin Only items that expire in this many days or sooner, including what already has.
+	ExpiresWithin *int `form:"expires_within,omitempty" json:"expires_within,omitempty"`
+
+	// Low Only items marked as running low (true), or only the others (false).
+	Low   *bool `form:"low,omitempty" json:"low,omitempty"`
+	Limit *int  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor `next_cursor` of the page before, with the same filters.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// AddKitchenItemsParams defines parameters for AddKitchenItems.
+type AddKitchenItemsParams struct {
+	// IdempotencyKey Any text of your own, such as a random id. The same key never does the write twice.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateKitchenItemParams defines parameters for UpdateKitchenItem.
+type UpdateKitchenItemParams struct {
+	// IdempotencyKey Any text of your own, such as a random id. The same key never does the write twice.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// GetListParams defines parameters for GetList.
+type GetListParams struct {
+	// Ticked Add the ticked items still on the List, after the others; at most the last 100.
+	Ticked *bool `form:"ticked,omitempty" json:"ticked,omitempty"`
+}
+
+// AddListItemsParams defines parameters for AddListItems.
+type AddListItemsParams struct {
+	// IdempotencyKey Any text of your own, such as a random id. The same key never does the write twice.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// RemoveListItemParams defines parameters for RemoveListItem.
+type RemoveListItemParams struct {
+	// IdempotencyKey Any text of your own, such as a random id. The same key never does the write twice.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateListItemParams defines parameters for UpdateListItem.
+type UpdateListItemParams struct {
+	// IdempotencyKey Any text of your own, such as a random id. The same key never does the write twice.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// AddKitchenItemsJSONRequestBody defines body for AddKitchenItems for application/json ContentType.
+type AddKitchenItemsJSONRequestBody = KitchenAdd
+
+// UpdateKitchenItemJSONRequestBody defines body for UpdateKitchenItem for application/json ContentType.
+type UpdateKitchenItemJSONRequestBody = KitchenUpdate
+
+// AddListItemsJSONRequestBody defines body for AddListItems for application/json ContentType.
+type AddListItemsJSONRequestBody = ListAdd
+
+// UpdateListItemJSONRequestBody defines body for UpdateListItem for application/json ContentType.
+type UpdateListItemJSONRequestBody = ListUpdate
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// What's in the Kitchen
+	// (GET /kitchen)
+	GetKitchen(w http.ResponseWriter, r *http.Request, params GetKitchenParams)
+	// Add food to the Kitchen
+	// (POST /kitchen/items)
+	AddKitchenItems(w http.ResponseWriter, r *http.Request, params AddKitchenItemsParams)
+	// Change how much is left
+	// (PATCH /kitchen/items/{id})
+	UpdateKitchenItem(w http.ResponseWriter, r *http.Request, id ItemId, params UpdateKitchenItemParams)
+	// What's on the List
+	// (GET /list)
+	GetList(w http.ResponseWriter, r *http.Request, params GetListParams)
+	// Add to the List
+	// (POST /list/items)
+	AddListItems(w http.ResponseWriter, r *http.Request, params AddListItemsParams)
+	// Remove an item
+	// (DELETE /list/items/{id})
+	RemoveListItem(w http.ResponseWriter, r *http.Request, id ItemId, params RemoveListItemParams)
+	// Edit or tick off an item
+	// (PATCH /list/items/{id})
+	UpdateListItem(w http.ResponseWriter, r *http.Request, id ItemId, params UpdateListItemParams)
 	// Who the token acts for and what it may do
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -108,6 +486,48 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// What's in the Kitchen
+// (GET /kitchen)
+func (_ Unimplemented) GetKitchen(w http.ResponseWriter, r *http.Request, params GetKitchenParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Add food to the Kitchen
+// (POST /kitchen/items)
+func (_ Unimplemented) AddKitchenItems(w http.ResponseWriter, r *http.Request, params AddKitchenItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Change how much is left
+// (PATCH /kitchen/items/{id})
+func (_ Unimplemented) UpdateKitchenItem(w http.ResponseWriter, r *http.Request, id ItemId, params UpdateKitchenItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// What's on the List
+// (GET /list)
+func (_ Unimplemented) GetList(w http.ResponseWriter, r *http.Request, params GetListParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Add to the List
+// (POST /list/items)
+func (_ Unimplemented) AddListItems(w http.ResponseWriter, r *http.Request, params AddListItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove an item
+// (DELETE /list/items/{id})
+func (_ Unimplemented) RemoveListItem(w http.ResponseWriter, r *http.Request, id ItemId, params RemoveListItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Edit or tick off an item
+// (PATCH /list/items/{id})
+func (_ Unimplemented) UpdateListItem(w http.ResponseWriter, r *http.Request, id ItemId, params UpdateListItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // Who the token acts for and what it may do
 // (GET /me)
@@ -129,6 +549,411 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetKitchen operation middleware
+func (siw *ServerInterfaceWrapper) GetKitchen(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetKitchenParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "place" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "place", r.URL.Query(), &params.Place, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "place"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "place", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "expires_within" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "expires_within", r.URL.Query(), &params.ExpiresWithin, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "expires_within"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "expires_within", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "low" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "low", r.URL.Query(), &params.Low, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "low"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "low", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKitchen(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddKitchenItems operation middleware
+func (siw *ServerInterfaceWrapper) AddKitchenItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddKitchenItemsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddKitchenItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateKitchenItem operation middleware
+func (siw *ServerInterfaceWrapper) UpdateKitchenItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateKitchenItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateKitchenItem(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetList operation middleware
+func (siw *ServerInterfaceWrapper) GetList(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetListParams
+
+	// ------------- Optional query parameter "ticked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ticked", r.URL.Query(), &params.Ticked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ticked"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ticked", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetList(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddListItems operation middleware
+func (siw *ServerInterfaceWrapper) AddListItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddListItemsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddListItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveListItem operation middleware
+func (siw *ServerInterfaceWrapper) RemoveListItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RemoveListItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveListItem(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateListItem operation middleware
+func (siw *ServerInterfaceWrapper) UpdateListItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateListItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateListItem(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +1103,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/kitchen", wrapper.GetKitchen)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/kitchen/items", wrapper.AddKitchenItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/kitchen/items/{id}", wrapper.UpdateKitchenItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/list", wrapper.GetList)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/list/items", wrapper.AddListItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/list/items/{id}", wrapper.RemoveListItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/list/items/{id}", wrapper.UpdateListItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me", wrapper.GetMe)
 	})
 	r.Group(func(r chi.Router) {
@@ -288,6 +1134,268 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetKitchenRequestObject struct {
+	Params GetKitchenParams
+}
+
+type GetKitchenResponseObject interface {
+	VisitGetKitchenResponse(w http.ResponseWriter) error
+}
+
+type GetKitchen200JSONResponse Kitchen
+
+func (response GetKitchen200JSONResponse) VisitGetKitchenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKitchendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetKitchendefaultApplicationProblemPlusJSONResponse) VisitGetKitchenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddKitchenItemsRequestObject struct {
+	Params AddKitchenItemsParams
+	Body   *AddKitchenItemsJSONRequestBody
+}
+
+type AddKitchenItemsResponseObject interface {
+	VisitAddKitchenItemsResponse(w http.ResponseWriter) error
+}
+
+type AddKitchenItems200JSONResponse KitchenAdded
+
+func (response AddKitchenItems200JSONResponse) VisitAddKitchenItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddKitchenItemsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddKitchenItemsdefaultApplicationProblemPlusJSONResponse) VisitAddKitchenItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateKitchenItemRequestObject struct {
+	Id     ItemId `json:"id"`
+	Params UpdateKitchenItemParams
+	Body   *UpdateKitchenItemJSONRequestBody
+}
+
+type UpdateKitchenItemResponseObject interface {
+	VisitUpdateKitchenItemResponse(w http.ResponseWriter) error
+}
+
+type UpdateKitchenItem204Response struct {
+}
+
+func (response UpdateKitchenItem204Response) VisitUpdateKitchenItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateKitchenItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateKitchenItemdefaultApplicationProblemPlusJSONResponse) VisitUpdateKitchenItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetListRequestObject struct {
+	Params GetListParams
+}
+
+type GetListResponseObject interface {
+	VisitGetListResponse(w http.ResponseWriter) error
+}
+
+type GetList200JSONResponse List
+
+func (response GetList200JSONResponse) VisitGetListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetListdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetListdefaultApplicationProblemPlusJSONResponse) VisitGetListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddListItemsRequestObject struct {
+	Params AddListItemsParams
+	Body   *AddListItemsJSONRequestBody
+}
+
+type AddListItemsResponseObject interface {
+	VisitAddListItemsResponse(w http.ResponseWriter) error
+}
+
+type AddListItems200JSONResponse ListAdded
+
+func (response AddListItems200JSONResponse) VisitAddListItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddListItemsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddListItemsdefaultApplicationProblemPlusJSONResponse) VisitAddListItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveListItemRequestObject struct {
+	Id     ItemId `json:"id"`
+	Params RemoveListItemParams
+}
+
+type RemoveListItemResponseObject interface {
+	VisitRemoveListItemResponse(w http.ResponseWriter) error
+}
+
+type RemoveListItem204Response struct {
+}
+
+func (response RemoveListItem204Response) VisitRemoveListItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveListItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RemoveListItemdefaultApplicationProblemPlusJSONResponse) VisitRemoveListItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateListItemRequestObject struct {
+	Id     ItemId `json:"id"`
+	Params UpdateListItemParams
+	Body   *UpdateListItemJSONRequestBody
+}
+
+type UpdateListItemResponseObject interface {
+	VisitUpdateListItemResponse(w http.ResponseWriter) error
+}
+
+type UpdateListItem204Response struct {
+}
+
+func (response UpdateListItem204Response) VisitUpdateListItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateListItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateListItemdefaultApplicationProblemPlusJSONResponse) VisitUpdateListItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetMeRequestObject struct {
 }
@@ -373,6 +1481,27 @@ func (response GetContractdefaultApplicationProblemPlusJSONResponse) VisitGetCon
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// What's in the Kitchen
+	// (GET /kitchen)
+	GetKitchen(ctx context.Context, request GetKitchenRequestObject) (GetKitchenResponseObject, error)
+	// Add food to the Kitchen
+	// (POST /kitchen/items)
+	AddKitchenItems(ctx context.Context, request AddKitchenItemsRequestObject) (AddKitchenItemsResponseObject, error)
+	// Change how much is left
+	// (PATCH /kitchen/items/{id})
+	UpdateKitchenItem(ctx context.Context, request UpdateKitchenItemRequestObject) (UpdateKitchenItemResponseObject, error)
+	// What's on the List
+	// (GET /list)
+	GetList(ctx context.Context, request GetListRequestObject) (GetListResponseObject, error)
+	// Add to the List
+	// (POST /list/items)
+	AddListItems(ctx context.Context, request AddListItemsRequestObject) (AddListItemsResponseObject, error)
+	// Remove an item
+	// (DELETE /list/items/{id})
+	RemoveListItem(ctx context.Context, request RemoveListItemRequestObject) (RemoveListItemResponseObject, error)
+	// Edit or tick off an item
+	// (PATCH /list/items/{id})
+	UpdateListItem(ctx context.Context, request UpdateListItemRequestObject) (UpdateListItemResponseObject, error)
 	// Who the token acts for and what it may do
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -408,6 +1537,219 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetKitchen operation middleware
+func (sh *strictHandler) GetKitchen(w http.ResponseWriter, r *http.Request, params GetKitchenParams) {
+	var request GetKitchenRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetKitchen(ctx, request.(GetKitchenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKitchen")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKitchenResponseObject); ok {
+		if err := validResponse.VisitGetKitchenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddKitchenItems operation middleware
+func (sh *strictHandler) AddKitchenItems(w http.ResponseWriter, r *http.Request, params AddKitchenItemsParams) {
+	var request AddKitchenItemsRequestObject
+
+	request.Params = params
+
+	var body AddKitchenItemsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddKitchenItems(ctx, request.(AddKitchenItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddKitchenItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddKitchenItemsResponseObject); ok {
+		if err := validResponse.VisitAddKitchenItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateKitchenItem operation middleware
+func (sh *strictHandler) UpdateKitchenItem(w http.ResponseWriter, r *http.Request, id ItemId, params UpdateKitchenItemParams) {
+	var request UpdateKitchenItemRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body UpdateKitchenItemJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateKitchenItem(ctx, request.(UpdateKitchenItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateKitchenItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateKitchenItemResponseObject); ok {
+		if err := validResponse.VisitUpdateKitchenItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetList operation middleware
+func (sh *strictHandler) GetList(w http.ResponseWriter, r *http.Request, params GetListParams) {
+	var request GetListRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetList(ctx, request.(GetListRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetList")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetListResponseObject); ok {
+		if err := validResponse.VisitGetListResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddListItems operation middleware
+func (sh *strictHandler) AddListItems(w http.ResponseWriter, r *http.Request, params AddListItemsParams) {
+	var request AddListItemsRequestObject
+
+	request.Params = params
+
+	var body AddListItemsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddListItems(ctx, request.(AddListItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddListItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddListItemsResponseObject); ok {
+		if err := validResponse.VisitAddListItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveListItem operation middleware
+func (sh *strictHandler) RemoveListItem(w http.ResponseWriter, r *http.Request, id ItemId, params RemoveListItemParams) {
+	var request RemoveListItemRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveListItem(ctx, request.(RemoveListItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveListItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveListItemResponseObject); ok {
+		if err := validResponse.VisitRemoveListItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateListItem operation middleware
+func (sh *strictHandler) UpdateListItem(w http.ResponseWriter, r *http.Request, id ItemId, params UpdateListItemParams) {
+	var request UpdateListItemRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body UpdateListItemJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateListItem(ctx, request.(UpdateListItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateListItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateListItemResponseObject); ok {
+		if err := validResponse.VisitUpdateListItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetMe operation middleware
@@ -463,36 +1805,85 @@ func (sh *strictHandler) GetContract(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"7HcRfcrO3y5Hlh3dGCx7un/6dwAAAP//",
+	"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",
+	"DnJdYmf+ui0k7RPZYX9nRsv+27e3/x8AAP//",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

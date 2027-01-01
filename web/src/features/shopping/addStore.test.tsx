@@ -9,6 +9,7 @@ import { lastMe } from '../auth/session'
 
 // What's added from the List goes to the filtered store and the chosen list, however it's added.
 // This has regressed before: a new way of adding to the List gets a case here.
+// The public API adds to the List by the same rules: internal/publicapi/list_test.go has these cases too.
 
 const base = {
   householdId: 'h',

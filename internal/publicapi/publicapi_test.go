@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,17 +13,24 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/a-jay98/stockpot/api"
 	"github.com/a-jay98/stockpot/internal/access"
 	"github.com/a-jay98/stockpot/internal/access/accesstest"
+	"github.com/a-jay98/stockpot/internal/catalog"
+	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/httpapi"
 	"github.com/a-jay98/stockpot/internal/identity"
+	"github.com/a-jay98/stockpot/internal/inventory"
 	"github.com/a-jay98/stockpot/internal/settings"
+	"github.com/a-jay98/stockpot/internal/shopping"
 	"github.com/a-jay98/stockpot/internal/testdb"
 )
 
@@ -34,9 +42,11 @@ type env struct {
 	idp   *accesstest.Issuer
 	store *settings.Store
 	svc   *access.Service
+	api   *Service
 	sam   accesstest.Person
 	h     http.Handler
 	log   *records
+	cmds  *commands.Service
 }
 
 // records keeps what the access log was given.
@@ -56,7 +66,15 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, pool: testdb.New(t), idp: accesstest.NewIssuer(t), log: &records{}}
 	e.svc, e.store = accesstest.NewService(t, e.pool, e.idp)
 	e.sam = accesstest.NewPerson(t, e.pool, "Sam")
-	h, err := NewHandler(&Service{Pool: e.pool, Commands: commands.NewService(e.pool, commands.NewRegistry())}, Options{Access: e.svc, AccessLog: e.log})
+	reg := commands.NewRegistry()
+	catalog.Register(reg, resolve.Resolver{})
+	shopping.Register(reg, resolve.Resolver{})
+	inventory.Register(reg, resolve.Resolver{}, func(ctx context.Context, tx pgx.Tx, hh, product uuid.UUID, store *uuid.UUID, at time.Time, qty, unit *string) error {
+		return shopping.RecordPurchase(ctx, tx, hh, product, store, uuid.Nil, at, qty, unit)
+	})
+	e.cmds = commands.NewService(e.pool, reg)
+	e.api = &Service{Pool: e.pool, Commands: e.cmds, Resolver: resolve.Resolver{}}
+	h, err := NewHandler(e.api, Options{Access: e.svc, AccessLog: e.log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +259,20 @@ func TestEveryScope(t *testing.T) {
 	}
 	if err := settings.SetValue(t.Context(), e.store, access.SettingRequestsPerMinute, 6000, nil); err != nil {
 		t.Fatal(err)
+	}
+	// As decided in docs/architecture-public-api.md; a new operation needs a line.
+	if want := map[string][]string{
+		"GetContract":       {scopePublic},
+		"GetMe":             {},
+		"GetList":           {access.ScopeListRead},
+		"AddListItems":      {access.ScopeListAdd, access.ScopeListWrite},
+		"UpdateListItem":    {access.ScopeListWrite},
+		"RemoveListItem":    {access.ScopeListWrite},
+		"GetKitchen":        {access.ScopeKitchenRead},
+		"AddKitchenItems":   {access.ScopeKitchenWrite},
+		"UpdateKitchenItem": {access.ScopeKitchenWrite},
+	}; fmt.Sprint(scopes) != fmt.Sprint(want) {
+		t.Errorf("scopes = %v, want %v", scopes, want)
 	}
 	keys := map[string]string{}
 	for _, s := range access.Scopes {

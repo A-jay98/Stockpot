@@ -12,11 +12,13 @@ package publicapi
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/a-jay98/stockpot/internal/access"
+	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
 )
@@ -25,8 +27,14 @@ import (
 // access.GrantFrom(ctx) and expects scopes to have been checked.
 type Service struct {
 	Pool *pgxpool.Pool
-	// Commands applies writes (commands.Service.Do).
+	// Commands applies writes (commands.Service.Do). Its registry needs the
+	// catalog, inventory and shopping commands.
 	Commands *commands.Service
+	// Resolver tells which ingredient a new name is.
+	Resolver catalog.Resolver
+
+	// writing has a one-slot channel per household, see turn.
+	writing sync.Map
 }
 
 // Connection is what a credential stands for.

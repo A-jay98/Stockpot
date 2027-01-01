@@ -1,0 +1,70 @@
+{
+  "about": "How a name finds a household product, and what is usual for it. Run by internal/publicapi/match_test.go and web/src/features/shopping/matching.test.ts.",
+  "products": [
+    { "id": "rice-brand", "name": "Rice", "brand": "Golden", "createdAt": "2026-01-01T00:00:00Z" },
+    { "id": "rice", "name": "Rice", "brand": null, "createdAt": "2026-01-03T00:00:00Z" },
+    { "id": "lemons", "name": "Lemons", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "creme", "name": "Crème fraîche", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "tomatoes", "name": "Tomatoes", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "crackers", "name": "Crackers", "brand": "Crisp", "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "tooth", "name": "Toothpaste", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "milk2", "name": "Milk 2%", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "peas-old", "name": "Pea's", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "bread", "name": "نان", "brand": null, "createdAt": "2026-01-02T00:00:00Z" },
+    { "id": "apple", "name": "🍎", "brand": null, "createdAt": "2026-01-02T00:00:00Z" }
+  ],
+  "names": [
+    { "name": "rice", "product": "rice", "note": "case; brandless before branded, though newer" },
+    { "name": " Rice ", "product": "rice" },
+    { "name": "lemon", "product": "lemons", "note": "a plural apart" },
+    { "name": "tomato", "product": "tomatoes", "note": "es goes as a whole" },
+    { "name": "tomatoes", "product": "tomatoes" },
+    { "name": "creme fraiche", "product": "creme", "note": "accents" },
+    { "name": "CRÈME FRAÎCHE", "product": "creme" },
+    { "name": "crackers", "product": "crackers", "note": "the very name finds a branded one" },
+    { "name": "cracker", "product": null, "note": "nearly the name doesn't" },
+    { "name": "tooth", "product": null, "note": "part of a name is not the name" },
+    { "name": "milk", "product": null },
+    { "name": "milk 2%", "product": "milk2" },
+    { "name": "milk-2%", "product": "milk2", "note": "punctuation" },
+    { "name": "peas", "product": "peas-old" },
+    { "name": "pea", "product": "peas-old" },
+    { "name": "pea’s", "product": "peas-old", "note": "apostrophes" },
+    { "name": "نان", "product": "bread" },
+    { "name": "🍎", "product": "apple" },
+    { "name": "🍌", "product": null, "note": "two symbols aren't the same name" }
+  ],
+  "usual": [
+    { "note": "never bought, no defaults", "want": {} },
+    { "note": "its defaults", "defaultQty": "2", "defaultUnit": "l", "defaultStore": "a", "want": { "store": "a", "qty": "2", "unit": "l" } },
+    {
+      "note": "the store it was bought at last, with the amount usual there",
+      "defaultStore": "a",
+      "stats": [
+        { "store": null, "last": "2026-02-02T00:00:00Z", "qty": "9", "unit": "ea" },
+        { "store": "a", "last": "2026-02-01T00:00:00Z", "qty": "1", "unit": "bag" },
+        { "store": "b", "last": "2026-02-02T00:00:00Z", "qty": "3", "unit": "lb" }
+      ],
+      "want": { "store": "b", "qty": "3", "unit": "lb" }
+    },
+    {
+      "note": "bought, but never at a known store",
+      "defaultStore": "a",
+      "stats": [{ "store": null, "last": "2026-02-02T00:00:00Z", "qty": "1.5", "unit": "kg" }],
+      "want": { "store": "a", "qty": "1.5", "unit": "kg" }
+    },
+    {
+      "note": "a unit set by hand wins; the amount bought in another one is no use",
+      "defaultUnit": "pack",
+      "stats": [{ "store": "a", "last": "2026-02-02T00:00:00Z", "qty": "500", "unit": "g" }],
+      "want": { "store": "a", "unit": "pack" }
+    },
+    {
+      "note": "a unit set by hand that it is bought in",
+      "defaultUnit": "bag",
+      "defaultQty": "1",
+      "stats": [{ "store": "a", "last": "2026-02-02T00:00:00Z", "qty": "2", "unit": "bag" }],
+      "want": { "store": "a", "qty": "2", "unit": "bag" }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import fixture from '../../../../../internal/capture/text/testdata/parse.json'
+import { unitFromWord } from '../../catalog/suggest'
 import { type ParsedItem, parseText, readDate, splitItems } from './parse'
-import fixture from './parse.fixture.json'
 
 const FIELDS = [
   'name',
@@ -21,9 +22,13 @@ describe('quick add text parser (fixture)', () => {
   it('has at least 40 cases', () => expect(fixture.cases.length).toBeGreaterThanOrEqual(40))
   for (const c of fixture.cases) {
     it(c.text.replace(/\n/g, '⏎'), () => {
-      expect(parseText(c.text, fixture.today).map(pick)).toEqual(c.items)
+      const pairs = 'pairs' in c ? c.pairs : undefined
+      expect(parseText(c.text, fixture.today, pairs).map(pick)).toEqual(c.items)
     })
   }
+  it('reads the same unit words as the server', () => {
+    for (const [word, unit] of Object.entries(fixture.units)) expect(unitFromWord(word)).toBe(unit)
+  })
 })
 
 describe('splitItems', () => {
