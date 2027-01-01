@@ -42,11 +42,26 @@ downloaded covers and photos, M3 receipts if ever uploaded by another client) mu
 server-side *before* computing its ref, with a shared `media` helper added by the first such
 feature. Server-built thumbnails ignore EXIF orientation, which is correct for app uploads.
 
-## Deferred: garbage collection
+## Cleanup: deleting photos nothing uses
 
-Nothing deletes blobs yet. A blob uploaded but never referenced (a photo picked and then
-discarded), or no longer referenced (a removed recipe photo), stays on disk and in backups.
-Planned: a periodic River job that deletes `blob_owner` rows whose ref no household row
-references (recipe cover, recipe photos, receipts, …) for 30 days, then deletes bytes with no
-owner left, plus their `blob_variant` rows and variant bytes. Each feature that stores refs
-registers a "refs in use" query with the job, so the job never has to know every table.
+`internal/media/cleanup.go`, a daily River job (`photos.cleanup`). Status, **Check now** and the
+settings are on Admin → Photos.
+
+1. List every stored file and every ref with a record, take away the refs in use (`uses` in
+   `cleanup.go`, across all households) and the thumbnails, which go with their photo. What is
+   left goes into `blob_unused` with the time it was first seen unused. A photo used again loses
+   its row, and so does one that is uploaded again or checked by a command (`media.Owned`).
+2. Photos in `blob_unused` for `retention.unused_photo_days` (30, at least 7) are checked once
+   more and deleted: `blob_owner`, `blob_shared` and `blob_variant` rows, thumbnails, bytes.
+   With `flag.photo_cleanup` off, step 1 still runs and nothing is deleted.
+
+The wait covers phones that uploaded a photo and went offline before sending the command that
+uses it. Photos still on a phone are not affected: they are uploaded first.
+
+Uploads, `media.Owned` and deletions meet on an advisory lock per ref, so bytes never disappear
+between a check and the commit that relies on it. Use `media.Service` for deletions
+(`Release`, `Discard`), never `blob.Store.Delete`.
+
+**Storing refs somewhere new?** Add the column to `uses` and to `TestCleanupKeepsEveryUse`.
+`TestUsesCoverEveryRefColumn` fails for a column that looks like it holds refs (`*blob*`,
+`*photo*`, `*ref`, …) and isn't listed. A ref inside a JSON document needs a query of its own.

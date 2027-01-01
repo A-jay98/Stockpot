@@ -27,6 +27,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/inventory"
 	"github.com/a-jay98/stockpot/internal/jobs"
 	"github.com/a-jay98/stockpot/internal/llm"
+	"github.com/a-jay98/stockpot/internal/media"
 	"github.com/a-jay98/stockpot/internal/settings"
 	"github.com/a-jay98/stockpot/internal/shopping"
 	"github.com/a-jay98/stockpot/internal/testdb"
@@ -124,7 +125,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{pool: pool, store: store, llm: &fakeLLM{replies: map[string]func(llm.Request) (llm.Response, error){}}, ocr: &fakeOCR{}, blobs: blobs, loc: map[string]uuid.UUID{}}
 	e.svc = New(Deps{
-		Pool: pool, Settings: store, LLM: e.llm, Blobs: blobs, OCR: e.ocr, Resolver: resolve.Resolver{},
+		Pool: pool, Settings: store, LLM: e.llm, Blobs: blobs, Photos: media.New(pool, blobs), OCR: e.ocr, Resolver: resolve.Resolver{},
 		Now: func() time.Time { return fixtureNow },
 	})
 	capt := capture.New(capture.Deps{Pool: pool, Settings: store, Resolver: resolve.Resolver{}, Aliases: e.svc, Receipts: e.svc})

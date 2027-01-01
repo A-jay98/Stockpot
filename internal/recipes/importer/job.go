@@ -700,11 +700,11 @@ func (s *Service) dropFrames(ctx context.Context, id uuid.UUID) {
 }
 
 func (s *Service) deleteBlobs(ctx context.Context, refs []string) {
-	if s.d.Blobs == nil {
+	if s.d.Discard == nil {
 		return
 	}
 	for _, ref := range refs {
-		if err := s.d.Blobs.Delete(ctx, blob.Ref(ref)); err != nil && !errors.Is(err, blob.ErrNotFound) {
+		if err := s.d.Discard(ctx, blob.Ref(ref)); err != nil {
 			slog.WarnContext(ctx, "recipe import: delete frame", "ref", ref, "err", err)
 		}
 	}

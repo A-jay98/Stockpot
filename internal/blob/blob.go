@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,6 +36,9 @@ type Store interface {
 	Put(ctx context.Context, r io.Reader) (ref Ref, size int64, err error)
 	Open(ctx context.Context, ref Ref) (io.ReadCloser, error)
 	Delete(ctx context.Context, ref Ref) error
+	// Walk calls fn for every stored blob. Blobs added or deleted meanwhile
+	// may or may not be seen.
+	Walk(ctx context.Context, fn func(ref Ref, size int64) error) error
 }
 
 // FS is a Store on the local filesystem. Files live at
@@ -105,6 +109,38 @@ func (s *FS) Delete(_ context.Context, ref Ref) error {
 	}
 	if err := os.Remove(s.path(ref)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("blob delete: %w", err)
+	}
+	return nil
+}
+
+// Walk implements Store. Temporary upload files and anything else that isn't
+// a blob at its own path are skipped.
+func (s *FS) Walk(ctx context.Context, fn func(ref Ref, size int64) error) error {
+	err := filepath.WalkDir(s.root, func(path string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // deleted meanwhile
+		}
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ref := Ref(e.Name())
+		if !e.Type().IsRegular() || !ref.Valid() || path != s.path(ref) {
+			return nil
+		}
+		st, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return fn(ref, st.Size())
+	})
+	if err != nil {
+		return fmt.Errorf("blob walk: %w", err)
 	}
 	return nil
 }

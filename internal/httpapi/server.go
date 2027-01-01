@@ -45,6 +45,8 @@ type Deps struct {
 	Reports ReportService
 	// Blobs serves /api/v1/blobs*.
 	Blobs BlobService
+	// Photos serves /api/v1/admin/photos*; nil answers 503.
+	Photos PhotoCleaner
 	// Chat serves /api/v1/recipes/{id}/chat*.
 	Chat RecipeChatService
 	// Imports serves /api/v1/admin/recipes*; nil answers 503.
@@ -84,6 +86,7 @@ type Server struct {
 	foodRules FoodRuleService
 	reports   ReportService
 	blobs     BlobService
+	photos    PhotoCleaner
 	chat      RecipeChatService
 	imports   RecipeImports
 	recipes   RecipeAssistant
@@ -104,7 +107,7 @@ var _ StrictServerInterface = (*Server)(nil)
 func NewServer(d Deps) *Server {
 	return &Server{
 		checks: d.Checks, admin: d.Admin, identity: d.Identity, llm: d.LLM,
-		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, meals: d.Meals, public: d.Public, discover: d.Discover, barcodes: d.Barcodes, receipts: d.Receipts, quickAdd: d.QuickAdd, now: time.Now,
+		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, photos: d.Photos, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, meals: d.Meals, public: d.Public, discover: d.Discover, barcodes: d.Barcodes, receipts: d.Receipts, quickAdd: d.QuickAdd, now: time.Now,
 		mealPlanning: d.MealPlanning,
 	}
 }

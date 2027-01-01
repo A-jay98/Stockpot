@@ -9,6 +9,8 @@ package media
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -97,11 +99,7 @@ func (s *Service) Upload(ctx context.Context, contentType string, r io.Reader) (
 // UploadFor is Upload for household hh, for server-side work with no
 // session (a recipe import storing the page's cover image).
 func (s *Service) UploadFor(ctx context.Context, hh uuid.UUID, contentType string, r io.Reader) (Info, error) {
-	info, err := s.put(ctx, contentType, r)
-	if err != nil {
-		return Info{}, err
-	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	info, err := s.put(ctx, contentType, r, func(tx pgx.Tx, info Info) error {
 		var uploader *uuid.UUID
 		if p := identity.PrincipalFrom(ctx); p != nil && p.UserID != uuid.Nil {
 			uploader = &p.UserID
@@ -117,7 +115,7 @@ func (s *Service) UploadFor(ctx context.Context, hh uuid.UUID, contentType strin
 			map[string]any{"size": info.Size, "contentType": info.ContentType, "width": info.Width, "height": info.Height})
 	})
 	if err != nil {
-		return Info{}, fmt.Errorf("record blob owner: %w", err)
+		return Info{}, fmt.Errorf("upload photo: %w", err)
 	}
 	return info, nil
 }
@@ -126,20 +124,22 @@ func (s *Service) UploadFor(ctx context.Context, hh uuid.UUID, contentType strin
 // server-side work only (photos of Discover's recipes). Never pass it
 // anything a household uploaded.
 func (s *Service) UploadShared(ctx context.Context, contentType string, r io.Reader) (Info, error) {
-	info, err := s.put(ctx, contentType, r)
+	info, err := s.put(ctx, contentType, r, func(tx pgx.Tx, info Info) error {
+		_, err := tx.Exec(ctx, `INSERT INTO blob_shared (ref, size, content_type, width, height)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT (ref) DO NOTHING`,
+			string(info.Ref), info.Size, info.ContentType, info.Width, info.Height)
+		return err
+	})
 	if err != nil {
-		return Info{}, err
-	}
-	if _, err := s.pool.Exec(ctx, `INSERT INTO blob_shared (ref, size, content_type, width, height)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (ref) DO NOTHING`,
-		string(info.Ref), info.Size, info.ContentType, info.Width, info.Height); err != nil {
-		return Info{}, fmt.Errorf("record shared blob: %w", err)
+		return Info{}, fmt.Errorf("upload shared photo: %w", err)
 	}
 	return info, nil
 }
 
-// put checks an image and stores its bytes. The caller records who may read it.
-func (s *Service) put(ctx context.Context, contentType string, r io.Reader) (Info, error) {
+// put checks an image, stores its bytes and has record say who may read it.
+// Bytes and record go under one hold on the ref, so the photo cleanup can't
+// delete the bytes in between.
+func (s *Service) put(ctx context.Context, contentType string, r io.Reader, record func(pgx.Tx, Info) error) (Info, error) {
 	// Parameters (image/jpeg; charset=binary) don't change the type.
 	if mt, _, err := mime.ParseMediaType(contentType); err == nil {
 		contentType = mt
@@ -161,7 +161,17 @@ func (s *Service) put(ctx context.Context, contentType string, r io.Reader) (Inf
 	if info.ContentType != contentType {
 		return Info{}, fmt.Errorf("%w: declared %s, got %s", ErrUnsupportedType, contentType, info.ContentType)
 	}
-	info.Ref, info.Size, err = s.store.Put(ctx, bytes.NewReader(data))
+	sum := sha256.Sum256(data)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := hold(ctx, tx, hex.EncodeToString(sum[:])); err != nil {
+			return err
+		}
+		var err error
+		if info.Ref, info.Size, err = s.store.Put(ctx, bytes.NewReader(data)); err != nil {
+			return err
+		}
+		return record(tx, info)
+	})
 	if err != nil {
 		return Info{}, err
 	}
@@ -316,8 +326,15 @@ func (s *Service) buildThumbnail(ctx context.Context, orig Info, width int) (Inf
 }
 
 // Owned reports whether household hh may reference ref, e.g. in a
-// recipe.photo.add command: it owns it, or it is shared. Commands call it inside their transaction.
+// recipe.photo.add command: it owns it, or it is shared. Commands call it
+// inside the transaction that stores the reference: it also holds ref, so the
+// photo cleanup can't delete it before that reference is committed.
 func Owned(ctx context.Context, q dbq.DBTX, hh uuid.UUID, ref string) (bool, error) {
+	// Its own statement: the check below must see what a cleanup that held ref
+	// until now has committed.
+	if err := hold(ctx, q, ref); err != nil {
+		return false, err
+	}
 	var ok bool
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1 AND household_id = $2)
 		OR EXISTS (SELECT 1 FROM blob_shared WHERE ref = $1)`, ref, hh).Scan(&ok)
@@ -332,14 +349,22 @@ func (s *Service) GrantFor(ctx context.Context, hh uuid.UUID, ref blob.Ref) (boo
 	if !ref.Valid() {
 		return false, nil
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO blob_owner (ref, household_id, size, content_type, width, height)
-		SELECT ref, $2, size, content_type, width, height FROM blob_owner WHERE ref = $1 LIMIT 1
-		ON CONFLICT (ref, household_id) DO NOTHING`, string(ref), hh)
+	var ok bool
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := hold(ctx, tx, string(ref)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO blob_owner (ref, household_id, size, content_type, width, height)
+			SELECT ref, $2, size, content_type, width, height FROM blob_owner WHERE ref = $1 LIMIT 1
+			ON CONFLICT (ref, household_id) DO NOTHING`, string(ref), hh); err != nil {
+			return err
+		}
+		var err error
+		ok, err = Owned(ctx, tx, hh, string(ref))
+		return err
+	})
 	if err != nil {
 		return false, fmt.Errorf("grant blob: %w", err)
 	}
-	if tag.RowsAffected() > 0 {
-		return true, nil
-	}
-	return Owned(ctx, s.pool, hh, string(ref))
+	return ok, nil
 }

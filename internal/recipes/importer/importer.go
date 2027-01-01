@@ -149,9 +149,11 @@ type Deps struct {
 	Fetcher  *Fetcher
 	Reels    Reels
 	Blobs    blob.Store
-	Covers   Covers
-	Owned    BlobOwned
-	Writer   recipes.Writer
+	// Discard deletes a stored reel frame; nil deletes it from Blobs.
+	Discard func(context.Context, blob.Ref) error
+	Covers  Covers
+	Owned   BlobOwned
+	Writer  recipes.Writer
 	// TranscriptionAvailable says whether reel audio is worth downloading;
 	// nil means always try.
 	TranscriptionAvailable func(context.Context) bool
@@ -173,6 +175,9 @@ type Service struct {
 func New(d Deps) *Service {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.Discard == nil && d.Blobs != nil {
+		d.Discard = d.Blobs.Delete
 	}
 	return &Service{d: d, running: map[uuid.UUID]int{}}
 }
