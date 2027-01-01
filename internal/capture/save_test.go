@@ -190,7 +190,9 @@ func TestReceiptUndoKeepsAmountOfUsedStock(t *testing.T) {
 	s := tripWithReceipt(t, e, false)
 	e.save(t, s.receipt, pick(s.lYogurt, "amount", "stockItemId", s.yogurtStock, "qty", "500", "unit", "g"))
 	e.ok(t, "inventory.stock.consume", map[string]any{"id": s.yogurtStock, "eventId": uuid.New(), "quantity": "100", "unit": "g"})
-	e.ok(t, "capture.undo", map[string]any{"id": s.receipt})
+	if got := e.apply(t, cmd("capture.undo", map[string]any{"id": s.receipt})); got.Status != commands.StatusRejected {
+		t.Fatalf("nothing is left to undo: %+v", got)
+	}
 	e.wantStock(t, "used yogurt", s.yogurt, "400 g")
 }
 

@@ -3607,9 +3607,11 @@ export interface components {
         /**
          * @description Undo a commit within 24 hours: removes the stock it added that nobody
          *     used or changed since (the rest is kept and listed in `summary.kept`),
-         *     unticks the list items it ticked, gives amounts a receipt set their old
-         *     value back, and forgets its purchases. Learned barcodes and a receipt's
-         *     prices stay.
+         *     unticks the list items it ticked and forgets its purchases. Learned
+         *     barcodes stay. A receipt can be undone any time: amounts it set get
+         *     their old value back and it returns to review, with its last picks in
+         *     `summary.picks` and new line ids, to be saved again. It is refused when
+         *     everything the receipt added was used or changed since.
          */
         CmdCaptureUndo: {
             /** Format: uuid */

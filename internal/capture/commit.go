@@ -447,16 +447,17 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 	if err != nil {
 		return err
 	}
-	if h.UndoneAt != nil {
+	receipt := h.Kind == KindReceipt
+	if h.UndoneAt != nil || (receipt && h.Status == StatusReview) {
 		return nil // already undone (another device)
 	}
 	if h.Status != StatusCommitted || h.CommittedAt == nil {
 		return commands.Invalid("nothing was added from this capture yet")
 	}
-	if commands.ClientTime(ctx).Sub(*h.CommittedAt) > UndoWindow {
+	if !receipt && commands.ClientTime(ctx).Sub(*h.CommittedAt) > UndoWindow {
 		return commands.Invalid("a capture can only be undone within 24 hours")
 	}
-	rows, err := tx.Query(ctx, `SELECT `+lineCols+` FROM capture_line WHERE capture_id = $1 AND state = 'added' ORDER BY n`, p.ID)
+	rows, err := tx.Query(ctx, `SELECT `+lineCols+` FROM capture_line WHERE capture_id = $1 AND state = 'added' AND deleted_at IS NULL ORDER BY n`, p.ID)
 	if err != nil {
 		return err
 	}
@@ -465,19 +466,21 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 		return err
 	}
 	kept := []uuid.UUID{}
-	var ids []uuid.UUID // lines whose stock all went: their purchases are forgotten
+	stays := map[uuid.UUID][]uuid.UUID{} // line → its stock that was kept
+	var ids []uuid.UUID                  // lines whose stock all went: their purchases are forgotten
 	for _, l := range lines {
 		// A receipt only set the amount of something put away before it: give
 		// the old amount back, unless it was used or changed since.
 		if fixed, err := amountOnly(ctx, tx, l); err != nil {
 			return err
 		} else if fixed {
-			ok, err := inventory.RestoreAmount(ctx, tx, hh, p.ID, l.Items[0], EventID(l.Items[0], "receipt.undo"))
+			ok, err := inventory.RestoreAmount(ctx, tx, hh, p.ID, l.Items[0], EventID(l.ID, "receipt.undo"))
 			if err != nil {
 				return err
 			}
 			if !ok {
 				kept = append(kept, l.Items[0])
+				stays[l.ID] = l.Items
 			} else if err := shopping.RestorePurchase(ctx, tx, hh, *l.ShopItem); err != nil {
 				return err
 			}
@@ -493,6 +496,7 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 				removed = append(removed, it)
 			} else {
 				kept = append(kept, it)
+				stays[l.ID] = append(stays[l.ID], it)
 			}
 		}
 		if len(removed) == len(l.Items) {
@@ -512,6 +516,9 @@ func (s *Service) undo(ctx context.Context, tx pgx.Tx, p Ref) error {
 	}
 	slices.SortFunc(kept, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	keptJSON, _ := json.Marshal(kept)
+	if receipt {
+		return reopen(ctx, tx, hh, p.ID, stays, keptJSON)
+	}
 	_, err = tx.Exec(ctx, `UPDATE capture SET undone_at = now(), summary = summary || jsonb_build_object('kept', $2::jsonb) WHERE id = $1`, p.ID, keptJSON)
 	return err
 }

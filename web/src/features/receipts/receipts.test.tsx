@@ -12,9 +12,11 @@ import type {
   Product,
   ProductStat,
   ShoppingItem,
+  StockEvent,
   StockItem,
 } from '../../offline/replica'
 import { adminMe, renderApp } from '../../test-utils'
+import { itemId, reopenedId } from '../capture/ids'
 import type { Row } from '../shopping/items'
 import {
   amountText,
@@ -344,6 +346,8 @@ describe('purchases', () => {
 describe('screens', () => {
   // The stock it adds is named after the line.
   const butterLine = '0190a1b2-0000-7000-8000-00000000d001'
+  const milkLine = '0190a1b2-0000-7000-8000-00000000d002'
+  const chipsLine = '0190a1b2-0000-7000-8000-00000000d003'
   const fridge: Location = { ...base, id: 'fridge', name: 'Fridge', kind: 'fridge', sort: 1 }
   const sent = async () =>
     (await db.outbox.toArray())
@@ -361,9 +365,9 @@ describe('screens', () => {
     await db.shopping_item.put(item('i-butter', { productId: 'p-butter' }))
     await db.capture.put(capture('c1'))
     await db.capture_line.bulkPut([
-      line('milk', 1, { productId: 'p-milk', qty: '2', unit: 'l', priceCents: 549, ...ticked }),
+      line(milkLine, 1, { productId: 'p-milk', qty: '2', unit: 'l', priceCents: 549, ...ticked }),
       line(butterLine, 2, { productId: 'p-butter', count: 2, priceCents: 1198 }),
-      line('chips', 3, { productId: 'p-chips', priceCents: 399 }),
+      line(chipsLine, 3, { productId: 'p-chips', priceCents: 399 }),
     ])
   })
   afterEach(async () => {
@@ -390,9 +394,9 @@ describe('screens', () => {
       {
         id: 'c1',
         lines: [
-          { id: 'milk', action: 'price' },
+          { id: milkLine, action: 'price' },
           { id: butterLine, action: 'tick', shoppingItemId: 'i-butter', count: 1 },
-          { id: 'chips', action: 'price' },
+          { id: chipsLine, action: 'price' },
         ],
       },
     ])
@@ -404,7 +408,7 @@ describe('screens', () => {
     ])
     expect((await db.shopping_item.get('i-butter'))?.checkedAt).toBe(T)
     expect(await db.capture_line.get(butterLine)).toMatchObject({ state: 'added', count: 2 })
-    expect(await db.capture_line.get('chips')).toMatchObject({ state: 'recorded' })
+    expect(await db.capture_line.get(chipsLine)).toMatchObject({ state: 'recorded' })
     expect(await screen.findByText('1 line updated your Kitchen.')).toBeInTheDocument()
 
     await user.click(screen.getAllByRole('button', { name: 'Undo' })[0] as HTMLElement)
@@ -412,6 +416,94 @@ describe('screens', () => {
       expect((await db.stock_item.toArray()).map((s) => s.id)).toEqual(['s-milk']),
     )
     expect((await db.shopping_item.get('i-butter'))?.checkedAt).toBeNull()
+
+    // Back in review with the same picks, and saving again puts it in once.
+    expect(await screen.findByText('Receipt undone')).toBeInTheDocument()
+    const again = await screen.findByRole('region', { name: 'Cross these off your list?' })
+    expect(within(again).getByLabelText('Butter', { selector: 'output' })).toHaveTextContent('× 1')
+    await user.click(screen.getByRole('button', { name: 'Save receipt' }))
+    await waitFor(async () => expect(await sent()).toHaveLength(2))
+    expect((await sent())[1]).toEqual({
+      id: 'c1',
+      lines: [
+        { id: reopenedId(milkLine), action: 'price' },
+        { id: reopenedId(butterLine), action: 'tick', shoppingItemId: 'i-butter', count: 1 },
+        { id: reopenedId(chipsLine), action: 'price' },
+      ],
+    })
+    expect(await db.stock_item.where('productId').equals('p-butter').count()).toBe(1)
+  })
+
+  test('undo from the list of receipts: what was used stays and isn’t added twice', async () => {
+    const user = userEvent.setup()
+    const added = itemId(butterLine)
+    await db.capture.put(
+      capture('c1', {
+        status: 'committed',
+        committedAt: new Date().toISOString(),
+        summary: { lines: 3, added: 3 },
+      }),
+    )
+    await db.stock_item.bulkPut([
+      { ...stock(added, 'p-butter', '1', 'ea'), captureLineId: butterLine },
+      { ...stock(itemId(chipsLine), 'p-chips', '1', 'ea'), captureLineId: chipsLine },
+      stock('s-milk', 'p-milk', '2', 'l'), // was × 1 before the receipt
+    ])
+    const event = (id: string, stockItemId: string, extra: object) =>
+      ({ ...base, id, stockItemId, delta: null, unit: null, reason: null, ...extra }) as StockEvent
+    await db.stock_event.bulkPut([
+      event('e1', added, { kind: 'add', captureId: 'c1' }),
+      event('e2', added, { kind: 'consume' }),
+      event('e3', itemId(chipsLine), { kind: 'add', captureId: 'c1' }),
+      event('e4', 's-milk', { kind: 'add', delta: '1', unit: 'ea' }),
+      event('e5', 's-milk', { kind: 'adjust', reason: 'receipt', captureId: 'c1' }),
+    ])
+    await db.capture_line.update(milkLine, { state: 'added' })
+    await db.capture_line.update(butterLine, { state: 'added', stockItemIds: [added] })
+    await db.capture_line.update(chipsLine, { state: 'added', stockItemIds: [itemId(chipsLine)] })
+
+    const { router } = renderApp('/receipts')
+    await user.click(await screen.findByRole('button', { name: 'Undo NO FRILLS' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/captures/c1'))
+    expect(await screen.findByText(/1 item stays in your Kitchen/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Still in your Kitchen' })).toHaveTextContent(
+      'Butter',
+    )
+    expect(await db.stock_item.get('s-milk')).toMatchObject({ quantity: '1', unit: 'ea' })
+    expect(await db.stock_item.get(itemId(chipsLine))).toBeUndefined()
+    expect(await screen.findByRole('button', { name: 'Change Milk to 2 l' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save receipt' }))
+    await waitFor(async () => expect(await sent()).toHaveLength(1))
+    expect(await sent()).toEqual([
+      {
+        id: 'c1',
+        lines: [
+          {
+            id: reopenedId(milkLine),
+            action: 'amount',
+            stockItemId: 's-milk',
+            qty: '2',
+            unit: 'l',
+          },
+          { id: reopenedId(chipsLine), action: 'add', count: 1 },
+        ],
+      },
+    ])
+  })
+
+  test('undo says so when everything was used since', async () => {
+    const user = userEvent.setup()
+    await db.capture.put(capture('c1', { status: 'committed', committedAt: T }))
+    await db.capture_line.bulkDelete([milkLine, chipsLine])
+    await db.capture_line.update(butterLine, { state: 'added', stockItemIds: ['gone'] })
+    renderApp('/captures/c1')
+    const banner = (await screen.findByText('Receipt saved', { selector: 'b' })).closest('div')
+    await user.click(within(banner as HTMLElement).getByRole('button', { name: 'Undo' }))
+    expect((await screen.findAllByText('Nothing to undo')).length).toBeGreaterThan(0)
+    expect((await db.capture.get('c1'))?.status).toBe('committed')
   })
 
   test('a discounted item shows what was paid, in review and once saved', async () => {
