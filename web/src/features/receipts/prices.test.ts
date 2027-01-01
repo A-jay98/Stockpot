@@ -63,18 +63,26 @@ describe('discounts', () => {
     const milk = line(599)
     const deposit = line(10, { kind: 'not_food', productId: null })
     const got = discounts([milk, deposit, off(100), off(50), line(400)])
-    expect([...got]).toEqual([[milk.id, 150]])
+    expect([...got.off]).toEqual([[milk.id, 150]])
+    expect(got.folded.size).toBe(2)
   })
 
   test('money off the whole receipt, or more than the item cost, belongs to no item', () => {
-    expect(discounts([line(599), off(100, 'STUDENT DISC')]).size).toBe(0)
-    expect(discounts([line(599), off(700)]).size).toBe(0)
-    expect(discounts([off(100), line(599)]).size).toBe(0)
+    expect(discounts([line(599), off(100, 'STUDENT DISC')]).folded.size).toBe(0)
+    expect(discounts([line(599), off(700)]).folded.size).toBe(0)
+    expect(discounts([off(100), line(599)]).folded.size).toBe(0)
+  })
+
+  test('of different items listed together can’t be placed; two on one item can', () => {
+    const coupon = (item: string) => off(100, `0000111222 / ${item}`)
+    const jam = line(599)
+    expect(discounts([line(400), jam, coupon('1111'), coupon('2222')]).folded.size).toBe(0)
+    expect([...discounts([jam, coupon('1111'), coupon('1111')]).off]).toEqual([[jam.id, 200]])
   })
 
   test('stay on their own receipt', () => {
     const other = { ...off(100), captureId: 'r2' }
-    expect(discounts([line(599), other]).size).toBe(0)
+    expect(discounts([line(599), other]).folded.size).toBe(0)
   })
 })
 

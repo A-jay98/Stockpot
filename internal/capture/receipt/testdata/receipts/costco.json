@@ -6,6 +6,7 @@
   "lines": [
     {
       "raw": "KS ORG EGGS 24CT",
+      "item_no": "1234567",
       "name": "Organic eggs",
       "qty": "24",
       "unit": "ea",
@@ -15,6 +16,7 @@
     },
     {
       "raw": "KS BUTTER UNSLT 4X454G",
+      "item_no": "32855",
       "name": "Butter unslt",
       "qty": "454",
       "unit": "g",
@@ -24,6 +26,7 @@
     },
     {
       "raw": "BNLS SKNLS CHKN THGH",
+      "item_no": "5555",
       "name": "Boneless skinless chicken thighs",
       "qty": "2.97",
       "unit": "kg",
@@ -33,6 +36,7 @@
     },
     {
       "raw": "BAN",
+      "item_no": "1063",
       "name": "Bananas",
       "qty": "",
       "unit": "",
@@ -42,6 +46,7 @@
     },
     {
       "raw": "KS GRK YOG 2X1KG",
+      "item_no": "99912",
       "name": "Greek yogurt",
       "qty": "1",
       "unit": "kg",
@@ -51,6 +56,7 @@
     },
     {
       "raw": "SALMON FILT ATLANTIC",
+      "item_no": "742215",
       "name": "Salmon fillet atlantic",
       "qty": "1.36",
       "unit": "kg",
@@ -60,6 +66,7 @@
     },
     {
       "raw": "PAPER TOWEL 12RL",
+      "item_no": "12345",
       "name": "Paper towel 12rl",
       "qty": "",
       "unit": "",
@@ -69,6 +76,7 @@
     },
     {
       "raw": "TPD/742215",
+      "item_no": "742215",
       "name": "",
       "qty": "",
       "unit": "",

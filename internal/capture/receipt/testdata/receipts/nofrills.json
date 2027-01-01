@@ -6,6 +6,7 @@
   "lines": [
     {
       "raw": "PC BLK BEANS 540ML",
+      "item_no": "06038318640",
       "name": "Black beans",
       "qty": "540",
       "unit": "ml",
@@ -15,6 +16,7 @@
     },
     {
       "raw": "NN BANANAS",
+      "item_no": "4011",
       "name": "Bananas",
       "qty": "1.110",
       "unit": "kg",
@@ -24,6 +26,7 @@
     },
     {
       "raw": "LACTANTIA 2% 2L",
+      "item_no": "06870020502",
       "name": "Lactantia 2%",
       "qty": "2",
       "unit": "l",
@@ -42,6 +45,7 @@
     },
     {
       "raw": "DEMPSTER WW BREAD",
+      "item_no": "06038396221",
       "name": "Whole wheat bread",
       "qty": "",
       "unit": "",
@@ -51,6 +55,7 @@
     },
     {
       "raw": "GRK YOG PLAIN 750G",
+      "item_no": "06038310214",
       "name": "Greek yogurt plain",
       "qty": "750",
       "unit": "g",
@@ -69,6 +74,7 @@
     },
     {
       "raw": "CILANTRO",
+      "item_no": "4889",
       "name": "Cilantro",
       "qty": "",
       "unit": "",
@@ -78,6 +84,7 @@
     },
     {
       "raw": "MCCAIN FRIES 1KG",
+      "item_no": "05574234",
       "name": "Fries",
       "qty": "1",
       "unit": "kg",

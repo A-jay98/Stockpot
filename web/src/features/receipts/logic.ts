@@ -7,7 +7,7 @@ import type {
   ShoppingItem,
   StockItem,
 } from '../../offline/replica'
-import { discounts } from './prices'
+import { discounts, paid } from './prices'
 
 /**
  * Receipt review. Saving a receipt keeps its prices; it changes the Kitchen, the List or an amount
@@ -24,7 +24,10 @@ export type ReviewRow = {
   more: CaptureLine[]
   /** How many the receipt has, over all its lines. */
   count: number
+  /** What was paid: money off is taken off. */
   cents: number | null
+  /** The money off printed under it, in cents; 0 without any. */
+  off: number
   product: Product | null
   name: string
   /**
@@ -65,27 +68,30 @@ const sameThing = (a: CaptureLine, b: CaptureLine) =>
   a.unit === b.unit &&
   Number(a.qty ?? 0) === Number(b.qty ?? 0)
 
-/** The receipt's lines as review shows them, in printed order. */
+/** The receipt's lines as review shows them, in printed order, discounts on their items. */
 export function reviewRows(lines: CaptureLine[], world: ReviewWorld): ReviewRow[] {
   const rows: ReviewRow[] = []
-  const sorted = [...lines].sort((a, b) => a.n - b.n)
+  const { off, folded } = discounts(lines)
+  const sorted = lines.filter((l) => !folded.has(l.id)).sort((a, b) => a.n - b.n)
   const left = (l: CaptureLine) => l.kind === 'not_food' || l.state === 'skipped'
   // Lines paired with a ticked item lead their group, wherever they are printed.
   const paired = sorted.filter((l) => l.shoppingItemId && !left(l))
   for (const line of [...paired, ...sorted.filter((l) => !paired.includes(l))]) {
     const product = line.productId ? (world.products.get(line.productId) ?? null) : null
     const group = !left(line) && !line.shoppingItemId && rows.find((r) => sameThing(r.line, line))
+    const price = paid(line, off)
     if (group && group.kind !== 'other') {
       group.more.push(line)
       group.count += Math.max(line.count, 1)
-      if (line.priceCents != null) group.cents = (group.cents ?? 0) + line.priceCents
+      if (price.cents != null) group.cents = (group.cents ?? 0) + price.cents
+      group.off += price.off
       continue
     }
     rows.push({
       line,
       more: [],
       count: Math.max(line.count, 1),
-      cents: line.priceCents,
+      ...price,
       product,
       name: product?.name ?? line.name ?? line.raw,
       kind: left(line) ? 'other' : line.shoppingItemId ? 'ticked' : 'extra',
@@ -256,18 +262,13 @@ export function purchases(
   captures: Map<string, Capture>,
 ): Purchase[] {
   const want = new Set(productIds)
-  const off = discounts(lines)
+  const { off } = discounts(lines)
   return lines
     .flatMap((line): Purchase[] => {
       const capture = captures.get(line.captureId)
       if (!line.productId || !want.has(line.productId) || !kept.has(line.state)) return []
       if (capture?.kind !== 'receipt' || capture.status !== 'committed') return []
-      const less = off.get(line.id) ?? 0
-      // The receipt reader writes 0 for a price it couldn't find.
-      const cents = line.paidCents ?? (line.priceCents ? line.priceCents - less : null)
-      return [
-        { line, capture, at: boughtAt(capture), cents, off: line.paidCents == null ? less : 0 },
-      ]
+      return [{ line, capture, at: boughtAt(capture), ...paid(line, off) }]
     })
     .sort((a, b) => b.at.localeCompare(a.at) || a.line.n - b.line.n)
 }

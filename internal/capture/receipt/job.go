@@ -210,6 +210,7 @@ func (s *Service) run(ctx context.Context, r row, prio llm.Priority) error {
 		return err
 	}
 	rc = scrub(rc, s.d.Now())
+	rc.Lines = placeDiscounts(rc.Lines)
 	if !rc.IsReceipt {
 		return &needsInput{probNotRecpt}
 	}

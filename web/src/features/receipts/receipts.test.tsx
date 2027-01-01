@@ -191,6 +191,28 @@ describe('review model', () => {
     ])
   })
 
+  test('a discount is on its item, not a row; one without an item is left out', () => {
+    const off = (id: string, n: number, cents: number) =>
+      line(id, n, { kind: 'not_food', state: 'skipped', priceCents: -cents })
+    const two = { productId: 'p-chips', priceCents: 300 }
+    const rows = reviewRows(
+      [
+        off('stray', 1, 50),
+        line('a', 2, two),
+        off('a-off', 3, 100),
+        line('b', 4, two),
+        off('b-off', 5, 100),
+        line('milk', 6, { productId: 'p-milk', priceCents: 549 }),
+      ],
+      world(),
+    )
+    expect(rows.map((r) => [r.line.id, r.kind, r.cents, r.off])).toEqual([
+      ['stray', 'other', -50, 0],
+      ['a', 'extra', 400, 200],
+      ['milk', 'extra', 549, 0],
+    ])
+  })
+
   test('the receipt’s amount is offered only where it differs and nothing happened since', () => {
     const l = line('milk', 1, { productId: 'p-milk', qty: '2', unit: 'l', ...ticked })
     const have = (q: string, u: string, changed = false) =>
@@ -390,6 +412,21 @@ describe('screens', () => {
       expect((await db.stock_item.toArray()).map((s) => s.id)).toEqual(['s-milk']),
     )
     expect((await db.shopping_item.get('i-butter'))?.checkedAt).toBeNull()
+  })
+
+  test('a discounted item shows what was paid, in review and once saved', async () => {
+    const user = userEvent.setup()
+    await db.capture_line.put(
+      line('chips-off', 4, { kind: 'not_food', state: 'skipped', priceCents: -100 }),
+    )
+    renderApp('/captures/c1')
+    const extras = await screen.findByRole('region', { name: 'Not on your list' })
+    await waitFor(() => expect(extras).toHaveTextContent('Was $3.99$2.99$1.00 off'))
+    expect(screen.queryByRole('region', { name: 'Left out' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save receipt' }))
+    const saved = await screen.findByRole('list', { name: 'Receipt lines' })
+    expect(within(saved).getAllByRole('listitem')).toHaveLength(3)
+    expect(saved).toHaveTextContent('Was $3.99$2.99$1.00 off')
   })
 
   test('a ticked item takes the receipt’s amount only when asked', async () => {
