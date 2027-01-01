@@ -133,6 +133,8 @@ export class StockpotDB extends Dexie {
         cook_session: 'id, recipeId, cookedOn, planEntryId',
       })
       .upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
+    // v7: shopping_item gained addedVia. No new tables; the cursors restart as in earlier versions.
+    this.version(7).upgrade((tx) => tx.table('meta').bulkDelete(['sync.rev', 'sync.revGlobal']))
   }
 }
 

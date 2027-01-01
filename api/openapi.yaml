@@ -31,6 +31,8 @@ tags:
     description: Sign-in with Pocket ID and sessions.
   - name: account
     description: The signed-in user, their households and sessions.
+  - name: api-access
+    description: Apps and static keys that use the public API (api/public.yaml) for someone.
   - name: invites
     description: Household invites.
   - name: admin-users
@@ -1555,6 +1557,157 @@ paths:
                 $ref: "#/components/schemas/Onboarding"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/me/api-access:
+    get:
+      operationId: listMyConnectedApps
+      summary: The user's connected apps and static keys, and how to connect one
+      tags: [api-access]
+      x-roles: [user]
+      responses:
+        "200":
+          description: Apps (also disconnected ones) and keys that weren't revoked, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccessOverview"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/me/api-access/{accessId}:
+    parameters:
+      - $ref: "#/components/parameters/ApiAccessId"
+    patch:
+      operationId: updateMyConnectedApp
+      summary: Rename an app or key, or move an app to another household
+      description: Nothing but the name of a key can change.
+      tags: [api-access]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiAccessUpdate"
+      responses:
+        "200":
+          description: The app or key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccess"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/me/api-access/{accessId}/end:
+    parameters:
+      - $ref: "#/components/parameters/ApiAccessId"
+    post:
+      operationId: endMyConnectedApp
+      summary: Disconnect an app or revoke a key
+      description: |
+        Its next request is refused. Signing in again doesn't undo it; an app
+        can be allowed again, a key can't.
+      tags: [api-access]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The app or key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccess"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/me/api-access/{accessId}/allow:
+    parameters:
+      - $ref: "#/components/parameters/ApiAccessId"
+    post:
+      operationId: allowMyConnectedApp
+      summary: Let a disconnected app back in
+      description: 403 `ended_by_admin` when an admin disconnected it, 409 `key_revoked` for a key.
+      tags: [api-access]
+      x-roles: [user]
+      responses:
+        "200":
+          description: The app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccess"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/me/api-keys:
+    post:
+      operationId: createMyStaticKey
+      summary: Make a static key (not recommended; connect with Pocket ID instead)
+      description: |
+        The answer is the only time the key is shown. 403 `static_keys_off`
+        when an admin turned keys off, 409 `too_many_keys` at 20 live keys.
+      tags: [api-access]
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiKeyCreate"
+      responses:
+        "201":
+          description: The key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyCreated"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/api-access:
+    get:
+      operationId: adminListConnectedApps
+      summary: Everyone's connected apps and static keys
+      tags: [api-access]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Apps and keys, newest first; userId and userName say whose
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccessOverview"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/api-access/{accessId}/end:
+    parameters:
+      - $ref: "#/components/parameters/ApiAccessId"
+    post:
+      operationId: adminEndConnectedApp
+      summary: Disconnect anyone's app or revoke anyone's key
+      description: Only an admin can then allow the app again.
+      tags: [api-access]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: The app or key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccess"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/api-access/{accessId}/allow:
+    parameters:
+      - $ref: "#/components/parameters/ApiAccessId"
+    post:
+      operationId: adminAllowConnectedApp
+      summary: Let anyone's disconnected app back in
+      tags: [api-access]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: The app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiAccess"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/household:
     put:
       operationId: switchHousehold
@@ -2452,6 +2605,13 @@ components:
       description: Ties a sign-in to the browser that started it.
       schema:
         type: string
+    ApiAccessId:
+      name: accessId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     UserId:
       name: userId
       in: path
@@ -4376,8 +4536,11 @@ components:
           description: An admin paused this household.
     Me:
       type: object
-      required: [user, households, maxPeople, mealPlanning]
+      required: [user, households, maxPeople, mealPlanning, publicApi]
       properties:
+        publicApi:
+          type: boolean
+          description: The public API is switched on (flag.public_api); off hides Connected apps.
         mealPlanning:
           type: boolean
           description: Meal planning is switched on (flag.meal_planning).
@@ -4394,6 +4557,139 @@ components:
           type: string
           format: uuid
           description: Absent when the user belongs to no household.
+    ApiScope:
+      type: string
+      enum: ["list:read", "list:add", "list:write", "kitchen:read", "kitchen:write"]
+      description: What an app or key may do in the public API.
+    ApiAccess:
+      type: object
+      required: [id, kind, name, scopes, createdAt, canAllow]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [oauth, key]
+          description: An app connected with Pocket ID, or a static key.
+        name:
+          type: string
+        scopes:
+          type: array
+          description: What a key may do. For an app, every scope it has asked for so far.
+          items:
+            $ref: "#/components/schemas/ApiScope"
+        householdId:
+          type: string
+          format: uuid
+          description: The only household it can use. Absent when that household is gone.
+        householdName:
+          type: string
+        clientId:
+          type: string
+          description: The app's client id in Pocket ID (apps only).
+        userId:
+          type: string
+          format: uuid
+          description: Whose it is (admin answers only).
+        userName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: Accurate to a minute. Absent when never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When a key stops working (keys only).
+        endedAt:
+          type: string
+          format: date-time
+          description: When it was disconnected or revoked; absent while it works.
+        canAllow:
+          type: boolean
+          description: The caller can let this disconnected app back in.
+    ApiAccessOverview:
+      type: object
+      required: [items, publicApi, staticKeys, apiUrl, resource]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiAccess"
+        publicApi:
+          type: boolean
+          description: flag.public_api
+        staticKeys:
+          type: boolean
+          description: flag.static_keys; off means no key works and none can be made.
+        apiUrl:
+          type: string
+          description: Base address of the public API.
+          example: https://stockpot.example.com/api/public/v1
+        resource:
+          type: string
+          description: The resource URI to request a token for, as registered in Pocket ID.
+          example: https://stockpot.example.com/api/public
+        signInServer:
+          type: string
+          description: The OIDC issuer. Absent when sign-in isn't configured.
+          example: https://id.example.com
+        devicePage:
+          type: string
+          description: Where people type the code a script shows.
+          example: https://id.example.com/device
+        scriptClientId:
+          type: string
+          description: Client id of the shared app for scripts. Absent until an admin sets it up.
+        siriShortcutUrl:
+          type: string
+          description: Link of the Siri Shortcut. Absent until an admin sets it up.
+    ApiAccessUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        householdId:
+          type: string
+          format: uuid
+          description: One of the user's households (apps only).
+    ApiKeyCreate:
+      type: object
+      required: [name, scopes, householdId, expiresInDays]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ApiScope"
+        householdId:
+          type: string
+          format: uuid
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+    ApiKeyCreated:
+      type: object
+      required: [key, access]
+      properties:
+        key:
+          type: string
+          description: The key. Shown once, stored only as a hash.
+        access:
+          $ref: "#/components/schemas/ApiAccess"
     Onboarding:
       type: object
       required: [seen, whatsNewSeen, knownUntil, new]

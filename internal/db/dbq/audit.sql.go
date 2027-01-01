@@ -72,13 +72,14 @@ type InsertAccessLogParams struct {
 	DurationMs  int32
 	Ip          *netip.Addr
 	UserAgent   string
+	ApiAccessID *uuid.UUID
 }
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
 INSERT INTO audit_event (
     actor_id, household_id, action, target_type, target_id, before, after,
-    request_id, session_id, ip
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    request_id, session_id, ip, api_access_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertAuditEventParams struct {
@@ -92,6 +93,7 @@ type InsertAuditEventParams struct {
 	RequestID   *string
 	SessionID   *uuid.UUID
 	Ip          *netip.Addr
+	ApiAccessID *uuid.UUID
 }
 
 func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventParams) error {
@@ -106,6 +108,7 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.RequestID,
 		arg.SessionID,
 		arg.Ip,
+		arg.ApiAccessID,
 	)
 	return err
 }

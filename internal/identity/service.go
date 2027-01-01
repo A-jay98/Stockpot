@@ -367,7 +367,13 @@ func (s *Service) syncProfile(ctx context.Context, tx pgx.Tx, user dbq.AppUser, 
 
 // defaultHousehold is the household a new session starts in: the user's
 // first membership that isn't paused.
-func (s *Service) defaultHousehold(ctx context.Context, q *dbq.Queries, user uuid.UUID) (uuid.UUID, string, error) {
+func (*Service) defaultHousehold(ctx context.Context, q *dbq.Queries, user uuid.UUID) (uuid.UUID, string, error) {
+	return DefaultHousehold(ctx, q, user)
+}
+
+// DefaultHousehold is where someone starts: their first membership that
+// isn't paused, or uuid.Nil.
+func DefaultHousehold(ctx context.Context, q *dbq.Queries, user uuid.UUID) (uuid.UUID, string, error) {
 	ms, err := q.ListMembershipsForUser(ctx, user)
 	if err != nil || len(ms) == 0 || ms[0].DisabledAt != nil {
 		return uuid.Nil, "", err

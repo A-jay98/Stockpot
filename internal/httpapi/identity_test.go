@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/a-jay98/stockpot/internal/access"
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/commands"
@@ -88,7 +89,14 @@ func newEnvWith(t *testing.T, o envOptions) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newHandler(t, NewServer(Deps{Identity: svc, Commands: commands.NewService(pool, reg), Sync: syncStore}), Options{
+	apiAccess, err := access.NewService(access.Deps{
+		Pool: pool, Settings: store,
+		Verifier: &access.Verifier{Issuer: idp.Issuer, Audience: access.Resource(origin), Provider: pocketid.ProviderID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(t, NewServer(Deps{Access: apiAccess, Identity: svc, Commands: commands.NewService(pool, reg), Sync: syncStore}), Options{
 		PublicURL: origin, Session: SessionLoader(svc), Authorizer: IdentityAuthorizer{},
 	})
 	return &env{t: t, h: h, pool: pool, store: store, svc: svc, idp: idp}

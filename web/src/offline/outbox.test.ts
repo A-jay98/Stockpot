@@ -17,7 +17,7 @@ afterEach(async () => {
 })
 
 test('schema v6 has meta, outbox, pending_blob and one table per synced server table', () => {
-  expect(db.verno).toBe(6)
+  expect(db.verno).toBe(7)
   expect(db.tables.map((t) => t.name).sort()).toEqual(
     [
       'meta',

@@ -26,6 +26,23 @@ type AccessLog struct {
 	DurationMs  int32
 	Ip          *netip.Addr
 	UserAgent   string
+	ApiAccessID *uuid.UUID
+}
+
+type ApiAccess struct {
+	ID          uuid.UUID
+	Kind        string
+	UserID      uuid.UUID
+	HouseholdID *uuid.UUID
+	Name        string
+	Scopes      []string
+	ClientID    *string
+	TokenHash   []byte
+	ExpiresAt   *time.Time
+	CreatedAt   time.Time
+	LastUsedAt  *time.Time
+	EndedAt     *time.Time
+	EndedBy     *uuid.UUID
 }
 
 type AppLog struct {
@@ -57,6 +74,7 @@ type AppliedCommand struct {
 	AppliedAt   time.Time
 	Status      string
 	Problem     []byte
+	Result      []byte
 }
 
 type AuditEvent struct {
@@ -72,6 +90,7 @@ type AuditEvent struct {
 	RequestID   *string
 	SessionID   *uuid.UUID
 	Ip          *netip.Addr
+	ApiAccessID *uuid.UUID
 }
 
 type AuthCeremony struct {
@@ -903,6 +922,7 @@ type ShoppingItem struct {
 	PlanKey       *string
 	PlanEntryIds  []uuid.UUID
 	PlanManaged   bool
+	AddedVia      *string
 }
 
 type ShoppingList struct {

@@ -143,6 +143,7 @@ func identityProblem(err error) (status int, code, detail string, ok bool) {
 func (s *Server) toMe(m identity.Me) Me {
 	out := Me{User: toUser(m.UserDetail), Households: toMemberships(m.Households), MaxPeople: m.MaxPeople}
 	out.MealPlanning = s.mealPlanning != nil && s.mealPlanning()
+	out.PublicApi = s.access != nil && s.access.Enabled()
 	if m.ActiveHouseholdID != uuid.Nil {
 		id := m.ActiveHouseholdID
 		out.ActiveHouseholdId = &id

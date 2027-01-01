@@ -1,0 +1,152 @@
+openapi: 3.1.0
+info:
+  title: Stockpot public API
+  version: 1.0.0
+  description: |
+    Use a household's shopping List and Kitchen from your own apps and
+    scripts.
+
+    Every request needs `Authorization: Bearer <token>`. Get the token by
+    signing a person in with Stockpot's sign-in server (OAuth 2.0), asking for
+    the `resource` shown in Stockpot under Settings → Connected apps and the
+    scopes you need. Static keys work too, for things that can't sign in, but
+    they aren't recommended: a key that leaks works until someone notices.
+
+    An app acts as the person who connected it, in one household they can
+    change in Connected apps. Each app or key may make 60 requests a minute,
+    unless the admin set another limit; past it you get 429 with
+    `Retry-After`.
+
+    Errors are RFC 9457 problem documents (`application/problem+json`) with a
+    stable `code` and, for voice clients, `say`: one sentence to speak.
+
+    | status | code | meaning |
+    | --- | --- | --- |
+    | 401 | `invalid_token` | the token or key is missing, wrong, expired or revoked |
+    | 403 | `insufficient_scope` | `required_scopes` lists what would do (any one) |
+    | 403 | `app_disconnected` | the person disconnected the app; signing in again doesn't undo it |
+    | 403 | `no_account` | the person has to sign in to Stockpot once first |
+    | 403 | `account_disabled` | the person's account is disabled |
+    | 403 | `household_unavailable` | the person left the household, or it is paused |
+    | 403 | `person_required` | the token belongs to an app acting as itself |
+    | 403 | `static_keys_off` | the admin turned static keys off |
+    | 429 | `rate_limited` | wait for `Retry-After` seconds |
+    | 503 | `api_off` | the admin turned the API off |
+    | 503 | `sign_in_unavailable` | the sign-in server can't be reached to check the token |
+
+    Every operation lists `x-scopes`, the scopes that allow it (any one is
+    enough). An empty list means any valid token or key; `public` means none
+    is needed.
+servers:
+  - url: /api/public/v1
+security:
+  - bearer: []
+tags:
+  - name: account
+    description: Who and what the token stands for.
+  - name: contract
+    description: This document.
+paths:
+  /openapi.yaml:
+    get:
+      operationId: getContract
+      summary: This document
+      tags: [contract]
+      security: []
+      x-scopes: [public]
+      responses:
+        "200":
+          description: The OpenAPI document
+          content:
+            application/yaml:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Problem"
+  /me:
+    get:
+      operationId: getMe
+      summary: Who the token acts for and what it may do
+      tags: [account]
+      x-scopes: []
+      responses:
+        "200":
+          description: The connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An access token from the sign-in server, or a static key.
+  responses:
+    Problem:
+      description: Error (RFC 9457 problem document)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Scope:
+      type: string
+      enum: ["list:read", "list:add", "list:write", "kitchen:read", "kitchen:write"]
+    Me:
+      type: object
+      required: [person, household, app, scopes]
+      properties:
+        person:
+          type: string
+          description: Display name of the person the app or key acts for.
+          example: Sam
+        household:
+          type: string
+          description: Name of the household it uses.
+          example: Home
+        app:
+          type: string
+          description: Name of the app or key in Connected apps.
+          example: Hallway screen
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Scope"
+        key_expires_at:
+          type: string
+          format: date-time
+          description: When the static key stops working. Absent for apps.
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Forbidden
+        status:
+          type: integer
+          example: 403
+        detail:
+          type: string
+          description: What went wrong, for a person to read.
+        instance:
+          type: string
+          description: Id of this request (also in X-Request-Id).
+        code:
+          type: string
+          description: Stable machine-readable error code.
+          example: insufficient_scope
+        say:
+          type: string
+          description: The same as one sentence a voice assistant can speak.
+        required_scopes:
+          type: array
+          description: With `insufficient_scope`, the scopes that would do (any one).
+          items:
+            $ref: "#/components/schemas/Scope"

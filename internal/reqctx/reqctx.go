@@ -21,6 +21,10 @@ type Info struct {
 	UserID      uuid.UUID // uuid.Nil until a session is loaded
 	SessionID   uuid.UUID
 	HouseholdID uuid.UUID
+	// AccessID and AccessName are the connected app or static key of a public
+	// API request; zero for everything the app itself does.
+	AccessID   uuid.UUID
+	AccessName string
 }
 
 type key struct{}

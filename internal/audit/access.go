@@ -77,6 +77,7 @@ func (w *AccessWriter) Log(a Access) {
 		DurationMs:  int32(min(a.Duration.Milliseconds(), int64(24*time.Hour/time.Millisecond))), //nolint:gosec // clamped
 		Ip:          parseIP(a.Request.ClientIP),
 		UserAgent:   truncate(a.Request.UserAgent, 512),
+		ApiAccessID: nonNil(a.Request.AccessID),
 	}
 	select {
 	case w.queue <- p:

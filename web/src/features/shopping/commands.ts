@@ -87,6 +87,7 @@ registerReducer('shopping.item.add', async (db, p, { clientTime }) => {
     recipeId: p.recipeId ?? null,
     // Mirrors the server: the adder is this device's user, the origin defaults like itemOrigin.
     addedBy: lastMe.get()?.user.id ?? null,
+    addedVia: null,
     origin: p.origin ?? (p.recipeId ? 'recipe' : 'manual'),
     originStockId: p.originStockId ?? null,
     ...(p.planKey

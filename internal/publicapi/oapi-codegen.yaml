@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/HEAD/configuration-schema.json
+package: publicapi
+output: api.gen.go
+generate:
+  models: true
+  chi-server: true
+  strict-server: true
+  embedded-spec: true
+compatibility:
+  # Enum constants are package-level; prefix them with their type
+  # (HealthStatusOk, AdminLogLevelError) so areas can't collide.
+  always-prefix-enum-values: true
