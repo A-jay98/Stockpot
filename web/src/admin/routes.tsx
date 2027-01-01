@@ -3,6 +3,7 @@ import { CaptureAdmin } from '../features/capture/slots/CaptureAdmin'
 import { AccessPage } from './AccessPage'
 import { AdminGuard } from './AdminGuard'
 import { AdminLayout } from './AdminLayout'
+import { ApiPage } from './ApiPage'
 import { AuditPage } from './AuditPage'
 import { BackupsPage } from './BackupsPage'
 import { CatalogPage } from './CatalogPage'
@@ -34,6 +35,7 @@ export const adminRoutes: RouteObject = {
     { path: 'families', Component: FamiliesPage },
     { path: 'audit', Component: AuditPage },
     { path: 'access', Component: AccessPage },
+    { path: 'api', Component: ApiPage },
     { path: 'logs', Component: LogsPage },
     { path: 'jobs', Component: JobsPage },
     { path: 'settings', Component: SettingsPage },
