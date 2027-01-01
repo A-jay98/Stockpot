@@ -175,16 +175,3 @@ export function format(r: Rat, places = 3): string {
   }
   return neg && s !== '0' ? `-${s}` : s
 }
-
-/** Converts a decimal string; the result is rounded to 3 places. */
-export function convertDecimal(
-  qty: string,
-  from: string,
-  to: string,
-  ...sets: (Conversions | null | undefined)[]
-): string | null {
-  const q = rat(qty)
-  if (!q) return null
-  const r = convert(q, from, to, ...sets)
-  return r ? format(r) : null
-}

@@ -5,8 +5,6 @@ import { adminKeys } from './api'
 
 export type AdminCatalog = components['schemas']['AdminCatalog']
 export type EnrichRun = components['schemas']['AdminEnrichRun']
-export type LLMIngredient = components['schemas']['AdminLLMIngredient']
-export type ReviewProduct = components['schemas']['AdminReviewProduct']
 
 const key = () => [...adminKeys.all, 'catalog'] as const
 

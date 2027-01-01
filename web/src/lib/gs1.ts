@@ -298,14 +298,5 @@ export function parseCode(raw: string, format = ''): Code {
   return { raw, kind: 'other', key, display: key }
 }
 
-/** parseCode that answers undefined instead of throwing. */
-export function tryParseCode(raw: string, format = ''): Code | undefined {
-  try {
-    return parseCode(raw, format)
-  } catch {
-    return undefined
-  }
-}
-
 /** Removes spaces and dashes from a code typed by hand. */
 export const cleanManual = (s: string) => s.replace(/[\s-]/g, '')

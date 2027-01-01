@@ -1,4 +1,4 @@
-export { FoodIcon, type FoodIconStyle, iconLabel } from './FoodIcon'
+export { FoodIcon, type FoodIconStyle } from './FoodIcon'
 export { setColourfulIcons, useColourfulIcons } from './preference'
 export {
   categoryIconKey,
