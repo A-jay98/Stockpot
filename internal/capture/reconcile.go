@@ -121,8 +121,9 @@ func Reconcile(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID) error {
 		       OR s.checked_at BETWEEN $4::timestamptz - $6::interval AND $4::timestamptz + $7::interval
 		          AND (t.store_id IS NULL OR $5::uuid IS NULL OR t.store_id = $5))
 		  AND NOT EXISTS (SELECT 1 FROM capture_line c JOIN capture k ON k.id = c.capture_id
-		                  WHERE c.shopping_item_id = s.id AND c.capture_id <> $3
-		                    AND c.state IN ('added', 'recorded') AND c.deleted_at IS NULL AND k.undone_at IS NULL)
+		                  WHERE c.shopping_item_id = s.id AND c.deleted_at IS NULL
+		                    AND (c.capture_id <> $3 AND c.state IN ('added', 'recorded') AND k.undone_at IS NULL
+		                         OR c.capture_id = $3 AND c.state = 'added')) -- kept by undo
 		ORDER BY coalesce(s.trip_id = $2, false) DESC, s.checked_at, s.id`,
 		hh, trip, capture, at, store, TripLinkSlack.String(), TickedAfter.String())
 	if err != nil {

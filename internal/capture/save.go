@@ -41,12 +41,12 @@ type SaveLine struct {
 	ID     uuid.UUID `json:"id"`
 	Action string    `json:"action"`
 	// ShoppingItemID is the open list item to cross off (tick).
-	ShoppingItemID *uuid.UUID `json:"shoppingItemId"`
+	ShoppingItemID *uuid.UUID `json:"shoppingItemId,omitempty"`
 	// StockItemID is the stock whose amount to set (amount).
-	StockItemID *uuid.UUID `json:"stockItemId"`
-	Count       *int       `json:"count"`
-	Qty         *string    `json:"qty"`
-	Unit        *string    `json:"unit"`
+	StockItemID *uuid.UUID `json:"stockItemId,omitempty"`
+	Count       *int       `json:"count,omitempty"`
+	Qty         *string    `json:"qty,omitempty"`
+	Unit        *string    `json:"unit,omitempty"`
 }
 
 func (l *SaveLine) validate() error {
@@ -181,6 +181,9 @@ func (s *Service) receiptSave(ctx context.Context, tx pgx.Tx, p ReceiptSave) err
 	if saved == 0 {
 		return commands.Invalid("this receipt has none of those lines")
 	}
+	if err := rememberPicks(ctx, tx, p.ID, lines, picks); err != nil {
+		return err
+	}
 	return finishCommit(ctx, tx, p.ID, user, gone)
 }
 
@@ -212,7 +215,7 @@ func (s *Service) saveLine(ctx context.Context, tx pgx.Tx, hh, capture uuid.UUID
 	}
 	switch {
 	case pick.Action == ActionAmount && l.ShopItem != nil && len(l.Items) == 1 && l.Items[0] == *pick.StockItemID:
-		ok, err := inventory.CorrectAmount(ctx, tx, hh, l.Items[0], EventID(l.Items[0], "receipt"), *pick.Qty, *pick.Unit, capture)
+		ok, err := inventory.CorrectAmount(ctx, tx, hh, l.Items[0], EventID(l.ID, "receipt"), *pick.Qty, *pick.Unit, capture)
 		if err != nil {
 			return false, err
 		}

@@ -157,6 +157,12 @@ export type WhatsNewEntry = {
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
   {
+    id: '2027-01-01-undo-receipt',
+    title: 'Undo a receipt and fix it',
+    body: 'Undo is on every saved receipt now, however old, and next to new ones in More → Receipts. It puts your List, Kitchen and amounts back and opens the receipt with your choices still picked, so you can fix one thing and save again. Anything you already used stays.',
+    link: { to: '/receipts', label: 'Open Receipts' },
+  },
+  {
     id: '2026-12-30-see-prices',
     title: 'See what an item costs over time',
     body: 'Open an item and tap Last bought. Its prices from every receipt are there, compared by weight or piece across brands and pack sizes, with the last price at each store. Tap a price to fix it.',

@@ -13,8 +13,11 @@ import (
 // instead of showing as a second row.
 
 // untouchedEvent is true for an event e that says nothing about someone using
-// or changing the item: joining and separating are our own bookkeeping.
-const untouchedEvent = `coalesce(e.reason IN ('merged', 'unmerged'), false)`
+// or changing the item: joining and separating are our own bookkeeping, and a
+// receipt's amount that was undone again leaves the item as it was added.
+const untouchedEvent = `coalesce(e.reason IN ('merged', 'unmerged') OR e.capture_id IS NOT NULL AND (e.reason = 'undo'
+	OR e.reason = 'receipt' AND EXISTS (SELECT 1 FROM stock_event u WHERE u.stock_item_id = e.stock_item_id
+		AND u.capture_id = e.capture_id AND u.reason = 'undo' AND u.rev > e.rev)), false)`
 
 // Restocked clears "running low" on the product's other items, because item
 // just came in. Undoing the add marks them low again (relow).

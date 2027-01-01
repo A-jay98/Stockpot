@@ -9,6 +9,7 @@ import { BlobImage } from '../photos/BlobImage'
 import { StoreBadge } from '../stores/StoreChip'
 import { useReceipts } from './hooks'
 import { boughtAt, money, receiptTotal } from './logic'
+import { UndoReceipt } from './UndoReceipt'
 
 const status: Partial<Record<CaptureStatus, [string, BadgeProps['tone']]>> = {
   queued: ['Waiting', 'neutral'],
@@ -19,6 +20,13 @@ const status: Partial<Record<CaptureStatus, [string, BadgeProps['tone']]>> = {
   needs_input: ['Couldn’t read', 'soon'],
   failed: ['Couldn’t read', 'soon'],
 }
+
+/** Saved in the last day: undo is offered in the list too. Older ones have it when opened. */
+const justSaved = (c: Capture) =>
+  c.status === 'committed' &&
+  !c.undoneAt &&
+  !!c.committedAt &&
+  Date.now() - Date.parse(c.committedAt) < 24 * 60 * 60 * 1000
 
 /** Receipts grouped by the month they were bought in, newest first. */
 export function byMonth(receipts: Capture[]): [string, Capture[]][] {
@@ -65,10 +73,10 @@ export function ReceiptsPage() {
               const badge = status[c.status]
               const n = c.summary.lines
               return (
-                <li key={c.id}>
+                <li key={c.id} className="flex items-center">
                   <Link
                     to={`/captures/${c.id}`}
-                    className="flex items-center gap-3 px-4 py-[11px] text-ink no-underline hover:bg-surface-2"
+                    className="flex min-w-0 flex-1 items-center gap-3 px-4 py-[11px] text-ink no-underline hover:bg-surface-2"
                   >
                     <span className="flex h-16 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-surface-2 text-ink-muted">
                       {c.blobRefs[0] ? (
@@ -100,8 +108,17 @@ export function ReceiptsPage() {
                       <span className="tabular shrink-0 font-semibold">{money(total)}</span>
                     )}
                     {badge && <Badge tone={badge[1]}>{badge[0]}</Badge>}
-                    <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-muted" />
+                    {!justSaved(c) && (
+                      <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-muted" />
+                    )}
                   </Link>
+                  {justSaved(c) && (
+                    <UndoReceipt
+                      id={c.id}
+                      className="mr-3 shrink-0"
+                      aria-label={`Undo ${store?.name ?? c.storeText ?? 'receipt'}`}
+                    />
+                  )}
                 </li>
               )
             })}

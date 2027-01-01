@@ -29,9 +29,9 @@ export type ReviewRow = {
   name: string
   /**
    * ticked: crossed off already; open: still on the List; extra: on neither; other: not food, or
-   * left out by the user.
+   * left out by the user; kept: undo left it in the Kitchen, so saving again skips it.
    */
-  kind: 'ticked' | 'open' | 'extra' | 'other'
+  kind: 'ticked' | 'open' | 'extra' | 'other' | 'kept'
   /** The List item an open row would cross off. */
   item?: { id: string; title: string }
   /** What a ticked item was put away as, or its amount in the cart. */
@@ -69,13 +69,14 @@ const sameThing = (a: CaptureLine, b: CaptureLine) =>
 export function reviewRows(lines: CaptureLine[], world: ReviewWorld): ReviewRow[] {
   const rows: ReviewRow[] = []
   const sorted = [...lines].sort((a, b) => a.n - b.n)
-  const left = (l: CaptureLine) => l.kind === 'not_food' || l.state === 'skipped'
+  const left = (l: CaptureLine) =>
+    l.kind === 'not_food' || l.state === 'skipped' || l.state === 'added'
   // Lines paired with a ticked item lead their group, wherever they are printed.
   const paired = sorted.filter((l) => l.shoppingItemId && !left(l))
   for (const line of [...paired, ...sorted.filter((l) => !paired.includes(l))]) {
     const product = line.productId ? (world.products.get(line.productId) ?? null) : null
     const group = !left(line) && !line.shoppingItemId && rows.find((r) => sameThing(r.line, line))
-    if (group && group.kind !== 'other') {
+    if (group && !left(group.line)) {
       group.more.push(line)
       group.count += Math.max(line.count, 1)
       if (line.priceCents != null) group.cents = (group.cents ?? 0) + line.priceCents
@@ -88,7 +89,14 @@ export function reviewRows(lines: CaptureLine[], world: ReviewWorld): ReviewRow[
       cents: line.priceCents,
       product,
       name: product?.name ?? line.name ?? line.raw,
-      kind: left(line) ? 'other' : line.shoppingItemId ? 'ticked' : 'extra',
+      kind:
+        line.state === 'added'
+          ? 'kept'
+          : left(line)
+            ? 'other'
+            : line.shoppingItemId
+              ? 'ticked'
+              : 'extra',
     })
   }
   rows.sort((a, b) => a.line.n - b.line.n)
@@ -153,6 +161,20 @@ export type RowPick = {
 }
 export type Picks = Record<string, RowPick>
 
+/** What was picked when an undone receipt was last saved, by its lines' ids now. */
+export const lastPicks = (c: Capture): Picks =>
+  Object.fromEntries(
+    Object.values(c.summary.picks ?? {}).map((p) => [
+      p.id,
+      {
+        on: p.action === 'tick' || p.action === 'add',
+        useReceipt: p.action === 'amount',
+        ...(p.count && { count: p.count }),
+        ...(p.qty && p.action !== 'amount' && { qty: p.qty }),
+      },
+    ]),
+  )
+
 /** Sold by weight: edited as an amount, not a number of packs. */
 export const weighed = (r: Pick<ReviewRow, 'line' | 'count'>) =>
   r.count === 1 && !!r.line.qty && (r.line.unit === 'kg' || r.line.unit === 'lb')
@@ -174,7 +196,7 @@ export function saveLines(
   putAway: Map<string, string> = new Map(),
 ): SaveLines {
   return rows.flatMap((r): SaveLines => {
-    if (r.kind === 'other') return []
+    if (r.kind === 'other' || r.kind === 'kept') return []
     const p = picks[r.line.id]
     const id = r.line.id
     let first: SaveLines[number] = { id, action: 'price' }
@@ -197,7 +219,7 @@ export function saveLines(
 /** What saving will do, for the button's caption. */
 export function saveText(rows: ReviewRow[], picks: Picks): string {
   const n = (f: (r: ReviewRow) => boolean | undefined) => rows.filter(f).length
-  const prices = n((r) => r.kind !== 'other' && r.cents != null)
+  const prices = n((r) => r.kind !== 'other' && r.kind !== 'kept' && r.cents != null)
   const tick = n((r) => r.kind === 'open' && isOn(r, picks[r.line.id]))
   const add = n((r) => r.kind === 'extra' && named(r) && isOn(r, picks[r.line.id]))
   const amounts = n((r) => !!r.receipt && picks[r.line.id]?.useReceipt)
