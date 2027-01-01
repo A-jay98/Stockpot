@@ -16,7 +16,8 @@ func TestRestockMigrationFixesExistingStock(t *testing.T) {
 	pool := testdb.New(t)
 	if _, err := pool.Exec(ctx, `
 		ALTER TABLE stock_item DROP COLUMN merged_into;
-		-- 00046 runs again too.
+		-- Later migrations run again too.
+		DROP TABLE photo_cleanup_run, blob_unused;
 		ALTER TABLE capture_line DROP COLUMN paid_cents, DROP COLUMN price_state;
 		ALTER TABLE product DROP COLUMN price_apart;
 		DELETE FROM goose_db_version WHERE version_id >= 45;

@@ -194,23 +194,17 @@ func (s *Service) Sweepers() []jobs.Sweeper {
 	}}
 }
 
-// blobInUse reports whether household $1 still refers to blob $2 anywhere
-// that keeps photos.
-const blobInUse = `SELECT EXISTS (SELECT 1 FROM capture WHERE household_id = $1 AND $2 = ANY(blob_refs))
-	OR EXISTS (SELECT 1 FROM recipe_import WHERE household_id = $1 AND $2 = ANY(blob_refs))
-	OR EXISTS (SELECT 1 FROM recipe WHERE household_id = $1 AND cover_blob = $2)
-	OR EXISTS (SELECT 1 FROM recipe_photo WHERE household_id = $1 AND blob_ref = $2)
-	OR EXISTS (SELECT 1 FROM product WHERE household_id = $1 AND image_blob = $2)`
-
 // sweepPhotos forgets the photos of settled receipts last changed before
-// before: the capture keeps its lines, the household loses the photo, and
-// the bytes go once no household holds them.
+// before: the capture keeps its lines, and photos nothing else uses go.
 func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, error) {
 	const batch = 100
+	type gone struct {
+		hh   uuid.UUID
+		refs []string
+	}
 	var n int64
 	for {
-		var refs []string
-		got := 0
+		var all []gone
 		err := pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `UPDATE capture c SET blob_refs = '{}' FROM (
 					SELECT id, household_id, blob_refs FROM capture
@@ -221,11 +215,6 @@ func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, err
 			if err != nil {
 				return err
 			}
-			type gone struct {
-				hh   uuid.UUID
-				refs []string
-			}
-			var all []gone
 			for rows.Next() {
 				var g gone
 				if err := rows.Scan(&g.hh, &g.refs); err != nil {
@@ -235,66 +224,22 @@ func (s *Service) sweepPhotos(ctx context.Context, before time.Time) (int64, err
 				all = append(all, g)
 			}
 			rows.Close()
-			if err := rows.Err(); err != nil {
-				return err
-			}
-			got = len(all)
-			for _, g := range all {
-				n++
-				for _, ref := range g.refs {
-					// Still used elsewhere in the household (a retake of the same
-					// photo, a product or recipe picture of the same bytes)?
-					var used bool
-					if err := tx.QueryRow(ctx, blobInUse, g.hh, ref).Scan(&used); err != nil {
-						return err
-					}
-					if used {
-						continue
-					}
-					if _, err := tx.Exec(ctx, `DELETE FROM blob_owner WHERE ref = $1 AND household_id = $2`, ref, g.hh); err != nil {
-						return err
-					}
-					var held bool
-					if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1) OR EXISTS (SELECT 1 FROM blob_shared WHERE ref = $1)`, ref).Scan(&held); err != nil {
-						return err
-					}
-					if !held {
-						refs = append(refs, ref)
-					}
-				}
-			}
-			return nil
+			return rows.Err()
 		})
 		if err != nil {
 			return n, err
 		}
-		for _, ref := range refs {
-			s.deleteBlob(ctx, ref)
+		for _, g := range all {
+			n++
+			for _, ref := range g.refs {
+				// On failure the photo cleanup deletes it later.
+				if err := s.d.Photos.Release(ctx, g.hh, blob.Ref(ref)); err != nil {
+					slog.WarnContext(ctx, "receipt: delete photo", "ref", ref, "err", err)
+				}
+			}
 		}
-		if got < batch {
+		if len(all) < batch {
 			return n, nil
-		}
-	}
-}
-
-// deleteBlob removes a photo's bytes and thumbnails.
-func (s *Service) deleteBlob(ctx context.Context, ref string) {
-	// The same bytes may have been uploaded again since the sweep's commit.
-	var held bool
-	if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blob_owner WHERE ref = $1) OR EXISTS (SELECT 1 FROM blob_shared WHERE ref = $1)`, ref).Scan(&held); err != nil || held {
-		return
-	}
-	var variants []string
-	rows, err := s.d.Pool.Query(ctx, `DELETE FROM blob_variant WHERE ref = $1 RETURNING variant_ref`, ref)
-	if err == nil {
-		variants, err = pgx.CollectRows(rows, pgx.RowTo[string])
-	}
-	if err != nil {
-		slog.WarnContext(ctx, "receipt: forget photo thumbnails", "ref", ref, "err", err)
-	}
-	for _, r := range append(variants, ref) {
-		if err := s.d.Blobs.Delete(ctx, blob.Ref(r)); err != nil && !errors.Is(err, blob.ErrNotFound) {
-			slog.WarnContext(ctx, "receipt: delete photo", "ref", r, "err", err)
 		}
 	}
 }

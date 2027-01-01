@@ -181,6 +181,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored photos and the cleanup of unused ones */
+        get: operations["getAdminPhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/photos/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check for unused photos now
+         * @description Queues the daily cleanup job. It deletes only photos already unused for the whole grace period.
+         */
+        post: operations["runAdminPhotoCleanup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/recipes": {
         parameters: {
             query?: never;
@@ -2786,6 +2823,54 @@ export interface components {
             appVersion?: string;
             /** Format: int64 */
             schemaVersion?: number;
+            error?: string;
+        };
+        AdminPhotos: {
+            /** @description Unused photos are deleted (flag.photo_cleanup). */
+            enabled: boolean;
+            /** @description Days a photo must go unused before it is deleted. */
+            graceDays: number;
+            /**
+             * Format: date-time
+             * @description When the photo unused the longest is due. Absent when none waits or the cleanup is off.
+             */
+            nextDeleteAt?: string;
+            /** @description Newest first. */
+            runs: components["schemas"]["AdminPhotoRun"][];
+        };
+        AdminPhotoRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+            /**
+             * Format: int64
+             * @description Files left after the run, thumbnails included.
+             */
+            storedFiles: number;
+            /** Format: int64 */
+            storedBytes: number;
+            /**
+             * Format: int64
+             * @description Unused photos still waiting to be deleted.
+             */
+            unusedPhotos: number;
+            /** Format: int64 */
+            unusedBytes: number;
+            /** Format: int64 */
+            deleted: number;
+            /** Format: int64 */
+            freedBytes: number;
+            /** @description What keeps photos. One photo can have several uses; sizes leave out thumbnails. */
+            uses: {
+                use: string;
+                /** Format: int64 */
+                photos: number;
+                /** Format: int64 */
+                bytes: number;
+            }[];
             error?: string;
         };
         /** @description Backup health for the overview. */
@@ -5927,6 +6012,46 @@ export interface operations {
         };
     };
     runAdminBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Photo storage and recent cleanup runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPhotos"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    runAdminPhotoCleanup: {
         parameters: {
             query?: never;
             header?: never;

@@ -271,6 +271,33 @@ paths:
           description: Queued
         default:
           $ref: "#/components/responses/Problem"
+  /v1/admin/photos:
+    get:
+      operationId: getAdminPhotos
+      summary: Stored photos and the cleanup of unused ones
+      tags: [admin]
+      x-roles: [admin]
+      responses:
+        "200":
+          description: Photo storage and recent cleanup runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPhotos"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/admin/photos/run:
+    post:
+      operationId: runAdminPhotoCleanup
+      summary: Check for unused photos now
+      description: Queues the daily cleanup job. It deletes only photos already unused for the whole grace period.
+      tags: [admin]
+      x-roles: [admin]
+      responses:
+        "202":
+          description: Queued
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/admin/recipes:
     get:
       operationId: getAdminRecipes
@@ -4025,6 +4052,75 @@ components:
         schemaVersion:
           type: integer
           format: int64
+        error:
+          type: string
+    AdminPhotos:
+      type: object
+      required: [enabled, graceDays, runs]
+      properties:
+        enabled:
+          type: boolean
+          description: Unused photos are deleted (flag.photo_cleanup).
+        graceDays:
+          type: integer
+          description: Days a photo must go unused before it is deleted.
+        nextDeleteAt:
+          type: string
+          format: date-time
+          description: When the photo unused the longest is due. Absent when none waits or the cleanup is off.
+        runs:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/AdminPhotoRun"
+    AdminPhotoRun:
+      type: object
+      required: [id, startedAt, finishedAt, storedFiles, storedBytes, unusedPhotos, unusedBytes, deleted, freedBytes, uses]
+      properties:
+        id:
+          type: string
+          format: uuid
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        storedFiles:
+          type: integer
+          format: int64
+          description: Files left after the run, thumbnails included.
+        storedBytes:
+          type: integer
+          format: int64
+        unusedPhotos:
+          type: integer
+          format: int64
+          description: Unused photos still waiting to be deleted.
+        unusedBytes:
+          type: integer
+          format: int64
+        deleted:
+          type: integer
+          format: int64
+        freedBytes:
+          type: integer
+          format: int64
+        uses:
+          type: array
+          description: What keeps photos. One photo can have several uses; sizes leave out thumbnails.
+          items:
+            type: object
+            required: [use, photos, bytes]
+            properties:
+              use:
+                type: string
+              photos:
+                type: integer
+                format: int64
+              bytes:
+                type: integer
+                format: int64
         error:
           type: string
     AdminBackupsToday:

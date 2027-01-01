@@ -183,6 +183,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	cook.Register(cmdRegistry)
 	plan.Register(cmdRegistry)
 	photos := media.New(pool, blobs)
+	cleaner := &media.Cleaner{Photos: photos, Settings: store}
 	// The fetcher must not reach this server, including through the home
 	// router's WAN IP (looked up, plus any the admin lists).
 	ownAddrs := importer.NewOwnAddrs(
@@ -199,7 +200,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Post: []importer.ReelSource{&importer.Apify{Settings: store, Fetcher: fetcher}},
 	}
 	imports := importer.New(importer.Deps{
-		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs,
+		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs, Discard: photos.Discard,
 		Fetcher: fetcher,
 		Reels:   reels,
 		Covers:  importer.MediaCovers{Media: photos}, Owned: importer.MediaOwned,
@@ -207,7 +208,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	})
 	imports.Register(cmdRegistry)
 	receipts := receipt.New(receipt.Deps{
-		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs, OCR: &receipt.Tesseract{}, Resolver: resolve.Resolver{},
+		Pool: pool, Settings: store, LLM: gateway, Blobs: blobs, Photos: photos, OCR: &receipt.Tesseract{}, Resolver: resolve.Resolver{},
 	})
 	captures := capture.New(capture.Deps{Pool: pool, Settings: store, Resolver: resolve.Resolver{}, Aliases: receipts, Receipts: receipts})
 	captures.Register(cmdRegistry)
@@ -286,9 +287,9 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		Pool:     pool,
 		Settings: store,
 		Sweepers: sweepers,
-		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool), storeLogos.Registrar(), discovery.Registrar()},
+		Workers:  []func(*river.Workers) error{backups.Registrar(), enricher.Registrar(), alertSvc.Registrar(), reportSvc.Registrar(), imports.Registrar(), captures.Registrar(), shopping.IdleTripsRegistrar(pool), storeLogos.Registrar(), discovery.Registrar(), cleaner.Registrar()},
 		Queues:   mergeQueues(importer.Queues(), capture.Queues()),
-		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob(), discover.PeriodicJob(), discover.ConvertJob()},
+		Periodic: []*river.PeriodicJob{alerts.PeriodicJob(), shopping.IdleTripsJob(), storelogo.PeriodicJob(), discover.PeriodicJob(), discover.ConvertJob(), media.CleanupJob()},
 		Logger:   slog.Default(),
 	})
 	if err != nil {
@@ -301,6 +302,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	captures.Attach(jobClient)
 	discovery.Attach(jobClient)
 	receipts.Attach(jobClient)
+	cleaner.Attach(jobClient)
 	reportSvc.Attach(jobClient)
 
 	adminSvc = admin.New(admin.Deps{
@@ -337,6 +339,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			Reports:      reportSvc,
 			Chat:         &chat.Service{Pool: pool, LLM: gateway},
 			Blobs:        photos,
+			Photos:       cleaner,
 			Imports:      imports,
 			Barcodes:     barcodes,
 			QuickAdd:     &quickadd.Service{Pool: pool, Settings: store, LLM: gateway},

@@ -20,6 +20,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/catalog"
 	"github.com/a-jay98/stockpot/internal/jobs"
 	"github.com/a-jay98/stockpot/internal/llm"
+	"github.com/a-jay98/stockpot/internal/media"
 	"github.com/a-jay98/stockpot/internal/settings"
 )
 
@@ -76,6 +77,8 @@ type Deps struct {
 	Settings *settings.Store
 	LLM      LLM
 	Blobs    blob.Store
+	// Photos lets go of photos past retention.receipt_photo_days.
+	Photos *media.Service
 	// OCR reads photos without an LLM; nil means no OCR.
 	OCR OCR
 	// Resolver matches expanded names to ingredients.

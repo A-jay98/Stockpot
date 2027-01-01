@@ -14,6 +14,7 @@ import { LLMLogPage } from './LLMLogPage'
 import { LLMPage } from './LLMPage'
 import { LogsPage } from './LogsPage'
 import { OverviewPage } from './OverviewPage'
+import { PhotosPage } from './PhotosPage'
 import { RecipesPage } from './RecipesPage'
 import { ReportsPage } from './ReportsPage'
 import { SettingsPage } from './SettingsPage'
@@ -39,6 +40,7 @@ export const adminRoutes: RouteObject = {
     { path: 'llm', Component: LLMPage },
     { path: 'llm-log', Component: LLMLogPage },
     { path: 'backups', Component: BackupsPage },
+    { path: 'photos', Component: PhotosPage },
     { path: 'food-rules', Component: FoodRulesPage },
     { path: 'catalog', Component: CatalogPage },
     { path: 'recipes', Component: RecipesPage },

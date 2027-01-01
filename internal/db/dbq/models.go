@@ -157,6 +157,11 @@ type BlobShared struct {
 	CreatedAt   time.Time
 }
 
+type BlobUnused struct {
+	Ref   string
+	Since time.Time
+}
+
 type BlobVariant struct {
 	Ref        string
 	Width      int32
@@ -538,6 +543,20 @@ type NotificationPref struct {
 	UpdatedAt  time.Time
 	LowAlerts  *bool
 	ThawAlerts *bool
+}
+
+type PhotoCleanupRun struct {
+	ID           uuid.UUID
+	StartedAt    time.Time
+	FinishedAt   time.Time
+	StoredFiles  int64
+	StoredBytes  int64
+	UnusedPhotos int64
+	UnusedBytes  int64
+	Deleted      int64
+	FreedBytes   int64
+	Uses         []byte
+	Error        *string
 }
 
 type PlanEntry struct {
