@@ -6,6 +6,7 @@
   "lines": [
     {
       "raw": "GV 2% MILK 4L",
+      "item_no": "06811315720",
       "name": "2% milk",
       "qty": "4",
       "unit": "l",
@@ -15,6 +16,7 @@
     },
     {
       "raw": "GV WHOLE WHEAT",
+      "item_no": "06811314512",
       "name": "Whole wheat",
       "qty": "",
       "unit": "",
@@ -24,6 +26,7 @@
     },
     {
       "raw": "BANANAS",
+      "item_no": "00000004011",
       "name": "Bananas",
       "qty": "0.876",
       "unit": "kg",
@@ -33,6 +36,7 @@
     },
     {
       "raw": "GREAT VALUE PNT BTR",
+      "item_no": "06811304414",
       "name": "Great value peanut butter",
       "qty": "",
       "unit": "",
@@ -42,6 +46,7 @@
     },
     {
       "raw": "CHOC CHIP CKS",
+      "item_no": "06540000123",
       "name": "Chocolate chip cookies",
       "qty": "",
       "unit": "",
@@ -51,6 +56,7 @@
     },
     {
       "raw": "ROM HEARTS 3PK",
+      "item_no": "00000003456",
       "name": "Romaine hearts",
       "qty": "3",
       "unit": "ea",
@@ -60,6 +66,7 @@
     },
     {
       "raw": "FRZ MIXED VEG 2KG",
+      "item_no": "06811311199",
       "name": "Frozen mixed vegetable",
       "qty": "2",
       "unit": "kg",

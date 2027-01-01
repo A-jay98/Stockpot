@@ -6,6 +6,7 @@
   "lines": [
     {
       "raw": "OLIVE OIL 2L",
+      "item_no": "123456",
       "name": "Olive oil",
       "qty": "2",
       "unit": "l",
@@ -15,6 +16,7 @@
     },
     {
       "raw": "0000111222 / 123456",
+      "item_no": "123456",
       "name": "Discount",
       "qty": "",
       "unit": "",
@@ -24,6 +26,7 @@
     },
     {
       "raw": "OLIVE OIL 2L",
+      "item_no": "123456",
       "name": "Olive oil",
       "qty": "2",
       "unit": "l",
@@ -33,6 +36,7 @@
     },
     {
       "raw": "0000111222 / 123456",
+      "item_no": "123456",
       "name": "Discount",
       "qty": "",
       "unit": "",
@@ -42,6 +46,7 @@
     },
     {
       "raw": "PEANUT BUTTER",
+      "item_no": "654321",
       "name": "Peanut butter",
       "qty": "",
       "unit": "",

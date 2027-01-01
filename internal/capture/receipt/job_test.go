@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -339,6 +340,27 @@ func TestVisionReadMatchesLines(t *testing.T) {
 	log, err := e.svc.AdminLog(t.Context(), id)
 	if err != nil || len(log) < 3 || log[0].Step != StepRead || log[len(log)-1].Step != StepResult {
 		t.Fatalf("log = %+v %v", log, err)
+	}
+}
+
+// Discounts a model lists at the end are stored right after their items.
+func TestDiscountsStoredUnderItems(t *testing.T) {
+	e := newEnv(t)
+	e.llm.replies[FeatureVision.Name] = reply(Receipt{IsReceipt: true, Lines: []Line{
+		{Raw: "OLIVE OIL 2L", ItemNo: "123456", Name: "Olive oil", Count: 1, PriceCents: 2199, Kind: KindFood},
+		{Raw: "PEANUT BUTTER", ItemNo: "654321", Name: "Peanut butter", Count: 1, PriceCents: 949, Kind: KindFood},
+		{Raw: "0000111222 / 123456", Name: "Discount", Count: 1, PriceCents: -500, Kind: KindNotFood},
+	}})
+	id := e.receipt(t)
+	if err := e.read(t, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := e.pool.QueryRow(t.Context(), `SELECT array_agg(raw ORDER BY n) FROM capture_line WHERE capture_id = $1`, id).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"OLIVE OIL 2L", "0000111222 / 123456", "PEANUT BUTTER"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
 	}
 }
 

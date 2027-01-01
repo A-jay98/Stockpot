@@ -23,6 +23,9 @@ type Receipt struct {
 type Line struct {
 	// Raw is the line as printed, without its price.
 	Raw string `json:"raw"`
+	// ItemNo is the store's item number printed with the item; on money off,
+	// that of the item it is for. Only used to place discounts, never stored.
+	ItemNo string `json:"item_no,omitempty"`
 	// Name is the plain product name, abbreviations expanded.
 	Name       string `json:"name"`
 	Qty        string `json:"qty"`
@@ -177,7 +180,7 @@ func Split(text string, now time.Time) Receipt {
 		text := strings.TrimSpace(s[:m[0]])
 		if itemDiscount.MatchString(text) { // the minus is easily lost in OCR
 			pending = ""
-			add(Line{Raw: text, Name: "Discount", Count: 1, PriceCents: -price, Kind: KindNotFood})
+			add(Line{Raw: text, ItemNo: discountFor(text), Name: "Discount", Count: 1, PriceCents: -price, Kind: KindNotFood})
 			continue
 		}
 		if text == "" || !letters.MatchString(text) {
@@ -210,8 +213,9 @@ func Split(text string, now time.Time) Receipt {
 // lineOf is an item line from its printed text: fees are not food, a name
 // the dictionary can't make anything of is unclear.
 func lineOf(text string) Line {
+	l := Line{ItemNo: itemNoOf(text), Count: 1, Kind: KindFood}
 	text = cleanRaw(text)
-	l := Line{Raw: text, Count: 1, Kind: KindFood}
+	l.Raw = text
 	if isFee(strings.ToUpper(text)) {
 		l.Kind = KindNotFood
 		return l
