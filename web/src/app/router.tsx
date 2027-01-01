@@ -1,6 +1,7 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import { adminRoutes } from '../admin/routes'
 import { isPublicPage, setUnauthorizedHandler } from '../api/client'
+import { accessRoutes } from '../features/access/routes'
 import { InvitePage } from '../features/auth/InvitePage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RequireSession } from '../features/auth/RequireSession'
@@ -111,6 +112,7 @@ export const routes: RouteObject[] = [
           { path: 'settings/names', Component: LearnedNamesPage },
           { path: 'settings/notifications', Component: NotificationSettingsPage },
           { path: 'settings/whats-new', Component: WhatsNewPage },
+          accessRoutes,
         ],
       },
     ],

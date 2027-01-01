@@ -3,6 +3,7 @@ import {
   Lightbulb,
   MapPin,
   PlayCircle,
+  Plug,
   Sparkles,
   Store,
   Tags,
@@ -13,11 +14,13 @@ import { Link } from 'react-router'
 import { Page } from '../../app/Page'
 import { List, ListItem, Switch, toast } from '../../ui'
 import { FoodIcon, useColourfulIcons } from '../../ui/food-icons'
+import { usePublicApi } from '../access/flag'
 import { useMe } from '../auth/session'
 import { replayTour, useUpdateOnboarding } from '../onboarding/state'
 
 export function SettingsPage() {
   const me = useMe().data
+  const publicApi = usePublicApi()
   const [colourful, setColourful] = useColourfulIcons()
   const onboarding = useUpdateOnboarding()
   return (
@@ -31,6 +34,16 @@ export function SettingsPage() {
         >
           <Link to="/settings/profile" />
         </ListItem>
+        {publicApi && (
+          <ListItem
+            asChild
+            leading={<Plug />}
+            title="Connected apps"
+            subtitle="Apps, scripts and Siri that use Stockpot"
+          >
+            <Link to="/settings/apps" />
+          </ListItem>
+        )}
       </List>
       <List aria-label="Household">
         <ListItem asChild leading={<Store />} title="Stores" subtitle="Where you shop">

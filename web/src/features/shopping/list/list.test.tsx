@@ -54,6 +54,15 @@ describe('origin labels', () => {
     })
   })
 
+  test('names the connected app that added it', () => {
+    expect(originMeta(item({ addedBy: me, addedVia: 'Siri' }), ctx)?.text).toBe(
+      'You, with Siri · 1h',
+    )
+    expect(originMeta(item({ addedBy: 'u-sam', addedVia: 'Hallway screen' }), ctx)?.text).toBe(
+      'Sam, with Hallway screen · 1h',
+    )
+  })
+
   test('recipe, ran out and low say why instead of who', () => {
     expect(originMeta(item({ origin: 'recipe', recipeId: 'r1', addedBy: me }), ctx)).toEqual({
       kind: 'recipe',

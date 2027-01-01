@@ -4,3 +4,8 @@
 declare module 'node:buffer' {
   export const Blob: typeof globalThis.Blob
 }
+
+// A test checks that a document in docs/ still matches the code it copies.
+declare module 'node:fs' {
+  export function readFileSync(path: string, encoding: 'utf8'): string
+}

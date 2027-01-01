@@ -80,10 +80,12 @@ export function originMeta(item: ShoppingItem, ctx: Ctx): OriginMeta | null {
   const member = ctx.members.get(item.addedBy)
   if (!me && !member) return null
   const name = me ? 'You' : firstName(member?.displayName ?? '')
+  // Added through the public API: the app or key did it for them.
+  const who = item.addedVia ? `${name}, with ${item.addedVia}` : name
   return {
     kind: 'person',
     initials: initials(member?.displayName ?? (me ? (ctx.meName ?? 'You') : '')),
-    text: `${name} · ${ago(item.createdAt, ctx.now)}`,
+    text: `${who} · ${ago(item.createdAt, ctx.now)}`,
     me,
   }
 }
