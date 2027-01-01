@@ -20,8 +20,12 @@ func (e *env) setAccess(on bool) {
 func TestManageAPIAccess(t *testing.T) {
 	e := newEnv(t)
 	admin, me := e.setupAdmin()
-	if me.PublicApi {
-		t.Error("the public API is on by default")
+	if !me.PublicApi {
+		t.Error("the public API is off by default")
+	}
+	e.setAccess(false)
+	if admin.me().PublicApi {
+		t.Error("Me.publicApi doesn't follow the flag")
 	}
 	hh := *me.ActiveHouseholdId
 	body := map[string]any{"name": "Script", "scopes": []string{"list:read"}, "householdId": hh, "expiresInDays": 90}

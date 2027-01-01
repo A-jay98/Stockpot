@@ -12,7 +12,7 @@ import (
 var (
 	FlagPublicAPI = settings.Define(settings.Def[bool]{
 		Key:         "flag.public_api",
-		Default:     false,
+		Default:     true,
 		Description: "Public API: connected apps and keys can use the List and the Kitchen. Off: every app and key stops, and Connected apps is hidden.",
 	})
 	FlagStaticKeys = settings.Define(settings.Def[bool]{

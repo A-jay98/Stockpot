@@ -7,7 +7,7 @@ Use a household's List and Kitchen from your own apps and scripts.
 - Requests and answers are JSON, with names in `snake_case`. Amounts are decimal strings, such as `"1.5"`.
 - The contract is [`api/public.yaml`](../api/public.yaml), also served without a token at `/api/public/v1/openapi.yaml`.
 
-An admin has to switch the API on first (Admin → Connected apps). Until then every request gets 503 `api_off`.
+An admin can switch the API off (Admin → Connected apps). Then every request gets 503 `api_off`.
 
 An app acts as the person who connected it, in one household. That person can change an app's household, rename it or disconnect it in Connected apps. Admin actions, members, invites and settings are never in this API.
 

@@ -17,7 +17,7 @@ Settled choices: List and Kitchen in the first version; `list:add` is its own sc
 - A public request acts as the person who connected the app, in the one household set for that app or key. The request can't name another household.
 - Writes go through the same command handlers as the app (`internal/commands`), so sync, the ledger, learning and audit behave the same.
 - Never log, audit or return a token or key. Only the create response contains the key.
-- **Flags** (Admin): `flag.public_api`, default **off** until the last piece turns it on, and `flag.static_keys`, default on. Public API off stops every app and key, and hides the Settings row. Every merge to main is released, so nothing may show while it is off.
+- **Flags** (Admin): `flag.public_api`, and `flag.static_keys`, both on by default. Public API off stops every app and key, and hides the Settings row. Every merge to main is released, so nothing may show while it is off.
 - JSON in the public API is snake_case; `/api/v1` stays camelCase.
 - Text people see says "J ID". Code, env vars and docs say Pocket ID.
 
