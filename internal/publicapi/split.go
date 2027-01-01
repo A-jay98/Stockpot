@@ -35,6 +35,9 @@ const (
 	// how long each may be.
 	maxSplits     = 10
 	maxSplitWords = 20
+	// maxSplitsADay is how many questions one household may cause in a day.
+	// Any key that can add could otherwise use up the AI quota of everyone.
+	maxSplitsADay = 50
 )
 
 // Gateway is the part of llm.Router this package uses.
@@ -47,7 +50,7 @@ var _ Gateway = (*llm.Router)(nil)
 // splitRunOns cuts the items whose name is really several, as long as the
 // result stays within maxItems. Every failure leaves items as they are.
 func (s *Service) splitRunOns(ctx context.Context, hh uuid.UUID, items []text.Item) []text.Item {
-	if s.LLM == nil || !slices.ContainsFunc(items, mayRunOn) {
+	if s.LLM == nil || len(items) >= maxItems || !slices.ContainsFunc(items, mayRunOn) {
 		return items
 	}
 	ctx, cancel := context.WithTimeout(ctx, splitWait)
@@ -64,6 +67,13 @@ func (s *Service) splitRunOns(ctx context.Context, hh uuid.UUID, items []text.It
 		}
 	}
 	if len(ask) == 0 {
+		return items
+	}
+	var asked int
+	err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM llm_log WHERE time > now() - interval '1 day'
+		AND feature = $1 AND household_id = $2 AND NOT cached`, FeatureSplit.Name, hh).Scan(&asked)
+	if err != nil || asked >= maxSplitsADay {
+		slog.WarnContext(ctx, "public api: not asking how to split", "asked", asked, "err", err)
 		return items
 	}
 	parts, err := s.askSplit(ctx, ask)
@@ -102,9 +112,14 @@ func mayRunOn(i text.Item) bool {
 type nameSet map[string]bool
 
 // knownNames are the names of the household's products and of all ingredients.
+// A product of several words that only apps ever put on the List doesn't
+// count: it may be a name that couldn't be split at the time.
 func (s *Service) knownNames(ctx context.Context, hh uuid.UUID) (nameSet, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT name FROM product WHERE household_id = $1 AND deleted_at IS NULL
+		SELECT p.name FROM product p
+		LEFT JOIN (SELECT product_id, bool_and(added_via IS NOT NULL) AS by_apps
+			FROM shopping_item WHERE household_id = $1 GROUP BY product_id) i ON i.product_id = p.id
+		WHERE p.household_id = $1 AND p.deleted_at IS NULL AND NOT (p.name LIKE '% %' AND coalesce(i.by_apps, false))
 		UNION
 		SELECT n FROM ingredient i, unnest(ARRAY[i.name, coalesce(i.plural, '')] || i.aliases) n
 		WHERE i.deleted_at IS NULL AND (i.household_id = $1 OR i.household_id IS NULL)`, hh)
@@ -204,22 +219,23 @@ func readSplit(reply json.RawMessage, refs map[string]string) (map[string][]stri
 		return nil, err
 	}
 	out := map[string][]string{}
+	// The errors end up in the server log, so they don't quote the list.
 	for _, i := range in.Items {
 		whole, ok := refs[i.Ref]
 		if !ok {
-			return nil, fmt.Errorf("unknown ref %q", i.Ref)
+			return nil, errors.New("a ref that wasn't asked about")
 		}
 		// The parts are cut from the text itself, so they keep its spelling.
 		words, parts := strings.Fields(whole), []string{}
 		for _, p := range i.Parts {
 			n := len(strings.Fields(p))
 			if n == 0 || n > len(words) || !strings.EqualFold(strings.Join(words[:n], " "), strings.Join(strings.Fields(p), " ")) {
-				return nil, fmt.Errorf("%q isn't the next part of %q", p, whole)
+				return nil, fmt.Errorf("%s: a part isn't the next words of the text", i.Ref)
 			}
 			parts, words = append(parts, strings.Join(words[:n], " ")), words[n:]
 		}
 		if len(words) > 0 {
-			return nil, fmt.Errorf("the parts of %q leave out %q", whole, strings.Join(words, " "))
+			return nil, fmt.Errorf("%s: the parts leave words out", i.Ref)
 		}
 		out[whole] = parts
 	}

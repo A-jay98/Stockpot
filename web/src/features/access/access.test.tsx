@@ -430,6 +430,7 @@ describe('Add with Siri', () => {
     vi.stubGlobal('ClipboardItem', undefined)
     await user.click(await make())
     expect(await screen.findByTestId('static-key')).toHaveTextContent(KEY)
+    expect(document.activeElement).toHaveTextContent('Copy it now.')
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     act(() => void window.dispatchEvent(new Event('offline')))
     expect(screen.getByTestId('static-key')).toHaveTextContent(KEY)

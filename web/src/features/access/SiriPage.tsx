@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Page } from '../../app/Page'
 import { useOnline } from '../../pwa/useOnline'
 import { Badge, Button, cn, toast } from '../../ui'
@@ -17,6 +17,7 @@ import {
   note,
   Step,
   Steps,
+  useFocused,
   WithAccess,
 } from './parts'
 
@@ -120,12 +121,21 @@ function Line({ who, children }: { who: 'You' | 'Siri'; children: string }) {
     <li
       className={cn(
         't-body-sm max-w-[85%] rounded-lg px-3 py-2',
-        who === 'You' ? 'self-end bg-brand-soft text-ink' : 'self-start bg-surface-2',
+        who === 'You' ? 'self-end bg-brand text-on-brand' : 'self-start bg-surface-2',
       )}
     >
       <span className="sr-only">{who}: </span>
       {children}
     </li>
+  )
+}
+
+/** What came of the button, which is gone: takes its focus, so it gets read out. */
+function Done({ children }: { children: ReactNode }) {
+  return (
+    <span ref={useFocused<HTMLSpanElement>()} tabIndex={-1} className="outline-none">
+      {children}
+    </span>
   )
 }
 
@@ -169,7 +179,9 @@ function MakeKey({ shown, onRefused }: { shown?: string; onRefused: (key: string
     return (
       <>
         <KeyText>{shown}</KeyText>
-        <span className={note}>Copy it now. Stockpot won’t show it again.</span>
+        <Done>
+          <span className={note}>Copy it now. Stockpot won’t show it again.</span>
+        </Done>
         <Button size="sm" onClick={() => void copyText('Key', shown)}>
           <Copy aria-hidden />
           Copy key
@@ -179,10 +191,12 @@ function MakeKey({ shown, onRefused }: { shown?: string; onRefused: (key: string
   return (
     <div className="flex flex-col items-start gap-2">
       {copied ? (
-        <Badge tone="fresh">
-          <Check aria-hidden className="size-3.5" />
-          Key copied
-        </Badge>
+        <Done>
+          <Badge tone="fresh">
+            <Check aria-hidden className="size-3.5" />
+            Key copied
+          </Badge>
+        </Done>
       ) : (
         <Button size="sm" disabled={busy || !online || !household} onClick={() => void make()}>
           {busy ? 'Making…' : 'Make and copy key'}

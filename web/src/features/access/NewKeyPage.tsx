@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Copy, TriangleAlert } from 'lucide-react'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 import { Link } from 'react-router'
 import { Page } from '../../app/Page'
 import { useHideTabs } from '../../app/shell-context'
@@ -18,6 +18,7 @@ import {
   KeyText,
   NotRecommended,
   note,
+  useFocused,
   WithAccess,
 } from './parts'
 import { allScopes, scopeText } from './scopes'
@@ -63,15 +64,6 @@ export function NewKeyPage() {
       </Column>
     </Page>
   )
-}
-
-/** Takes the focus when a step replaces the one before, so it isn't lost and gets read out. */
-function useFocused<T extends HTMLElement>(on = true) {
-  const ref = useRef<T>(null)
-  useEffect(() => {
-    if (on) ref.current?.focus()
-  }, [on])
-  return ref
 }
 
 function Warning({ onGo, returned }: { onGo: () => void; returned: boolean }) {

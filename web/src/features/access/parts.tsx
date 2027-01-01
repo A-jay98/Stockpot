@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, Copy } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { useOnline } from '../../pwa/useOnline'
 import { Badge, Button, cn, toast } from '../../ui'
@@ -91,6 +91,15 @@ export function Step({
       </div>
     </li>
   )
+}
+
+/** Takes the focus when a step replaces the one before, so it isn't lost and gets read out. */
+export function useFocused<T extends HTMLElement>(on = true) {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    if (on) ref.current?.focus()
+  }, [on])
+  return ref
 }
 
 /** Copies and says so. The text itself never goes into the message. */

@@ -104,14 +104,14 @@ func TestDictationNotAsked(t *testing.T) {
 	ai := &fakeLLM{err: errors.New("should not be asked")}
 	h.api.LLM = ai
 	for _, s := range []string{
-		"milk",                       // one word
-		"milk, eggs",                 // commas
-		"peanut butter",              // a known ingredient
-		"milk bread",                 // a product of theirs
-		"Milk Breads",                // the same but for case and plural
-		"2 kg milk eggs",             // an amount
+		"milk",                        // one word
+		"milk, eggs",                  // commas
+		"peanut butter",               // a known ingredient
+		"milk bread",                  // a product of theirs
+		"Milk Breads",                 // the same but for case and plural
+		"2 kg milk eggs",              // an amount
 		"milk eggs use by 2027-02-01", // a date
-		"milk flurbs",                // a word nobody knows
+		"milk flurbs",                 // a word nobody knows
 	} {
 		if _, err := h.api.readText(h.ctx(), s); err != nil {
 			t.Fatal(err)
@@ -123,17 +123,55 @@ func TestDictationNotAsked(t *testing.T) {
 	}
 }
 
+// After a day's worth of questions names stay whole.
+func TestDictationDailyLimit(t *testing.T) {
+	h := newHome(t)
+	ai := &fakeLLM{reply: parts("milk", "eggs")}
+	h.api.LLM = ai
+	ask := func(n int, household any, cached bool, age string) {
+		h.exec(`INSERT INTO llm_log (time, feature, ask, status, problem, background, latency_ms, tokens_in, tokens_out, household_id, cached, request)
+			SELECT now() - $4::interval, 'api_split_text', '', 'ok', false, false, 0, 0, 0, $2, $3, '{}' FROM generate_series(1, $1)`, n, household, cached, age)
+	}
+	ask(maxSplitsADay-1, h.sam.Household, false, "1 hour")
+	ask(maxSplitsADay, h.sam.Household, true, "1 hour")
+	ask(maxSplitsADay, h.sam.Household, false, "25 hours")
+	ask(maxSplitsADay, nil, false, "1 hour")
+	for _, want := range []int{2, 1} {
+		items, err := h.api.readText(h.ctx(), "milk eggs")
+		if err != nil || len(items) != want {
+			t.Errorf("%d items, %v, want %d", len(items), err, want)
+		}
+		ask(1, h.sam.Household, false, "1 minute")
+	}
+}
+
+// A name that stayed whole during an outage can still be split after it; one
+// that a person put on the List is theirs.
+func TestDictationAfterAnOutage(t *testing.T) {
+	h := newHome(t)
+	h.api.LLM = &fakeLLM{err: llm.ErrUnavailable}
+	h.add(`{"text": "milk eggs"}`)
+	h.api.LLM = &fakeLLM{reply: parts("milk", "eggs")}
+	if got := h.add(`{"text": "milk eggs"}`); got.Say != "Added milk and eggs." {
+		t.Errorf("after the outage: %s", got.Say)
+	}
+	h.exec(`UPDATE shopping_item SET added_via = NULL WHERE text = 'Milk eggs'`)
+	if items, err := h.api.readText(h.ctx(), "milk eggs"); err != nil || len(items) != 1 {
+		t.Errorf("their own name: %+v, %v", items, err)
+	}
+}
+
 // Splitting never pushes a list over the limit, which would refuse it.
 func TestDictationWithinTheLimit(t *testing.T) {
 	h := newHome(t)
-	h.api.LLM = &fakeLLM{reply: parts("milk", "eggs")}
+	h.api.LLM = &fakeLLM{reply: `{"items": [{"ref": "t1", "parts": ["milk", "eggs"]}, {"ref": "t2", "parts": ["butter", "cheese"]}]}`}
 	var b strings.Builder
-	b.WriteString("milk eggs")
-	for i := range maxItems - 1 {
+	b.WriteString("milk eggs, butter cheese")
+	for i := range maxItems - 3 {
 		fmt.Fprintf(&b, "\nthing%d", i)
 	}
 	items, err := h.api.readText(h.ctx(), b.String())
-	if err != nil || len(items) != maxItems || items[0].Name != "Milk eggs" {
+	if err != nil || len(items) != maxItems-1 || items[0].Name != "Milk eggs" {
 		t.Errorf("%d items, %v", len(items), err)
 	}
 }

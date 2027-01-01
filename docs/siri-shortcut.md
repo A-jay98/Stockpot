@@ -64,5 +64,6 @@ The link is a copy from the moment you shared it. After a change to the Shortcut
 | --- | --- |
 | Siri says the key no longer works | It expired or was revoked. Make a new one under Add with Siri, and paste it in the Shortcut's Text action. |
 | Siri says it needs permission, or nothing happens | Run the Shortcut once by hand, and allow the connection. |
-| "Stockpot didn't understand that request." | The body isn't JSON with a `text` field, or the address is wrong. |
+| "Stockpot didn't understand that request." | The body isn't JSON with a `text` field. |
+| "Stockpot couldn't find that." | The address is wrong. |
 | Two things went on as one | They were said without a pause and Stockpot wasn't sure. Say "and" between them. |

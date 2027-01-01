@@ -207,7 +207,7 @@ The store must be one the household has; an unknown name is refused with `unknow
 
 ### `PATCH /list/items/{id}`
 
-`list:write`. Change any of `name`, `amount`, `unit`, `stores`, `note` and `ticked`. Ticking puts the item in the Kitchen, exactly as in the app, and unticking takes it back out. Only what you send changes: an empty text, or an empty list for `stores`, clears a field. All of it applies or none. The answer is 204, without a body.
+`list:write`. Change any of `name`, `amount`, `unit`, `stores`, `note` and `ticked`. Ticking puts the item in the Kitchen, exactly as in the app, and unticking takes it back out. Only what you send changes: an empty text, or an empty list for `stores`, clears a field (not `name`). All of it applies or none. The answer is 204, without a body.
 
 ```sh
 curl -X PATCH "$API/list/items/$ITEM" \
