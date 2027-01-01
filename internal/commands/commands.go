@@ -129,6 +129,9 @@ type Result struct {
 	ID      uuid.UUID
 	Status  string
 	Problem *Error
+	// Value is what an Action's function returned, as JSON; on a replay, the
+	// answer saved the first time. Nil for plain commands.
+	Value json.RawMessage
 }
 
 // Service applies command batches.
@@ -170,6 +173,75 @@ func (s *Service) Apply(ctx context.Context, household uuid.UUID, cmds []Command
 }
 
 func (s *Service) applyOne(ctx context.Context, hh, user uuid.UUID, c Command) (Result, error) {
+	return s.once(ctx, hh, user, c, "", func(ctx context.Context, sp pgx.Tx) (any, any, error) {
+		after, err := s.reg.run(ctx, sp, c.Type, c.Payload)
+		return after, nil, err
+	})
+}
+
+// Action is a write that isn't one registered command: a public API request,
+// which may look things up and run several commands.
+type Action struct {
+	// ID makes it happen once: a second Do with the same ID answers what the
+	// first one did.
+	ID uuid.UUID
+	// Type is its audit action ("api.list.add").
+	Type string
+	// Request fingerprints what was asked for (a hash). A replay with another
+	// fingerprint is ErrReused instead of an answer to a different question.
+	Request string
+	// Audit is the payload the audit event shows. Never secrets.
+	Audit any
+}
+
+// ErrReused means an Action's ID was already used for something else.
+var ErrReused = errors.New("commands: id already used for another request")
+
+// saved is applied_command.result.
+type saved struct {
+	Request string          `json:"request"`
+	Result  json.RawMessage `json:"result,omitempty"`
+}
+
+// Do runs fn like a command of the active household: once per a.ID, in one
+// transaction under the household's write lock, all or nothing, audited as
+// a.Type. fn's result is saved as JSON and returned again on a replay
+// (StatusDuplicate). An *Error from fn is recorded and returned as
+// StatusRejected; any other error aborts and records nothing. Inside fn,
+// Run applies registered commands on the same transaction.
+func (s *Service) Do(ctx context.Context, a Action, fn func(ctx context.Context, tx pgx.Tx) (any, error)) (Result, error) {
+	hh, err := identity.HouseholdID(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	c := Command{ID: a.ID, Type: a.Type}
+	r, err := s.once(ctx, hh, identity.PrincipalFrom(ctx).UserID, c, a.Request, func(ctx context.Context, sp pgx.Tx) (any, any, error) {
+		v, err := fn(ctx, sp)
+		return a.Audit, v, err
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("action %s (%s): %w", a.ID, a.Type, err)
+	}
+	return r, nil
+}
+
+// Run applies a registered command inside a Do function, on its transaction.
+// It is part of that action: no applied_command row or audit event of its
+// own, and its rejection (*Error) undoes nothing by itself, so return it.
+func (s *Service) Run(ctx context.Context, tx pgx.Tx, typ string, payload any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = s.reg.run(ctx, tx, typ, raw)
+	return err
+}
+
+// once records c and runs fn in a savepoint, unless c.ID was seen before.
+// fn returns the audit payload and, for actions, the result to save.
+func (s *Service) once(ctx context.Context, hh, user uuid.UUID, c Command, request string,
+	fn func(ctx context.Context, sp pgx.Tx) (after, result any, err error),
+) (Result, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Result{}, err
@@ -179,25 +251,21 @@ func (s *Service) applyOne(ctx context.Context, hh, user uuid.UUID, c Command) (
 		return Result{}, err
 	}
 
-	tag, err := tx.Exec(ctx, `INSERT INTO applied_command (id, household_id, user_id, type, client_time)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`, c.ID, hh, user, c.Type, nullTime(c.ClientTime))
+	tag, err := tx.Exec(ctx, `INSERT INTO applied_command (id, household_id, user_id, type, client_time, result)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`, c.ID, hh, user, c.Type, nullTime(c.ClientTime), savedJSON(request, nil))
 	if err != nil {
 		return Result{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		return s.replay(ctx, tx, hh, c)
+		return s.replay(ctx, tx, hh, c, request)
 	}
 
 	ctx = context.WithValue(ctx, idKey{}, c.ID)
-	h := s.lookup(c.Type)
-	if h == nil {
-		return s.reject(ctx, tx, c, &Error{CodeInvalid, "unknown command type " + c.Type})
-	}
 	sp, err := tx.Begin(ctx) // savepoint: a rejection discards the handler's partial writes
 	if err != nil {
 		return Result{}, err
 	}
-	after, err := h(withClientTime(ctx, c.ClientTime), sp, c.Payload)
+	after, value, err := fn(withClientTime(ctx, c.ClientTime), sp)
 	var rej *Error
 	var pgErr *pgconn.PgError
 	switch {
@@ -216,19 +284,43 @@ func (s *Service) applyOne(ctx context.Context, hh, user uuid.UUID, c Command) (
 	if err := sp.Commit(ctx); err != nil {
 		return Result{}, err
 	}
+	out := Result{ID: c.ID, Status: StatusApplied}
+	if value != nil {
+		if out.Value, err = json.Marshal(value); err != nil {
+			return Result{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE applied_command SET result = $2 WHERE id = $1`, c.ID, savedJSON(request, out.Value)); err != nil {
+			return Result{}, err
+		}
+	}
 	if err := audit.Record(ctx, tx, c.Type, audit.Target{Type: "command", ID: c.ID.String()}, nil, after); err != nil {
 		return Result{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, err
 	}
-	return Result{ID: c.ID, Status: StatusApplied}, nil
+	return out, nil
 }
 
-func (s *Service) lookup(typ string) entry {
-	s.reg.mu.RLock()
-	defer s.reg.mu.RUnlock()
-	return s.reg.handlers[typ]
+// savedJSON is the applied_command.result value, NULL when there is nothing
+// to remember.
+func savedJSON(request string, result json.RawMessage) []byte {
+	if request == "" && result == nil {
+		return nil
+	}
+	b, _ := json.Marshal(saved{Request: request, Result: result})
+	return b
+}
+
+// run decodes raw and calls typ's handler.
+func (r *Registry) run(ctx context.Context, tx pgx.Tx, typ string, raw json.RawMessage) (any, error) {
+	r.mu.RLock()
+	h := r.handlers[typ]
+	r.mu.RUnlock()
+	if h == nil {
+		return nil, Invalid("unknown command type %s", typ)
+	}
+	return h(ctx, tx, raw)
 }
 
 // reject records the rejection (the handler's writes are already undone) and commits.
@@ -244,14 +336,25 @@ func (s *Service) reject(ctx context.Context, tx pgx.Tx, c Command, e *Error) (R
 }
 
 // replay answers a command id seen before.
-func (s *Service) replay(ctx context.Context, tx pgx.Tx, hh uuid.UUID, c Command) (Result, error) {
+func (*Service) replay(ctx context.Context, tx pgx.Tx, hh uuid.UUID, c Command, request string) (Result, error) {
 	var (
 		owner  uuid.UUID
+		typ    string
 		status string
 		prob   []byte
+		result []byte
 	)
-	if err := tx.QueryRow(ctx, `SELECT household_id, status, problem FROM applied_command WHERE id = $1`, c.ID).Scan(&owner, &status, &prob); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT household_id, type, status, problem, result FROM applied_command WHERE id = $1`, c.ID).Scan(&owner, &typ, &status, &prob, &result); err != nil {
 		return Result{}, err
+	}
+	var old saved
+	if result != nil {
+		if err := json.Unmarshal(result, &old); err != nil {
+			return Result{}, err
+		}
+	}
+	if request != "" && (owner != hh || typ != c.Type || old.Request != request) {
+		return Result{}, ErrReused
 	}
 	if owner != hh {
 		return Result{ID: c.ID, Status: StatusRejected, Problem: &Error{CodeInvalid, "command id already used"}}, nil
@@ -261,7 +364,7 @@ func (s *Service) replay(ctx context.Context, tx pgx.Tx, hh uuid.UUID, c Command
 		_ = json.Unmarshal(prob, &e)
 		return Result{ID: c.ID, Status: StatusRejected, Problem: &e}, nil
 	}
-	return Result{ID: c.ID, Status: StatusDuplicate}, nil
+	return Result{ID: c.ID, Status: StatusDuplicate, Value: old.Result}, nil
 }
 
 func nullTime(t time.Time) *time.Time {

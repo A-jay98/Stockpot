@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/a-jay98/stockpot/internal/access"
 	"github.com/a-jay98/stockpot/internal/admin"
 	"github.com/a-jay98/stockpot/internal/alerts"
 	"github.com/a-jay98/stockpot/internal/audit"
@@ -47,6 +48,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/meals"
 	"github.com/a-jay98/stockpot/internal/media"
 	"github.com/a-jay98/stockpot/internal/plan"
+	"github.com/a-jay98/stockpot/internal/publicapi"
 	"github.com/a-jay98/stockpot/internal/recipes"
 	"github.com/a-jay98/stockpot/internal/recipes/chat"
 	"github.com/a-jay98/stockpot/internal/recipes/discover"
@@ -242,11 +244,20 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 
+	// Connected apps and static keys (the public API).
+	accessSvc, err := access.NewService(access.Deps{
+		Pool: pool, Settings: store,
+		Verifier: &access.Verifier{Issuer: cfg.OIDC.Issuer, Audience: access.Resource(cfg.PublicURL), Provider: pocketid.ProviderID},
+	})
+	if err != nil {
+		return err
+	}
+
 	// Every request is recorded in access_log, off the request path.
-	access := audit.NewAccessWriter(pool, audit.DefaultAccessQueue)
+	requests := audit.NewAccessWriter(pool, audit.DefaultAccessQueue)
 	accessCtx, stopAccess := context.WithCancel(context.WithoutCancel(ctx))
 	accessDone := make(chan struct{})
-	go func() { access.Run(accessCtx); close(accessDone) }()
+	go func() { requests.Run(accessCtx); close(accessDone) }()
 	defer func() { stopAccess(); <-accessDone }()
 
 	backups := backup.NewService(backup.Deps{
@@ -263,6 +274,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	sweepers := []jobs.Sweeper{jobs.AppLogSweeper(pool)}
 	sweepers = append(sweepers, audit.Sweepers(pool)...)
 	sweepers = append(sweepers, identity.Sweepers(pool)...)
+	sweepers = append(sweepers, access.Sweepers(pool)...)
 	sweepers = append(sweepers, llm.Sweepers(pool)...)
 	sweepers = append(sweepers, backup.Sweepers(pool)...)
 	enricher := catalog.NewEnricher(catalog.EnrichDeps{Pool: pool, Settings: store, LLM: gateway})
@@ -319,13 +331,14 @@ func Serve(ctx context.Context, cfg config.Config) error {
 		},
 	})
 
-	handler, err := httpapi.NewHandler(
+	cmds := commands.NewService(pool, cmdRegistry)
+	appAPI, err := httpapi.NewHandler(
 		httpapi.NewServer(httpapi.Deps{
 			Checks:       map[string]httpapi.Pinger{"database": pool, "schema": schema},
 			Admin:        adminSvc,
 			Identity:     ident,
 			LLM:          gateway,
-			Commands:     commands.NewService(pool, cmdRegistry),
+			Commands:     cmds,
 			Sync:         syncStore,
 			Backups:      backups,
 			Enrich:       enricher,
@@ -345,10 +358,11 @@ func Serve(ctx context.Context, cfg config.Config) error {
 			QuickAdd:     &quickadd.Service{Pool: pool, Settings: store, LLM: gateway},
 			Receipts:     receipts,
 			MealPlanning: func() bool { return plan.FlagMealPlanning.Get(store) },
+			Access:       accessSvc,
 		}),
 		httpapi.Options{
 			PublicURL:  cfg.PublicURL,
-			AccessLog:  accessLogger{access},
+			AccessLog:  accessLogger{requests},
 			Session:    httpapi.SessionLoader(ident),
 			Authorizer: httpapi.IdentityAuthorizer{},
 		},
@@ -356,11 +370,17 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	publicAPI, err := publicapi.NewHandler(&publicapi.Service{Pool: pool, Commands: cmds}, publicapi.Options{
+		Access: accessSvc, AccessLog: accessLogger{requests},
+	})
+	if err != nil {
+		return err
+	}
 	ln, err := listener.Listen(ctx, cfg.Listen)
 	if err != nil {
 		return err
 	}
-	srv := httpapi.NewHTTPServer(handler)
+	srv := httpapi.NewHTTPServer(publicapi.Split(publicAPI, appAPI))
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return store.Run(gctx) })

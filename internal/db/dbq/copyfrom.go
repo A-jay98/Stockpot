@@ -41,6 +41,7 @@ func (r iteratorForInsertAccessLog) Values() ([]interface{}, error) {
 		r.rows[0].DurationMs,
 		r.rows[0].Ip,
 		r.rows[0].UserAgent,
+		r.rows[0].ApiAccessID,
 	}, nil
 }
 
@@ -49,5 +50,5 @@ func (r iteratorForInsertAccessLog) Err() error {
 }
 
 func (q *Queries) InsertAccessLog(ctx context.Context, arg []InsertAccessLogParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"access_log"}, []string{"time", "request_id", "user_id", "session_id", "household_id", "method", "route", "path", "status", "duration_ms", "ip", "user_agent"}, &iteratorForInsertAccessLog{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"access_log"}, []string{"time", "request_id", "user_id", "session_id", "household_id", "method", "route", "path", "status", "duration_ms", "ip", "user_agent", "api_access_id"}, &iteratorForInsertAccessLog{rows: arg})
 }

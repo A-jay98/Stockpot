@@ -33,6 +33,7 @@ export const adminMe: Me = {
   activeHouseholdId: '0190a1b2-0000-7000-8000-0000000000a1',
   maxPeople: 5,
   mealPlanning: false,
+  publicApi: false,
 }
 
 /** Someone who has done the tour, read What's new and gets no tips. */

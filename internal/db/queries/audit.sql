@@ -1,14 +1,14 @@
 -- name: InsertAuditEvent :exec
 INSERT INTO audit_event (
     actor_id, household_id, action, target_type, target_id, before, after,
-    request_id, session_id, ip
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+    request_id, session_id, ip, api_access_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: InsertAccessLog :copyfrom
 INSERT INTO access_log (
     time, request_id, user_id, session_id, household_id, method, route, path,
-    status, duration_ms, ip, user_agent
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
+    status, duration_ms, ip, user_agent, api_access_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
 
 -- name: DeleteAccessLogBefore :execrows
 DELETE FROM access_log

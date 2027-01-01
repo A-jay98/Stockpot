@@ -18,6 +18,13 @@ import (
 	"github.com/a-jay98/stockpot/internal/reqctx"
 )
 
+// Plumbing is the outer middleware every API this server has shares,
+// outermost first: request id → recover → real IP → access log. onPanic
+// answers a request whose handler panicked.
+func Plumbing(al AccessLogger, onPanic http.HandlerFunc) []func(http.Handler) http.Handler {
+	return []func(http.Handler) http.Handler{requestID, recoverPanics(onPanic), realIP, accessLog(al)}
+}
+
 // requestID gives each request an id (UUIDv7, so ids sort by time), echoes
 // it in X-Request-Id, and starts the request's reqctx.Info.
 func requestID(next http.Handler) http.Handler {
@@ -29,22 +36,24 @@ func requestID(next http.Handler) http.Handler {
 	})
 }
 
-// recoverPanics turns a handler panic into a logged 500 problem.
-func recoverPanics(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			rec := recover()
-			if rec == nil {
-				return
-			}
-			if rec == http.ErrAbortHandler { //nolint:errorlint,err113 // sentinel compared as net/http does
-				panic(rec)
-			}
-			slog.ErrorContext(r.Context(), "panic", "panic", rec, "stack", string(debug.Stack()))
-			writeProblem(w, r, http.StatusInternalServerError, CodeInternal, "")
-		}()
-		next.ServeHTTP(w, r)
-	})
+// recoverPanics logs a handler panic and has onPanic answer.
+func recoverPanics(onPanic http.HandlerFunc) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				rec := recover()
+				if rec == nil {
+					return
+				}
+				if rec == http.ErrAbortHandler { //nolint:errorlint,err113 // sentinel compared as net/http does
+					panic(rec)
+				}
+				slog.ErrorContext(r.Context(), "panic", "panic", rec, "stack", string(debug.Stack()))
+				onPanic(w, r)
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // realIP records the client address. On cardea the server only listens on a

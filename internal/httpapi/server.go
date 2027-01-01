@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/a-jay98/stockpot/internal/access"
 	"github.com/a-jay98/stockpot/internal/admin"
 	"github.com/a-jay98/stockpot/internal/buildinfo"
 	"github.com/a-jay98/stockpot/internal/identity"
@@ -68,6 +69,9 @@ type Deps struct {
 	Receipts ReceiptAdmin
 	// MealPlanning reads flag.meal_planning; nil is off.
 	MealPlanning func() bool
+	// Access serves /api/v1/me/api-access*, /api/v1/me/api-keys and
+	// /api/v1/admin/api-access*.
+	Access *access.Service
 }
 
 // Server implements StrictServerInterface. Handlers live in one file per
@@ -96,6 +100,7 @@ type Server struct {
 	barcodes  BarcodeService
 	quickAdd  QuickAdd
 	receipts  ReceiptAdmin
+	access    *access.Service
 	now       func() time.Time
 
 	mealPlanning func() bool
@@ -109,6 +114,7 @@ func NewServer(d Deps) *Server {
 		checks: d.Checks, admin: d.Admin, identity: d.Identity, llm: d.LLM,
 		commands: d.Commands, sync: d.Sync, backups: d.Backups, enrich: d.Enrich, matcher: d.Matcher, alerts: d.Alerts, foodRules: d.FoodRules, blobs: d.Blobs, photos: d.Photos, chat: d.Chat, imports: d.Imports, reports: d.Reports, recipes: d.Recipes, meals: d.Meals, public: d.Public, discover: d.Discover, barcodes: d.Barcodes, receipts: d.Receipts, quickAdd: d.QuickAdd, now: time.Now,
 		mealPlanning: d.MealPlanning,
+		access:       d.Access,
 	}
 }
 

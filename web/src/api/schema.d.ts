@@ -1275,6 +1275,169 @@ export interface paths {
         patch: operations["updateOnboarding"];
         trace?: never;
     };
+    "/v1/me/api-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user's connected apps and static keys, and how to connect one */
+        get: operations["listMyConnectedApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/api-access/{accessId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename an app or key, or move an app to another household
+         * @description Nothing but the name of a key can change.
+         */
+        patch: operations["updateMyConnectedApp"];
+        trace?: never;
+    };
+    "/v1/me/api-access/{accessId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect an app or revoke a key
+         * @description Its next request is refused. Signing in again doesn't undo it; an app
+         *     can be allowed again, a key can't.
+         */
+        post: operations["endMyConnectedApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/api-access/{accessId}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a disconnected app back in
+         * @description 403 `ended_by_admin` when an admin disconnected it, 409 `key_revoked` for a key.
+         */
+        post: operations["allowMyConnectedApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a static key (not recommended; connect with Pocket ID instead)
+         * @description The answer is the only time the key is shown. 403 `static_keys_off`
+         *     when an admin turned keys off, 409 `too_many_keys` at 20 live keys.
+         */
+        post: operations["createMyStaticKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/api-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everyone's connected apps and static keys */
+        get: operations["adminListConnectedApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/api-access/{accessId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect anyone's app or revoke anyone's key
+         * @description Only an admin can then allow the app again.
+         */
+        post: operations["adminEndConnectedApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/api-access/{accessId}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let anyone's disconnected app back in */
+        post: operations["adminAllowConnectedApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/household": {
         parameters: {
             query?: never;
@@ -3018,6 +3181,8 @@ export interface components {
             disabled: boolean;
         };
         Me: {
+            /** @description The public API is switched on (flag.public_api); off hides Connected apps. */
+            publicApi: boolean;
             /** @description Meal planning is switched on (flag.meal_planning). */
             mealPlanning: boolean;
             /** @description Most people a household may have, owner included (household.max_people). */
@@ -3029,6 +3194,107 @@ export interface components {
              * @description Absent when the user belongs to no household.
              */
             activeHouseholdId?: string;
+        };
+        /**
+         * @description What an app or key may do in the public API.
+         * @enum {string}
+         */
+        ApiScope: "list:read" | "list:add" | "list:write" | "kitchen:read" | "kitchen:write";
+        ApiAccess: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description An app connected with Pocket ID, or a static key.
+             * @enum {string}
+             */
+            kind: "oauth" | "key";
+            name: string;
+            /** @description What a key may do. For an app, every scope it has asked for so far. */
+            scopes: components["schemas"]["ApiScope"][];
+            /**
+             * Format: uuid
+             * @description The only household it can use. Absent when that household is gone.
+             */
+            householdId?: string;
+            householdName?: string;
+            /** @description The app's client id in Pocket ID (apps only). */
+            clientId?: string;
+            /**
+             * Format: uuid
+             * @description Whose it is (admin answers only).
+             */
+            userId?: string;
+            userName?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Accurate to a minute. Absent when never used.
+             */
+            lastUsedAt?: string;
+            /**
+             * Format: date-time
+             * @description When a key stops working (keys only).
+             */
+            expiresAt?: string;
+            /**
+             * Format: date-time
+             * @description When it was disconnected or revoked; absent while it works.
+             */
+            endedAt?: string;
+            /** @description The caller can let this disconnected app back in. */
+            canAllow: boolean;
+        };
+        ApiAccessOverview: {
+            items: components["schemas"]["ApiAccess"][];
+            /** @description flag.public_api */
+            publicApi: boolean;
+            /** @description flag.static_keys; off means no key works and none can be made. */
+            staticKeys: boolean;
+            /**
+             * @description Base address of the public API.
+             * @example https://stockpot.example.com/api/public/v1
+             */
+            apiUrl: string;
+            /**
+             * @description The resource URI to request a token for, as registered in Pocket ID.
+             * @example https://stockpot.example.com/api/public
+             */
+            resource: string;
+            /**
+             * @description The OIDC issuer. Absent when sign-in isn't configured.
+             * @example https://id.example.com
+             */
+            signInServer?: string;
+            /**
+             * @description Where people type the code a script shows.
+             * @example https://id.example.com/device
+             */
+            devicePage?: string;
+            /** @description Client id of the shared app for scripts. Absent until an admin sets it up. */
+            scriptClientId?: string;
+            /** @description Link of the Siri Shortcut. Absent until an admin sets it up. */
+            siriShortcutUrl?: string;
+        };
+        ApiAccessUpdate: {
+            name?: string;
+            /**
+             * Format: uuid
+             * @description One of the user's households (apps only).
+             */
+            householdId?: string;
+        };
+        ApiKeyCreate: {
+            name: string;
+            scopes: components["schemas"]["ApiScope"][];
+            /** Format: uuid */
+            householdId: string;
+            expiresInDays: number;
+        };
+        ApiKeyCreated: {
+            /** @description The key. Shown once, stored only as a hash. */
+            key: string;
+            access: components["schemas"]["ApiAccess"];
         };
         Onboarding: {
             /** @description Tour or tip id to the version seen. */
@@ -5792,6 +6058,7 @@ export interface components {
     parameters: {
         /** @description Ties a sign-in to the browser that started it. */
         LoginCookie: string;
+        ApiAccessId: string;
         UserId: string;
         SessionId: string;
         /** @description Opaque cursor from the previous page's `nextCursor`. */
@@ -7380,6 +7647,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMyConnectedApps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Apps (also disconnected ones) and keys that weren't revoked, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccessOverview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateMyConnectedApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiAccessUpdate"];
+            };
+        };
+        responses: {
+            /** @description The app or key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    endMyConnectedApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app or key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    allowMyConnectedApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createMyStaticKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiKeyCreate"];
+            };
+        };
+        responses: {
+            /** @description The key */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyCreated"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListConnectedApps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Apps and keys, newest first; userId and userName say whose */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccessOverview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminEndConnectedApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app or key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminAllowConnectedApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accessId: components["parameters"]["ApiAccessId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiAccess"];
                 };
             };
             default: components["responses"]["Problem"];

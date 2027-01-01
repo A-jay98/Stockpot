@@ -77,6 +77,7 @@ func Record(ctx context.Context, tx dbq.DBTX, action string, target Target, befo
 		p.ActorID = nonNil(info.UserID)
 		p.HouseholdID = nonNil(info.HouseholdID)
 		p.SessionID = nonNil(info.SessionID)
+		p.ApiAccessID = nonNil(info.AccessID)
 		if info.RequestID != "" {
 			p.RequestID = &info.RequestID
 		}

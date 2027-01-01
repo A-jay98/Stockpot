@@ -76,6 +76,10 @@ func NewHandler(si StrictServerInterface, opts Options) (http.Handler, error) {
 			writeProblem(w, r, http.StatusBadRequest, CodeBadRequest, "")
 		},
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if status, code, detail, ok := accessProblem(err); ok {
+				writeProblem(w, r, status, code, detail)
+				return
+			}
 			if status, code, detail, ok := identityProblem(err); ok {
 				if status >= http.StatusInternalServerError || code == identity.ErrCredentialInvalid.Code {
 					slog.WarnContext(r.Context(), "request failed", "code", code, "err", err)
@@ -96,12 +100,9 @@ func NewHandler(si StrictServerInterface, opts Options) (http.Handler, error) {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "")
 	})
-	r.Use(
-		requestID,
-		recoverPanics,
-		realIP,
-		accessLog(opts.AccessLog),
-	)
+	r.Use(Plumbing(opts.AccessLog, func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, r, http.StatusInternalServerError, CodeInternal, "")
+	})...)
 	if opts.Session != nil {
 		r.Use(opts.Session)
 	}

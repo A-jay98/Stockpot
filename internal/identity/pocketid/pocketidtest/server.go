@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,6 +62,10 @@ type Server struct {
 	Issuer string
 	// FailToken makes the token endpoint answer this status.
 	FailToken int
+	// FailKeys makes discovery and the signing keys answer 503.
+	FailKeys atomic.Bool
+	// KeyFetches counts downloads of the signing keys.
+	KeyFetches atomic.Int64
 
 	t   testing.TB
 	key *rsa.PrivateKey
@@ -91,6 +96,10 @@ func New(t testing.TB) *Server {
 }
 
 func (s *Server) discovery(w http.ResponseWriter, _ *http.Request) {
+	if s.FailKeys.Load() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                s.Issuer,
 		"authorization_endpoint":                s.Issuer + "/authorize",
@@ -104,6 +113,11 @@ func (s *Server) discovery(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) jwks(w http.ResponseWriter, _ *http.Request) {
+	s.KeyFetches.Add(1)
+	if s.FailKeys.Load() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
 		{Key: &s.key.PublicKey, KeyID: "k1", Algorithm: string(jose.RS256), Use: "sig"},
 	}})
@@ -189,17 +203,22 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 // IDToken signs an ID token for u.
 func (s *Server) IDToken(u User, nonce string) string {
 	s.t.Helper()
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: s.key},
-		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "k1"))
-	if err != nil {
-		s.t.Fatal(err)
-	}
 	now := time.Now()
-	claims := map[string]any{
+	return s.Sign("JWT", "k1", map[string]any{
 		"iss": s.Issuer, "sub": u.Subject, "aud": ClientID, "nonce": nonce,
 		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 		"name": u.Name, "preferred_username": strings.ToLower(strings.ReplaceAll(u.Name, " ", "")),
 		"groups": u.Groups,
+	})
+}
+
+// Sign signs claims as a JWT of type typ. The published key is "k1".
+func (s *Server) Sign(typ, keyID string, claims map[string]any) string {
+	s.t.Helper()
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: s.key},
+		(&jose.SignerOptions{}).WithType(jose.ContentType(typ)).WithHeader("kid", keyID))
+	if err != nil {
+		s.t.Fatal(err)
 	}
 	tok, err := jwt.Signed(signer).Claims(claims).Serialize()
 	if err != nil {

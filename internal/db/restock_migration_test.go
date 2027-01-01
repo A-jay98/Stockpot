@@ -17,7 +17,11 @@ func TestRestockMigrationFixesExistingStock(t *testing.T) {
 	if _, err := pool.Exec(ctx, `
 		ALTER TABLE stock_item DROP COLUMN merged_into;
 		-- Later migrations run again too.
-		DROP TABLE photo_cleanup_run, blob_unused;
+		DROP TABLE api_access, photo_cleanup_run, blob_unused;
+		ALTER TABLE applied_command DROP COLUMN result;
+		ALTER TABLE shopping_item DROP COLUMN added_via;
+		ALTER TABLE access_log DROP COLUMN api_access_id;
+		ALTER TABLE audit_event DROP COLUMN api_access_id;
 		ALTER TABLE capture_line DROP COLUMN paid_cents, DROP COLUMN price_state;
 		ALTER TABLE product DROP COLUMN price_apart;
 		DELETE FROM goose_db_version WHERE version_id >= 45;

@@ -17,6 +17,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
 	"github.com/a-jay98/stockpot/internal/inventory"
+	"github.com/a-jay98/stockpot/internal/reqctx"
 	"github.com/a-jay98/stockpot/internal/units"
 )
 
@@ -395,6 +396,9 @@ func (h *handlers) itemAdd(ctx context.Context, tx pgx.Tx, p ItemAdd) error {
 	}
 	if pr := identity.PrincipalFrom(ctx); pr != nil {
 		extra("added_by", pr.UserID)
+	}
+	if info := reqctx.From(ctx); info != nil && info.AccessName != "" {
+		extra("added_via", info.AccessName) // a connected app or key, not the person's own tap
 	}
 	if p.OriginStockID != nil {
 		extra("origin_stock_id", *p.OriginStockID)

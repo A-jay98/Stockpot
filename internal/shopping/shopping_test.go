@@ -15,6 +15,7 @@ import (
 	"github.com/a-jay98/stockpot/internal/catalog/resolve"
 	"github.com/a-jay98/stockpot/internal/commands"
 	"github.com/a-jay98/stockpot/internal/identity"
+	"github.com/a-jay98/stockpot/internal/reqctx"
 	"github.com/a-jay98/stockpot/internal/shopping"
 	"github.com/a-jay98/stockpot/internal/testdb"
 )
@@ -695,5 +696,21 @@ func TestAddRecordsWhoAndWhy(t *testing.T) {
 	}
 	if r := get(e.addItem(t, map[string]any{"text": "Rice", "recipeId": recipe})); r.origin != "recipe" {
 		t.Fatalf("recipe add origin = %q", r.origin)
+	}
+}
+
+func TestItemAddRemembersTheApp(t *testing.T) {
+	e := newEnv(t)
+	mine := e.addItem(t, map[string]any{"text": "Milk"})
+	e.ctx = reqctx.With(e.ctx, &reqctx.Info{AccessID: uuid.New(), AccessName: "Hallway screen"})
+	apps := e.addItem(t, map[string]any{"text": "Bread"})
+	for id, want := range map[uuid.UUID]string{mine: "", apps: "Hallway screen"} {
+		var via *string
+		if err := e.pool.QueryRow(t.Context(), `SELECT added_via FROM shopping_item WHERE id = $1`, id).Scan(&via); err != nil {
+			t.Fatal(err)
+		}
+		if (via == nil && want != "") || (via != nil && *via != want) {
+			t.Errorf("added_via = %v, want %q", via, want)
+		}
 	}
 }

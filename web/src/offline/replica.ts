@@ -188,6 +188,8 @@ export type ShoppingItem = Base & {
   expiresOn?: string | null
   /** The member who added it (server: from the session). Null for old items. */
   addedBy?: string | null
+  /** The connected app or key that added it, by name. Null when added in the app. */
+  addedVia?: string | null
   /** Why it's on the list; absent on rows synced before the column existed. */
   origin?: ShoppingOrigin
   /** The stock item that ran low or out (origin low/out). */
