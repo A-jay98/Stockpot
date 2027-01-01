@@ -370,7 +370,7 @@ func Serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	publicAPI, err := publicapi.NewHandler(&publicapi.Service{Pool: pool, Commands: cmds, Resolver: resolve.Resolver{}}, publicapi.Options{
+	publicAPI, err := publicapi.NewHandler(&publicapi.Service{Pool: pool, Commands: cmds, Resolver: resolve.Resolver{}, LLM: gateway}, publicapi.Options{
 		Access: accessSvc, AccessLog: accessLogger{requests},
 	})
 	if err != nil {

@@ -149,7 +149,7 @@ For the Kitchen there are no duplicates, and a name whose ingredient the househo
 - With `Idempotency-Key` (1-200 characters): id = uuidv5(api_access id, key). `Action.Request` is a hash of method, path and body, stored with the result; the same key with another request is `commands.ErrReused` → 422 `idempotency_key_reused`. Without the header: a random id.
 - Audit types: `api.list.add`, `api.list.update`, `api.list.remove`, `api.kitchen.add`, `api.kitchen.update`. The nested commands aren't audited a second time.
 
-**Dictation without commas** (pa-4). "milk eggs and bread" reads as "Milk eggs" and "Bread". When a segment from `text` has at least two words, no amount, no match as a whole, and its words can be covered completely by two or more known product or ingredient names, ask the LLM whether it is one thing or several (feature `api_split_text`, Interactive, cached 30 days, 3-second limit). It may only cut between words. No answer → keep it whole. This runs before the transaction, never inside it, and counts toward the daily AI limit.
+**Dictation without commas** (pa-4). "milk eggs and bread" reads as "Milk eggs" and "Bread". When a segment from `text` has at least two words, no amount, no match as a whole, and its words can be covered completely by two or more known product or ingredient names, ask the LLM whether it is one thing or several (feature `api_split_text`, Interactive, cached 30 days, 3-second limit). It may only cut between words. An amount, rough level or date on the segment means it is kept whole too, and so is a list that cutting would push over 50 items. No answer → keep it whole. This runs before the transaction, never inside it, and counts toward the daily AI limit.
 
 ## 8. Managing access (`/api/v1`, session only)
 
@@ -191,11 +191,11 @@ The Shortcut, built once by hand (`docs/siri-shortcut.md`):
 2. **Ask for Input**, type Text, "What should I add?"
 3. **Get Contents of URL**: POST to `/api/public/v1/list/items`, header `Authorization` = `Bearer ` + the Text, JSON body `text` = Provided Input.
 4. **Get Dictionary Value** `say`.
-5. **Show Result** of that value; Siri reads it aloud.
+5. **Show Content** of that value (called Show Result before iOS 26); Siri reads it aloud.
 
 Errors also carry `say`, so the Shortcut needs no branches. The first run asks to allow the connection, so the page tells people to run it once by hand.
 
-**Expiry reminder:** the existing alerts job tells a key's owner on the bell 14 days before it expires, once (`kind api_key_expiring`, `dedupe_key = api_key:<id>`), and links to the key. Skip ended keys and keys made for 14 days or less. It doesn't depend on digest settings. `notification.household_id` is the key's household.
+**Expiry reminder:** the existing alerts job tells a key's owner on the bell 14 days before it expires, once (`kind api_key_expiring`, `dedupe_key = api_key:<id>`), and links to the key. Skip ended keys, keys made for 14 days or less, and keys that don't work anyway: one of the switches is off, or the owner left the household. The sweeper keeps the reminder until the key has expired, so it can't come twice. It doesn't depend on digest settings. `notification.household_id` is the key's household.
 
 ## 11. Tests that matter
 

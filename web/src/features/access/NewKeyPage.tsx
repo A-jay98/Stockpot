@@ -2,13 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Copy, TriangleAlert } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ApiError } from '../../api/problem'
 import { Page } from '../../app/Page'
 import { useHideTabs } from '../../app/shell-context'
 import { useOnline } from '../../pwa/useOnline'
 import { Button, Field, Input, Segmented } from '../../ui'
 import { useMe } from '../auth/session'
-import { accessKey, createKey, type Scope, useAccess } from './api'
+import { accessKey, createKey, createKeyError, type Scope, useAccess } from './api'
 import {
   BackTo,
   Choice,
@@ -16,6 +15,7 @@ import {
   choices,
   copyText,
   Heading,
+  KeyText,
   NotRecommended,
   note,
   WithAccess,
@@ -157,12 +157,7 @@ function KeyForm({ onCreated }: { onCreated: (key: string) => void }) {
       })
       onCreated(made.key)
     } catch (err) {
-      // Without an answer nobody knows whether the key was made.
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'No answer from the server. The key may have been created: check Connected apps and revoke it there before you try again.',
-      )
+      setError(createKeyError(err))
       setBusy(false)
     } finally {
       void qc.invalidateQueries({ queryKey: accessKey })
@@ -269,12 +264,7 @@ function ShownKey({ value }: { value: string }) {
         <p ref={intro} tabIndex={-1} className={`${note} outline-none`}>
           This is the only time Stockpot shows it. If you lose it, create a new one.
         </p>
-        <code
-          data-testid="static-key"
-          className="block rounded-md border-[1.5px] border-dashed border-brand bg-surface p-3.5 font-mono text-[14px] leading-[1.5] select-all [overflow-wrap:anywhere]"
-        >
-          {value}
-        </code>
+        <KeyText>{value}</KeyText>
         <Button onClick={() => void copyText('Key', value)}>
           <Copy aria-hidden />
           Copy key

@@ -58,5 +58,11 @@ export function useChangeAccess() {
  */
 export const createKey = (body: NewKey) => unwrap(api.POST('/v1/me/api-keys', { body }))
 
+/** Why createKey failed. Without an answer nobody knows whether the key was made. */
+export const createKeyError = (e: unknown) =>
+  e instanceof ApiError
+    ? e.message
+    : 'No answer from the server. The key may have been created: check Connected apps and revoke it there before you try again.'
+
 export const errorText = (e: unknown) =>
   e instanceof ApiError ? e.message : 'Could not reach the server. Check your connection and retry.'

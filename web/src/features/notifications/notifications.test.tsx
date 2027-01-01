@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { jsonResponse, renderApp } from '../../test-utils'
+import { adminMe, jsonResponse, renderApp } from '../../test-utils'
 import type { Notification, Preferences } from './api'
 
 type Handler = (req: Request) => Response | Promise<Response>
@@ -54,6 +54,34 @@ test('the bell shows unread count, lists the inbox and marks read', async () => 
   await waitFor(() =>
     expect(calls.filter((c) => c.key === 'POST /v1/notifications/read').at(-1)?.body).toEqual({}),
   )
+})
+
+test('a key that runs out leads to the key', async () => {
+  const id = '3d6f0a2e-0000-4000-8000-0000000000aa'
+  const calls = mockApi({
+    'GET /v1/notifications': () =>
+      jsonResponse({
+        items: [
+          {
+            ...digest,
+            kind: 'api_key_expiring',
+            title: '“Siri” stops working on January 15',
+            body: 'Make a new one.',
+            payload: { accessId: id },
+          },
+        ],
+        unread: 1,
+      }),
+    'POST /v1/notifications/read': () => new Response(null, { status: 204 }),
+  })
+  const { router } = renderApp('/settings', { me: { ...adminMe, publicApi: true } })
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
+  await userEvent.click(await screen.findByRole('link', { name: /“Siri” stops working/ }))
+  expect(router.state.location.pathname).toBe(`/settings/apps/${id}`)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(calls.find((c) => c.key === 'POST /v1/notifications/read')?.body).toEqual({
+    ids: [digest.id],
+  })
 })
 
 const prefs: Preferences = {

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { db } from '../../offline/db'
@@ -362,4 +362,109 @@ test('scopes and times in short', () => {
   expect(at('2027-01-02T08:14:00')).toMatch(/^Today, 0?8:14/)
   expect(at('2027-01-01T23:00:00')).toBe('Yesterday')
   expect(at('2026-12-12T12:00:00')).toMatch(/2026/)
+})
+
+describe('Add with Siri', () => {
+  const siriShortcutUrl = 'https://www.icloud.com/shortcuts/sample'
+  const make = () => screen.findByRole('button', { name: 'Make and copy key' })
+
+  // Toasts of earlier tests may say the same.
+  const copiedBadge = () => screen.findByText('Key copied', { selector: '[data-slot=badge]' })
+
+  // jsdom has none, and user-event's clipboard doesn't wait for promised content.
+  let copied: Promise<string> | undefined
+  const allowCopy = () =>
+    vi.spyOn(navigator.clipboard, 'write').mockImplementation(async ([item]) => {
+      copied = item?.getType('text/plain').then((b) => b.text())
+      await copied
+    })
+  beforeEach(() => {
+    copied = undefined
+    vi.stubGlobal(
+      'ClipboardItem',
+      class {
+        constructor(private content: Record<string, Promise<Blob>>) {}
+        getType = (type: string) => this.content[type]
+      },
+    )
+  })
+
+  test('makes a key that can only add to the List and copies it without showing it', async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({ siriShortcutUrl })
+    renderApp('/settings/apps', { me })
+    await user.click(await screen.findByRole('link', { name: /Add with Siri/ }))
+    expect(await screen.findByRole('link', { name: 'Open in Shortcuts' })).toHaveAttribute(
+      'href',
+      siriShortcutUrl,
+    )
+    const tap = await make()
+    allowCopy()
+    await user.click(tap)
+    expect(await copiedBadge()).toBeInTheDocument()
+    expect(calls).toEqual([
+      {
+        call: 'POST /v1/me/api-keys',
+        body: { name: 'Siri', scopes: ['list:add'], householdId: home, expiresInDays: 365 },
+      },
+    ])
+    expect(await copied).toBe(KEY)
+    expect(document.body.innerHTML).not.toContain(KEY)
+  })
+
+  test('starts the copy in the tap itself, before the key is there', async () => {
+    userEvent.setup()
+    mockApi({ siriShortcutUrl })
+    renderApp('/settings/apps/siri', { me })
+    const tap = await make()
+    const write = allowCopy()
+    act(() => tap.click())
+    expect(write).toHaveBeenCalledOnce()
+    expect(await copiedBadge()).toBeInTheDocument()
+  })
+
+  test('shows the key with a copy button when the browser won’t copy it, also offline', async () => {
+    const user = userEvent.setup()
+    mockApi({ siriShortcutUrl })
+    renderApp('/settings/apps/siri', { me })
+    vi.stubGlobal('ClipboardItem', undefined)
+    await user.click(await make())
+    expect(await screen.findByTestId('static-key')).toHaveTextContent(KEY)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    expect(screen.getByTestId('static-key')).toHaveTextContent(KEY)
+    await user.click(screen.getByRole('button', { name: 'Copy key' }))
+    expect(await navigator.clipboard.readText()).toBe(KEY)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    act(() => void window.dispatchEvent(new Event('online')))
+  })
+
+  test('says why no key was made, and lets you try again', async () => {
+    const user = userEvent.setup()
+    mockApi({ siriShortcutUrl }, () => jsonResponse({ title: 'Too many keys', status: 409 }, 409))
+    renderApp('/settings/apps/siri', { me })
+    const tap = await make()
+    allowCopy()
+    await user.click(tap)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many keys')
+    expect(screen.queryByText('Key copied', { selector: '[data-slot=badge]' })).toBeNull()
+    expect(await make()).toBeEnabled()
+  })
+
+  test('is hidden without a Shortcut link or while static keys are off', async () => {
+    for (const [start, why] of [
+      [{}, /An admin has to add the Shortcut first/],
+      [{ siriShortcutUrl, staticKeys: false }, /an admin has turned static keys off/],
+    ] as const) {
+      mockApi(start)
+      const list = renderApp('/settings/apps', { me })
+      expect(await screen.findByText('Hallway screen')).toBeInTheDocument()
+      expect(screen.queryByText('Add with Siri')).not.toBeInTheDocument()
+      list.unmount()
+      const page = renderApp('/settings/apps/siri', { me })
+      expect(await screen.findByText(why)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Make/ })).not.toBeInTheDocument()
+      page.unmount()
+    }
+  })
 })

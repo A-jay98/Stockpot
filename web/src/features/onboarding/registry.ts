@@ -69,6 +69,7 @@ export type TipId =
   | 'tip.plan.week'
   | 'tip.receipts.review'
   | 'tip.item.prices'
+  | 'tip.apps.connect'
 
 export type TipDef = {
   /** Day the feature shipped (YYYY-MM-DD). People who already used the app then skip it. */
@@ -132,6 +133,11 @@ export const tips: Record<TipId, TipDef> = {
     added: '2026-12-30',
     title: 'Prices come from your receipts',
     body: 'All brands of the same food are compared together. Money off is already taken off. Tap a price if something was read wrong.',
+  },
+  'tip.apps.connect': {
+    added: '2027-01-01',
+    title: 'You decide what each one can do',
+    body: 'An app only gets what you approve, and you can disconnect it here at any time. It stops right away.',
   },
   'tip.recipes.community': {
     added: '2026-12-13',

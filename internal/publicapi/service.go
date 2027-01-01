@@ -32,6 +32,8 @@ type Service struct {
 	Commands *commands.Service
 	// Resolver tells which ingredient a new name is.
 	Resolver catalog.Resolver
+	// LLM tells run-together dictated names apart. Nil: they stay one item.
+	LLM Gateway
 
 	// writing has a one-slot channel per household, see turn.
 	writing sync.Map
