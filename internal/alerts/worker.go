@@ -44,7 +44,7 @@ type Worker struct {
 // Timeout bounds one run.
 func (*Worker) Timeout(*river.Job[Args]) time.Duration { return 10 * time.Minute }
 
-// Work creates the due digests and thaw reminders.
+// Work creates the due digests, thaw reminders and key reminders.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error {
 	if !FlagEnabled.Get(w.svc.d.Settings) {
 		return nil
@@ -66,8 +66,8 @@ func PeriodicJob() *river.PeriodicJob {
 	)
 }
 
-// Run creates the digests and thaw reminders that are due. Per-recipient failures are logged and
-// do not stop the others; database errors fail the run (River retries).
+// Run creates the digests, thaw reminders and key reminders that are due.
+// Per-recipient failures are logged and do not stop the others; database errors fail the run (River retries).
 func (s *Service) Run(ctx context.Context) error { return s.generate(ctx, s.d.Now()) }
 
 type recipient struct {
@@ -142,6 +142,9 @@ func (s *Service) endLowEpisodes(ctx context.Context) error {
 // generate creates the digests that are due: one per user, household and
 // local day, even across overlapping runs (digest_run is the claim).
 func (s *Service) generate(ctx context.Context, now time.Time) error {
+	if err := s.remindKeys(ctx, now); err != nil {
+		return err
+	}
 	if err := s.endLowEpisodes(ctx); err != nil {
 		return err
 	}
@@ -221,7 +224,9 @@ func Sweepers(s *Service) []jobs.Sweeper {
 		{
 			Name: "notification", Days: SettingNotificationDays,
 			Sweep: func(ctx context.Context, before time.Time) (int64, error) {
-				tag, err := s.d.Pool.Exec(ctx, `DELETE FROM notification WHERE created_at < $1`, before)
+				// A key's reminder is what stops a second one, so it stays as long as the key works.
+				tag, err := s.d.Pool.Exec(ctx, `DELETE FROM notification
+					WHERE created_at < $1 AND (kind <> $2 OR (payload->>'expiresAt')::timestamptz < $1)`, before, KindKeyExpiring)
 				return tag.RowsAffected(), err
 			},
 		},

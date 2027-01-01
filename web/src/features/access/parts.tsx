@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, Copy } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { useOnline } from '../../pwa/useOnline'
 import { Badge, Button, cn, toast } from '../../ui'
@@ -59,6 +59,49 @@ export function ScopeList({ scopes }: { scopes: readonly Scope[] }) {
   )
 }
 
+/** What to do, in order. */
+export function Steps({ children }: { children: ReactNode }) {
+  return <ol className={`${card} m-0 flex list-none flex-col gap-4 p-4`}>{children}</ol>
+}
+
+export function Step({
+  n,
+  title,
+  action,
+  children,
+}: {
+  n: number
+  title: string
+  /** Under the text: the button that does it. */
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-2.5">
+      <span
+        aria-hidden
+        className="grid size-[26px] place-items-center rounded-full bg-brand-soft text-[14px] font-bold text-brand"
+      >
+        {n}
+      </span>
+      <div className="flex flex-col gap-0.5">
+        <b className="font-semibold">{title}</b>
+        <span className={note}>{children}</span>
+        {action && <div className="mt-2 flex flex-wrap gap-2">{action}</div>}
+      </div>
+    </li>
+  )
+}
+
+/** Takes the focus when a step replaces the one before, so it isn't lost and gets read out. */
+export function useFocused<T extends HTMLElement>(on = true) {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    if (on) ref.current?.focus()
+  }, [on])
+  return ref
+}
+
 /** Copies and says so. The text itself never goes into the message. */
 export async function copyText(label: string, text: string) {
   try {
@@ -66,6 +109,22 @@ export async function copyText(label: string, text: string) {
     toast({ title: `${label} copied`, tone: 'success' })
   } catch {
     toast({ title: 'Copy failed. Select the text and copy it.', tone: 'error' })
+  }
+}
+
+/**
+ * Copies text that is still on its way. Safari only allows the clipboard straight from a tap, so
+ * the copy starts now and waits for the text itself. False: this browser wouldn't.
+ */
+export async function copyLater(text: Promise<string>): Promise<boolean> {
+  try {
+    const blob = text.then((t) => new Blob([t], { type: 'text/plain' }))
+    // When the browser refuses right away nobody else awaits this.
+    blob.catch(() => {})
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -131,6 +190,18 @@ export function Code({ label, children }: { label: string; children: string }) {
         className="absolute top-0 right-0 bg-[#0D1218] text-[#E6ECF2] hover:bg-white/10"
       />
     </div>
+  )
+}
+
+/** A static key, to select or copy. Only for the component that just made it. */
+export function KeyText({ children }: { children: string }) {
+  return (
+    <code
+      data-testid="static-key"
+      className="block rounded-md border-[1.5px] border-dashed border-brand bg-surface p-3.5 font-mono text-[14px] leading-[1.5] select-all [overflow-wrap:anywhere]"
+    >
+      {children}
+    </code>
   )
 }
 

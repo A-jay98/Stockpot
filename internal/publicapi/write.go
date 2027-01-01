@@ -121,7 +121,8 @@ type nothing struct{}
 func today() string { return time.Now().In(shopping.HouseholdZone).Format(time.DateOnly) }
 
 // readText reads the items of a typed or dictated list. Names of ingredients
-// with "and" in them stay one item.
+// with "and" in them stay one item, and names run together in dictation are
+// cut (see split.go).
 func (s *Service) readText(ctx context.Context, list string) ([]text.Item, error) {
 	hh, err := identity.HouseholdID(ctx)
 	if err != nil {
@@ -142,7 +143,7 @@ func (s *Service) readText(ctx context.Context, list string) ([]text.Item, error
 			out = append(out, i)
 		}
 	}
-	return out, nil
+	return s.splitRunOns(ctx, hh, out), nil
 }
 
 // itemsOf checks the two ways to add: text or items, not both. It returns

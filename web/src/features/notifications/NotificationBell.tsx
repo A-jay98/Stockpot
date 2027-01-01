@@ -13,27 +13,57 @@ const when = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
 })
 
-function Entry({ n, onOpen }: { n: Notification; onOpen: () => void }) {
+/** Where a notification leads, for the kinds that are about one thing. */
+function target(n: Notification): string | undefined {
+  const id = n.payload?.accessId
+  if (n.kind === 'api_key_expiring' && typeof id === 'string') return `/settings/apps/${id}`
+}
+
+function Entry({
+  n,
+  onOpen,
+  onLeave,
+}: {
+  n: Notification
+  onOpen: () => void
+  onLeave: () => void
+}) {
+  const to = target(n)
+  const style = 'flex w-full flex-col gap-1 border-0 bg-transparent p-0 text-left text-ink'
+  const content = (
+    <>
+      <span className="flex items-center gap-2">
+        {!n.read && (
+          <span className="size-2 shrink-0 rounded-full bg-brand">
+            <span className="sr-only">Unread</span>
+          </span>
+        )}
+        <span className="flex-1 font-semibold">{n.title}</span>
+        <time className="text-xs text-ink-muted" dateTime={n.createdAt}>
+          {when.format(new Date(n.createdAt))}
+        </time>
+      </span>
+      <span className="t-body-sm whitespace-pre-line text-ink-muted">{n.body}</span>
+    </>
+  )
   return (
     <li className="rounded-lg bg-surface p-3.5 shadow-card">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full flex-col gap-1 border-0 bg-transparent p-0 text-left text-ink"
-      >
-        <span className="flex items-center gap-2">
-          {!n.read && (
-            <span className="size-2 shrink-0 rounded-full bg-brand">
-              <span className="sr-only">Unread</span>
-            </span>
-          )}
-          <span className="flex-1 font-semibold">{n.title}</span>
-          <time className="text-xs text-ink-muted" dateTime={n.createdAt}>
-            {when.format(new Date(n.createdAt))}
-          </time>
-        </span>
-        <span className="t-body-sm whitespace-pre-line text-ink-muted">{n.body}</span>
-      </button>
+      {to ? (
+        <Link
+          to={to}
+          className={`${style} no-underline`}
+          onClick={() => {
+            onOpen()
+            onLeave()
+          }}
+        >
+          {content}
+        </Link>
+      ) : (
+        <button type="button" onClick={onOpen} className={style}>
+          {content}
+        </button>
+      )}
     </li>
   )
 }
@@ -116,7 +146,12 @@ export function NotificationBell() {
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
             {items.map((n) => (
-              <Entry key={n.id} n={n} onOpen={() => !n.read && mark.mutate([n.id])} />
+              <Entry
+                key={n.id}
+                n={n}
+                onOpen={() => !n.read && mark.mutate([n.id])}
+                onLeave={() => onOpenChange(false)}
+              />
             ))}
           </ul>
         )}

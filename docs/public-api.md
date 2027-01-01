@@ -188,7 +188,11 @@ curl "$API/list/items" \
 }
 ```
 
-Something already on the List isn't added twice, and the answer is still 200. `say` is one sentence for a voice assistant to speak.
+`already_on_list` has what you sent that was there already, in your words. That isn't added twice, and the answer is still 200. `say` is one sentence for a voice assistant to speak.
+
+Put commas, new lines or "and" between items. Words dictated without them ("milk eggs") are told apart when Stockpot can, and otherwise stay one item.
+
+An item the household knows gets its usual amount and store unless you give others.
 
 Separate items can say more. Only `name` is required:
 
@@ -199,11 +203,11 @@ curl "$API/list/items" \
   --json '{"items": [{"name": "Milk", "amount": "2", "unit": "l", "store": "Corner shop", "note": "the blue one"}]}'
 ```
 
-The store must be one the household has; an unknown name is refused, not created.
+The store must be one the household has; an unknown name is refused with `unknown_store`, not created. Units are codes such as `g`, `kg`, `ml`, `l`, `ea`, `pack`, `can` and `tub` (all of them are in the contract), or words such as "litres".
 
 ### `PATCH /list/items/{id}`
 
-`list:write`. Change any of `name`, `amount`, `unit`, `stores`, `note` and `ticked`. Ticking puts the item in the Kitchen, exactly as in the app, and unticking takes it back out.
+`list:write`. Change any of `name`, `amount`, `unit`, `stores`, `note` and `ticked`. Ticking puts the item in the Kitchen, exactly as in the app, and unticking takes it back out. Only what you send changes: an empty text, or an empty list for `stores`, clears a field (not `name`). All of it applies or none. The answer is 204, without a body.
 
 ```sh
 curl -X PATCH "$API/list/items/$ITEM" \
@@ -213,7 +217,7 @@ curl -X PATCH "$API/list/items/$ITEM" \
 
 ### `DELETE /list/items/{id}`
 
-`list:write`. Deleting something twice is fine.
+`list:write`. Deleting something twice is fine. The answer is 204, without a body.
 
 ```sh
 curl -X DELETE "$API/list/items/$ITEM" -H "Authorization: Bearer $TOKEN"
@@ -225,22 +229,22 @@ curl -X DELETE "$API/list/items/$ITEM" -H "Authorization: Bearer $TOKEN"
 
 | parameter | meaning |
 | --- | --- |
-| `q` | part of the name |
+| `q` | part of the name, brand or ingredient |
 | `place` | `fridge`, `freezer`, `pantry` or `other` |
 | `expires_within` | days from today; includes what has expired |
-| `low` | `true` for what is running low |
+| `low` | `true` for what is running low, `false` for the rest |
 | `limit` | 100 unless you say otherwise, at most 500 |
-| `cursor` | from the previous answer, for the next page |
+| `cursor` | `next_cursor` from the previous answer, with the same filters, for the next page |
 
 ```sh
 curl "$API/kitchen?place=fridge&expires_within=3" -H "Authorization: Bearer $TOKEN"
 ```
 
-Each item has `id`, `name`, `amount_kind`, `amount`, `unit`, `portions`, `level`, `low`, `place`, `location`, `expires_on`, `expiry_kind` and `opened_on`.
+Each item has `id`, `name`, `amount_kind`, `amount`, `unit`, `portions`, `level`, `low`, `place`, `location`, `expires_on`, `expiry_kind` and `opened_on`. In the List and here, a field that isn't set is left out. Items come sorted by expiry date, then the ones without a date. There is a `next_cursor` only when there are more.
 
 ### `POST /kitchen/items`
 
-`kitchen:write`. Text or items, as for the List. An item can have `amount`, `unit`, `place` and `expires_on`.
+`kitchen:write`. Text or items, as for the List. An item can have `amount`, `unit`, `place` and `expires_on`. Without a place it goes where it usually goes, and without a date its expiry is estimated.
 
 ```sh
 curl "$API/kitchen/items" \
@@ -251,7 +255,7 @@ curl "$API/kitchen/items" \
 
 ### `PATCH /kitchen/items/{id}`
 
-`kitchen:write`. Exactly one of `amount` (with `unit`), `portions`, `level`, `low`, or `used_up: true`.
+`kitchen:write`. Exactly one of `amount` (with a `unit` to change that too), `portions`, `level` (`full`, `most`, `half`, `low` or `almost_out`), `low`, or `used_up: true`. The answer is 204, without a body. Marking something low doesn't put it on the List.
 
 ```sh
 curl -X PATCH "$API/kitchen/items/$ITEM" \
@@ -284,10 +288,14 @@ Errors are problem documents (RFC 9457, `application/problem+json`). `code` is s
 | 403 | `household_unavailable` | The person left the household, or it is paused. They can pick another for the app. |
 | 403 | `person_required` | The token is for the app itself. Sign a person in. |
 | 403 | `static_keys_off` | An admin turned static keys off. |
-| 404 | `not_found` | It doesn't exist in this household. |
-| 413 | `payload_too_large` | Send at most 64 KB. |
+| 404 | `not_found` | It doesn't exist in this household, or was removed. |
+| 409 | `already_used` | It was ticked, put away and used since, so it can't be unticked. |
+| 413 | `payload_too_large` | Send at most 50 items, 4,000 characters and 64 KB. |
 | 422 | `invalid_value` | `detail` says which value is wrong. |
 | 422 | `nothing_to_add` | There was nothing readable in the text. |
+| 422 | `unknown_store` | The household has no store of that name. |
+| 422 | `no_place` | The household's Kitchen has no such place. |
+| 422 | `no_list` | The household has no List. |
 | 422 | `idempotency_key_reused` | That key was used for a different request. Make a new one. |
 | 429 | `rate_limited` | Wait for `Retry-After` seconds. |
 | 503 | `api_off` | An admin turned the API off. |
@@ -305,7 +313,7 @@ Retry on a lost connection, 429 and 5xx, and wait longer each time. Other errors
 
 ## Static keys (not recommended)
 
-Use a static key only for something that can't sign in, such as a Siri Shortcut. Everything else should [sign in with Pocket ID](#sign-in-with-pocket-id-recommended).
+Use a static key only for something that can't sign in, such as a [Siri Shortcut](siri-shortcut.md). Everything else should [sign in with Pocket ID](#sign-in-with-pocket-id-recommended).
 
 - Anyone who copies the key can use it. There is no sign-in behind it.
 - It works until it expires or you revoke it, where an access token is useless after an hour.
@@ -320,3 +328,5 @@ curl "$API/list/items" \
 ```
 
 Never put a key in a web page, a repository or anything you share. Keys start with `stockpot_key_`, so secret scanners can find them. If one leaks, revoke it in Connected apps; it stops working on the next request. Nothing but a key's name can change, so to change what it can do, make a new one and revoke the old one.
+
+Two weeks before a key expires, its owner gets a reminder on the bell.

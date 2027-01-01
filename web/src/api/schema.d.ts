@@ -2282,11 +2282,11 @@ export interface components {
             /** Format: uuid */
             householdId: string;
             /** @enum {string} */
-            kind: "expiry_digest" | "plan_thaw";
+            kind: "expiry_digest" | "plan_thaw" | "api_key_expiring";
             title: string;
             /** @description Plain text, one item per line. */
             body: string;
-            /** @description Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists; for `plan_thaw`, `entryId`, `date` and `names`). */
+            /** @description Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists; for `plan_thaw`, `entryId`, `date` and `names`; for `api_key_expiring`, `accessId` and `expiresAt`). */
             payload?: {
                 [key: string]: unknown;
             };

@@ -59,6 +59,12 @@ export const llmFeatures: {
     withoutAI: 'Rules match what they can; other items are added under the name you typed.',
   },
   {
+    name: 'api_split_text',
+    title: 'Split dictation',
+    what: 'Siri and connected apps: tells whether words said without a pause ("milk eggs") are one item or several. Only asked when every word is a known item; waits 3 seconds at most (30-day cache).',
+    withoutAI: 'They go on as one item. Saying "and" between items always works.',
+  },
+  {
     name: 'capture_transcribe',
     title: 'Dictation',
     what: '+ sheet → mic: turns the recording into text (audio is never stored).',

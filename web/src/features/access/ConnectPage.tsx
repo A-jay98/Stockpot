@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { Page } from '../../app/Page'
 import { Button, Segmented } from '../../ui'
 import type { AccessOverview } from './api'
-import { BackTo, Code, Column, CopyRows, card, copyText, note, WithAccess } from './parts'
+import { BackTo, Code, Column, CopyRows, copyText, note, Step, Steps, WithAccess } from './parts'
 import { deviceScript } from './script'
 
 type Kind = 'app' | 'script'
@@ -35,27 +35,6 @@ export function ConnectPage() {
         </Button>
       </Column>
     </Page>
-  )
-}
-
-function Steps({ children }: { children: ReactNode }) {
-  return <ol className={`${card} m-0 flex list-none flex-col gap-4 p-4`}>{children}</ol>
-}
-
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return (
-    <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-2.5">
-      <span
-        aria-hidden
-        className="grid size-[26px] place-items-center rounded-full bg-brand-soft text-[14px] font-bold text-brand"
-      >
-        {n}
-      </span>
-      <div className="flex flex-col gap-0.5">
-        <b className="font-semibold">{title}</b>
-        <span className={note}>{children}</span>
-      </div>
-    </li>
   )
 }
 

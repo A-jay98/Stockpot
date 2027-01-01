@@ -1,7 +1,8 @@
-import { KeyRound, Monitor, Plug, Terminal } from 'lucide-react'
+import { KeyRound, Mic, Monitor, Plug, Terminal } from 'lucide-react'
 import { Link } from 'react-router'
 import { Page } from '../../app/Page'
 import { Badge, Button, List, ListItem } from '../../ui'
+import { Tip } from '../onboarding'
 import type { Access, AccessOverview } from './api'
 import { BackTo, Column, Heading, NotRecommended, note, WithAccess } from './parts'
 import { brief } from './scopes'
@@ -12,6 +13,7 @@ export function AppsPage() {
   return (
     <Page title="Connected apps" actions={<BackTo to="/settings" label="Back to settings" />}>
       <Column>
+        <Tip id="tip.apps.connect" />
         <p className={note}>These can use Stockpot as you. Each one does only what you allowed.</p>
         <WithAccess>{(o) => <Apps overview={o} />}</WithAccess>
       </Column>
@@ -42,6 +44,18 @@ function Apps({ overview: o }: { overview: AccessOverview }) {
           Connect an app
         </Link>
       </Button>
+      {o.staticKeys && o.siriShortcutUrl && (
+        <List aria-label="Siri">
+          <ListItem
+            asChild
+            leading={<Mic />}
+            title="Add with Siri"
+            subtitle="Say what to buy, hands-free"
+          >
+            <Link to="/settings/apps/siri" />
+          </ListItem>
+        </List>
+      )}
 
       <section aria-labelledby="apps-keys" className="mt-3 flex flex-col gap-2">
         <Heading id="apps-keys">

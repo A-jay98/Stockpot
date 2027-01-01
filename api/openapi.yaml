@@ -2926,7 +2926,7 @@ components:
           format: uuid
         kind:
           type: string
-          enum: [expiry_digest, plan_thaw]
+          enum: [expiry_digest, plan_thaw, api_key_expiring]
         title:
           type: string
         body:
@@ -2935,7 +2935,7 @@ components:
         payload:
           type: object
           additionalProperties: true
-          description: Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists; for `plan_thaw`, `entryId`, `date` and `names`).
+          description: Machine-readable content (for `expiry_digest`, `expired`, `expiring` and `low` item lists; for `plan_thaw`, `entryId`, `date` and `names`; for `api_key_expiring`, `accessId` and `expiresAt`).
         createdAt:
           type: string
           format: date-time
