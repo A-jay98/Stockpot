@@ -8,7 +8,6 @@ import { dispatch } from '../../offline/outbox'
 import { versionRawLines } from './commands'
 
 export type ChatMessage = components['schemas']['RecipeChatMessage']
-export type ChatProposal = components['schemas']['RecipeChatProposal']
 type Chat = components['schemas']['RecipeChat']
 
 export const chatKey = (recipeId: string) => ['recipes', recipeId, 'chat'] as const

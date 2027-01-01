@@ -26,13 +26,3 @@ export function Page({ title, actions, children }: PageProps) {
     </>
   )
 }
-
-/** Stand-in body for screens built in later milestones. */
-export function Placeholder({ milestone, children }: { milestone: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-lg bg-surface p-4 shadow-card">
-      <span className="t-label text-brand">Coming in {milestone}</span>
-      <p className="t-body-sm m-0 text-ink-muted">{children}</p>
-    </div>
-  )
-}

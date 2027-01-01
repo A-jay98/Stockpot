@@ -135,7 +135,7 @@ try {
     await page.getByRole('button', { name: 'Next: Pantry' }).click()
     await page.getByRole('button', { name: 'Next: Spices & oils' }).click()
     await page.getByRole('button', { name: 'Done · 3 items' }).click()
-    await page.getByText('Kitchen filled · 3 items').waitFor()
+    await page.getByText('Kitchen filled · 3 items', { exact: true }).waitFor()
     await page.getByRole('region', { name: 'Fridge' }).getByText('Strawberry jam').waitFor()
     check('outbox synced', await synced(page))
 

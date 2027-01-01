@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { useColourfulIcons } from './preference'
-import { FALLBACK_ICON, iconRegistry, isIconKey } from './registry'
+import { FALLBACK_ICON, isIconKey } from './registry'
 import flatSprite from './sprites/flat.svg'
 import highContrastSprite from './sprites/high-contrast.svg'
 
@@ -36,8 +36,4 @@ export function FoodIcon({ k, size = 22, variant, label, className }: Props) {
       <use href={`${sprite}#fi-${key}`} />
     </svg>
   )
-}
-
-export function iconLabel(key: string): string {
-  return iconRegistry[key]?.label ?? key
 }

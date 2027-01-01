@@ -34,6 +34,8 @@ first tour, so there is no need to hold back.
 **Changing the tour**: edit `tourCards`. To show new cards to people who already
 saw the tour, bump `TOUR_VERSION` and give the new cards `since: <new version>`;
 they then see only those cards. A new user sees every card.
+Rewording a card needs no bump; that shows it to new users only. Keep the cards in tab
+order, and update them when a tab or the + button changes.
 
 Tests seed `onboardedState` in `renderApp` so tours and tips stay out of the
 way; pass `{ onboarding }` to test them. E2E seeds a `user_onboarding` row.
