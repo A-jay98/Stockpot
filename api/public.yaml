@@ -30,9 +30,28 @@ info:
     | 403 | `household_unavailable` | the person left the household, or it is paused |
     | 403 | `person_required` | the token belongs to an app acting as itself |
     | 403 | `static_keys_off` | the admin turned static keys off |
+    | 404 | `not_found` | there is no such item in this household, or it was removed |
+    | 409 | `already_used` | it was ticked, put away and used since, so it can't be unticked |
+    | 413 | `payload_too_large` | more than 50 items, 4,000 characters or 64 KB at once |
+    | 422 | `invalid_value` | `detail` says what is wrong |
+    | 422 | `nothing_to_add` | there was no item in the text |
+    | 422 | `unknown_store` | the household has no store of that name |
+    | 422 | `no_place` | the household has no such place in its Kitchen |
+    | 422 | `no_list` | the household has no List |
+    | 422 | `idempotency_key_reused` | that `Idempotency-Key` was used for another request |
     | 429 | `rate_limited` | wait for `Retry-After` seconds |
     | 503 | `api_off` | the admin turned the API off |
     | 503 | `sign_in_unavailable` | the sign-in server can't be reached to check the token |
+
+    Send an `Idempotency-Key` of your own with a write, and repeat it when you
+    retry: the write happens once and you get the first answer again, also
+    when that was an error about the items.
+
+    Amounts are decimal strings (`"1.5"`). Units are codes: g, kg, lb, oz, ml,
+    l, tsp, tbsp, cup, fl_oz, ea, pack, bag, can, jar, bottle, box, bunch,
+    head, clove, slice, portion, tub, carton. Requests may also use words
+    ("litres"). Stores and places go by name; a field that isn't set is left
+    out of answers.
 
     Every operation lists `x-scopes`, the scopes that allow it (any one is
     enough). An empty list means any valid token or key; `public` means none
@@ -44,6 +63,10 @@ security:
 tags:
   - name: account
     description: Who and what the token stands for.
+  - name: list
+    description: The household's shopping List (its first one, if it has several).
+  - name: kitchen
+    description: What the household has at home.
   - name: contract
     description: This document.
 paths:
@@ -78,7 +101,213 @@ paths:
                 $ref: "#/components/schemas/Me"
         default:
           $ref: "#/components/responses/Problem"
+  /list:
+    get:
+      operationId: getList
+      summary: What's on the List
+      tags: [list]
+      x-scopes: ["list:read"]
+      parameters:
+        - name: ticked
+          in: query
+          description: Add the ticked items still on the List, after the others; at most the last 100.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The List, in its order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/List"
+        default:
+          $ref: "#/components/responses/Problem"
+  /list/items:
+    post:
+      operationId: addListItems
+      summary: Add to the List
+      description: |
+        Send `text` as typed or dictated ("milk, 2 kg rice and bread"), or
+        `items`. Items the household knows get their usual amount and store
+        unless you give others. Something already on the List isn't added
+        again: it comes back in `already_on_list`, in your words.
+      tags: [list]
+      x-scopes: ["list:add", "list:write"]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListAdd"
+      responses:
+        "200":
+          description: Done, also when everything was on the List already
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAdded"
+        default:
+          $ref: "#/components/responses/Problem"
+  /list/items/{id}:
+    patch:
+      operationId: updateListItem
+      summary: Edit or tick off an item
+      description: |
+        Changes only the fields you send, all of them or none. Ticking puts
+        the item away in the Kitchen, in its usual place, as a tick in the app
+        does; unticking takes it back.
+      tags: [list]
+      x-scopes: ["list:write"]
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListUpdate"
+      responses:
+        "204":
+          description: Changed
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeListItem
+      summary: Remove an item
+      description: Removing it twice is fine.
+      tags: [list]
+      x-scopes: ["list:write"]
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Removed
+        default:
+          $ref: "#/components/responses/Problem"
+  /kitchen:
+    get:
+      operationId: getKitchen
+      summary: What's in the Kitchen
+      description: Sorted by expiry date, then the items without one.
+      tags: [kitchen]
+      x-scopes: ["kitchen:read"]
+      parameters:
+        - name: q
+          in: query
+          description: Only items with this in their name, brand or ingredient. Case and accents don't matter.
+          schema:
+            type: string
+            maxLength: 100
+        - name: place
+          in: query
+          schema:
+            $ref: "#/components/schemas/Place"
+        - name: expires_within
+          in: query
+          description: Only items that expire in this many days or sooner, including what already has.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 3650
+        - name: low
+          in: query
+          description: Only items marked as running low (true), or only the others (false).
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: cursor
+          in: query
+          description: "`next_cursor` of the page before, with the same filters."
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: One page of the Kitchen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Kitchen"
+        default:
+          $ref: "#/components/responses/Problem"
+  /kitchen/items:
+    post:
+      operationId: addKitchenItems
+      summary: Add food to the Kitchen
+      description: |
+        Send `text` ("2 l milk, chicken use by friday, frozen peas"), or
+        `items`. Without a place, food goes where it usually goes; without a
+        date, its expiry is estimated.
+      tags: [kitchen]
+      x-scopes: ["kitchen:write"]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KitchenAdd"
+      responses:
+        "200":
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KitchenAdded"
+        default:
+          $ref: "#/components/responses/Problem"
+  /kitchen/items/{id}:
+    patch:
+      operationId: updateKitchenItem
+      summary: Change how much is left
+      description: |
+        Send exactly one of `amount` (with a `unit` to change that too),
+        `portions`, `level`, `low` or `used_up`.
+      tags: [kitchen]
+      x-scopes: ["kitchen:write"]
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KitchenUpdate"
+      responses:
+        "204":
+          description: Changed
+        default:
+          $ref: "#/components/responses/Problem"
 components:
+  parameters:
+    ItemId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Any text of your own, such as a random id. The same key never does the write twice.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
   securitySchemes:
     bearer:
       type: http
@@ -119,6 +348,298 @@ components:
           type: string
           format: date-time
           description: When the static key stops working. Absent for apps.
+    ItemName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      example: Milk
+    Amount:
+      type: string
+      description: A decimal number, as a string.
+      pattern: '^[0-9]{1,9}(\.[0-9]{1,3})?$'
+      example: "1.5"
+    Place:
+      type: string
+      description: A kind of place in the Kitchen.
+      enum: [fridge, freezer, pantry, other]
+    Level:
+      type: string
+      description: A rough amount.
+      enum: [full, most, half, low, almost_out]
+    List:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListItem"
+    ListItem:
+      type: object
+      required: [id, name, stores, added_at, ticked]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Milk
+        amount:
+          type: string
+          example: "2"
+        unit:
+          type: string
+          example: l
+        category:
+          type: string
+          example: Dairy & eggs
+        stores:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+        added_by:
+          type: string
+          description: Display name of who added it.
+          example: Sam
+        added_via:
+          type: string
+          description: The app or key it was added with. Absent when added in Stockpot itself.
+          example: Hallway screen
+        added_at:
+          type: string
+          format: date-time
+        ticked:
+          type: boolean
+    AddText:
+      type: string
+      description: A list as typed or dictated, on lines or with commas and "and" between the items.
+      maxLength: 4000
+      example: milk, eggs and bread
+    ListAdd:
+      type: object
+      description: Either `text` or `items`.
+      additionalProperties: false
+      properties:
+        text:
+          $ref: "#/components/schemas/AddText"
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/NewListItem"
+    NewListItem:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/ItemName"
+        amount:
+          $ref: "#/components/schemas/Amount"
+        unit:
+          type: string
+          maxLength: 20
+          example: l
+        store:
+          type: string
+          description: The name of one of the household's stores. Left out, its usual one.
+          maxLength: 100
+        note:
+          type: string
+          maxLength: 1000
+    Added:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Eggs
+    ListAdded:
+      type: object
+      required: [added, already_on_list, items, say]
+      properties:
+        added:
+          type: array
+          items:
+            type: string
+          example: [Eggs, Bread]
+        already_on_list:
+          type: array
+          description: What you sent that the List had already, in your words.
+          items:
+            type: string
+          example: [Milk]
+        items:
+          type: array
+          description: The added items with their ids.
+          items:
+            $ref: "#/components/schemas/Added"
+        say:
+          type: string
+          description: The result as something to speak.
+          example: Added eggs and bread. Milk was already on the list.
+    ListUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/ItemName"
+        amount:
+          type: string
+          description: A decimal number, as a string. Empty clears it.
+          pattern: '^([0-9]{1,9}(\.[0-9]{1,3})?)?$'
+          example: "2"
+        unit:
+          type: string
+          description: Empty clears it.
+          maxLength: 20
+          example: l
+        stores:
+          type: array
+          description: Names of the household's stores. An empty list clears them.
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 100
+        note:
+          type: string
+          description: Empty clears it.
+          maxLength: 1000
+        ticked:
+          type: boolean
+    Kitchen:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/KitchenItem"
+        next_cursor:
+          type: string
+          description: Send it as `cursor` for the next page. Absent on the last one.
+    KitchenItem:
+      type: object
+      required: [id, name, amount_kind, low]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Milk
+        amount_kind:
+          type: string
+          description: "How its amount is kept: `exact` (amount and unit), `portions` or `level`."
+          enum: [exact, portions, level]
+        amount:
+          type: string
+          example: "2"
+        unit:
+          type: string
+          example: l
+        portions:
+          type: integer
+        level:
+          $ref: "#/components/schemas/Level"
+        low:
+          type: boolean
+          description: Marked as running low.
+        place:
+          $ref: "#/components/schemas/Place"
+        location:
+          type: string
+          description: The household's own name for the place.
+          example: Garage freezer
+        expires_on:
+          type: string
+          format: date
+        expiry_kind:
+          type: string
+          description: "`estimated` is Stockpot's guess; `none` means it doesn't expire."
+          enum: [use_by, best_before, estimated, none]
+        opened_on:
+          type: string
+          format: date
+    KitchenAdd:
+      type: object
+      description: Either `text` or `items`.
+      additionalProperties: false
+      properties:
+        text:
+          $ref: "#/components/schemas/AddText"
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/NewKitchenItem"
+    NewKitchenItem:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/ItemName"
+        amount:
+          $ref: "#/components/schemas/Amount"
+        unit:
+          type: string
+          description: The unit of `amount`; pieces when left out.
+          maxLength: 20
+          example: l
+        place:
+          $ref: "#/components/schemas/Place"
+        expires_on:
+          type: string
+          format: date
+    KitchenAdded:
+      type: object
+      required: [added, items, say]
+      properties:
+        added:
+          type: array
+          items:
+            type: string
+          example: [Eggs, Bread]
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Added"
+        say:
+          type: string
+          example: Added eggs and bread to the kitchen.
+    KitchenUpdate:
+      type: object
+      description: Exactly one change.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        amount:
+          $ref: "#/components/schemas/Amount"
+        unit:
+          type: string
+          description: Only with `amount`. Left out, the item keeps its unit.
+          maxLength: 20
+        portions:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        level:
+          $ref: "#/components/schemas/Level"
+        low:
+          type: boolean
+          description: Mark it as running low, or not any more.
+        used_up:
+          type: boolean
+          description: Only `true`. There is none left.
     Problem:
       type: object
       required: [type, title, status, code]

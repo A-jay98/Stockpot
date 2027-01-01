@@ -4,7 +4,8 @@ import { unitFromWord } from '../../catalog/suggest'
 
 /**
  * Typed and dictated quick add (architecture-m3 §7): free text → items, on the device, so it works
- * offline and as you type. Pure; `parse.fixture.json` pins the behaviour.
+ * offline and as you type. Pure. `internal/capture/text` is the same in Go, for text the public API
+ * gets; both run the cases in its `testdata/parse.json`, so a change in one fails the other.
  */
 
 export type ParsedItem = {

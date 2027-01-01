@@ -4,6 +4,7 @@ import { buildIndex } from '../catalog/suggest'
 import { type PasteRow, reviewPaste, rowPick } from './paste'
 import { boughtLately, oftenBought } from './quick'
 
+// The public API adds to the List by the same rules: internal/publicapi/list_test.go has these cases too.
 const base = {
   householdId: 'h',
   createdAt: '2026-01-01T00:00:00Z',
