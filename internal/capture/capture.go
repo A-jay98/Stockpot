@@ -59,7 +59,8 @@ const (
 	StateRecorded = "recorded"
 )
 
-// UndoWindow is how long after a commit undo is offered and accepted.
+// UndoWindow is how long after a commit undo is offered and accepted. A
+// receipt can be undone any time: what was used or changed since stays.
 const UndoWindow = 24 * time.Hour
 
 // AliasLearner remembers which product a receipt line is (receipt_alias,
@@ -138,6 +139,10 @@ func ProductID(line uuid.UUID) uuid.UUID { return uuid.NewSHA1(line, []byte("cap
 
 // BarcodeID is the product_barcode row a scanned line creates on commit.
 func BarcodeID(line uuid.UUID) uuid.UUID { return uuid.NewSHA1(line, []byte("capture.barcode")) }
+
+// ReopenedID is the line that takes line's place when its receipt is undone.
+// A new id, so saving again adds new stock under new derived ids.
+func ReopenedID(line uuid.UUID) uuid.UUID { return uuid.NewSHA1(line, []byte("capture.reopen")) }
 
 // EventID is the stock event op ("add", "split", "undo") writes for item.
 func EventID(item uuid.UUID, op string) uuid.UUID { return uuid.NewSHA1(item, []byte("capture."+op)) }

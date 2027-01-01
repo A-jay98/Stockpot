@@ -358,6 +358,19 @@ export type CaptureSummary = {
   gone?: string[]
   /** Items undo kept because they were used or changed since. */
   kept?: string[]
+  /** What was picked per line when a receipt was last saved; undo offers it again. */
+  picks?: Record<string, ReceiptPick>
+}
+
+export type ReceiptPick = {
+  id: string
+  action: 'price' | 'tick' | 'add' | 'amount'
+  shoppingItemId?: string
+  stockItemId?: string
+  /** How many are for this kitchen; absent when it was all the receipt has. */
+  count?: number
+  qty?: string
+  unit?: string
 }
 
 /** One way food came in (architecture-m3 §3): a receipt, a typed or dictated list, scans. */

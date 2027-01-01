@@ -1,11 +1,11 @@
-import { Check, ChevronRight, CircleHelp, Plus, Trash2, Undo2 } from 'lucide-react'
+import { Check, ChevronRight, CircleHelp, Plus } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { dispatch } from '../../offline/outbox'
 import type { Capture, CaptureLine, Location, Product } from '../../offline/replica'
 import { Badge, Button, cn, Input, Stepper, toast } from '../../ui'
 import { FoodIcon } from '../../ui/food-icons'
-import { canDelete, UndoWindowMs } from '../capture/commands'
+import { canDelete } from '../capture/commands'
 import { lineAmount } from '../capture/plan'
 import { LineSheet } from '../capture/review/LineSheet'
 import { SplitSuggestion } from '../capture/review/SplitSuggestion'
@@ -24,6 +24,7 @@ import {
   boughtAt,
   boughtText,
   isOn,
+  lastPicks,
   money,
   named,
   type Picks,
@@ -37,6 +38,7 @@ import {
 } from './logic'
 import { discounts, paid } from './prices'
 import { ReceiptPhotos } from './ReceiptPhotos'
+import { DeleteReceipt, UndoneNote, UndoReceipt, useUndoReceipt } from './UndoReceipt'
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -293,7 +295,14 @@ export function ReceiptReview({
   const icons = useIconLookup()
   const open = useOpenItems()
   const stock = useTickedStock(lines)
-  const [picks, setPicks] = useState<Picks>({})
+  const undo = useUndoReceipt()
+  const [changed, setPicks] = useState<Picks>({})
+  // An undone receipt starts from what was picked before.
+  const picks = useMemo(() => {
+    const all = lastPicks(capture)
+    for (const [id, p] of Object.entries(changed)) all[id] = { ...all[id], ...p }
+    return all
+  }, [capture, changed])
   const [fixing, setFixing] = useState<string | null>(openLine ?? null)
   const [busy, setBusy] = useState(false)
 
@@ -320,6 +329,7 @@ export function ReceiptReview({
   const onList = of('open')
   const extras = of('extra')
   const other = of('other')
+  const kept = of('kept')
   const setPick = (r: ReviewRow, p: RowPick) =>
     setPicks((all) => ({ ...all, [r.line.id]: { ...all[r.line.id], ...p } }))
   const icon = (r: ReviewRow) =>
@@ -341,16 +351,12 @@ export function ReceiptReview({
     const saved = saveLines(rows, picks, put)
     if (saved.length) await dispatch('capture.receipt.save', { id: capture.id, lines: saved })
     setBusy(false)
-    const changed = saved.some((l) => l.action !== 'price')
     toast({
       title: 'Receipt saved',
       description: saveText(rows, picks),
       tone: 'success',
-      ...(changed && {
-        action: {
-          label: 'Undo',
-          onClick: () => void dispatch('capture.undo', { id: capture.id }),
-        },
+      ...(saved.length > 0 && {
+        action: { label: 'Undo', onClick: () => void undo(capture.id) },
       }),
     })
     trip?.onDone(
@@ -358,10 +364,11 @@ export function ReceiptReview({
     )
   }
 
-  const nothing = rows.length === other.length
+  const nothing = rows.length === other.length + kept.length
   return (
     <div className="flex flex-col gap-5">
       <Header capture={capture} lines={lines} />
+      {capture.summary.picks && <UndoneNote capture={capture} />}
       {ticked.length > 0 && (
         <Section
           title="Already ticked"
@@ -506,6 +513,20 @@ export function ReceiptReview({
           ))}
         </Section>
       )}
+      {kept.length > 0 && (
+        <Section
+          title="Still in your Kitchen"
+          hint="Used or changed since, so undo left them. Saving again won’t add them twice."
+        >
+          {kept.map((r) => (
+            <li key={r.line.id} className="flex items-center gap-3 px-4 py-[11px]">
+              <FoodIcon k={icon(r)} size={22} />
+              <span className="min-w-0 flex-1 truncate font-semibold">{r.name}</span>
+              {r.cents != null && <span className="tabular text-[14px]">{money(r.cents)}</span>}
+            </li>
+          ))}
+        </Section>
+      )}
       {unread.length > 0 && (
         <p className="t-body-sm m-0 text-ink-muted">
           Not on the receipt, put away as ticked: {unread.map((r) => r.title).join(', ')}.
@@ -536,6 +557,7 @@ export function ReceiptReview({
           </Button>
         </div>
       )}
+      {!trip && <DeleteReceipt id={capture.id} />}
       <LineSheet
         line={fix}
         product={products.find((p) => p.id === fix?.productId)}
@@ -553,11 +575,6 @@ function SavedReceipt({ capture, lines }: { capture: Capture; lines: CaptureLine
   const byId = new Map(products.map((p) => [p.id, p]))
   const { off, folded } = discounts(lines)
   const added = lines.filter((l) => l.state === 'added').length
-  const undoable =
-    added > 0 &&
-    !capture.undoneAt &&
-    !!capture.committedAt &&
-    Date.now() - Date.parse(capture.committedAt) < UndoWindowMs
   const kept = capture.summary.kept?.length
   return (
     <div className="flex flex-col gap-4">
@@ -573,16 +590,7 @@ function SavedReceipt({ capture, lines }: { capture: Capture; lines: CaptureLine
           {!!capture.summary.gone?.length &&
             ` ${capture.summary.gone.length} not added: the product was deleted.`}
         </span>
-        {undoable && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void dispatch('capture.undo', { id: capture.id })}
-          >
-            <Undo2 aria-hidden />
-            Undo
-          </Button>
-        )}
+        {!capture.undoneAt && <UndoReceipt id={capture.id} />}
       </div>
       <ul
         aria-label="Receipt lines"
@@ -630,16 +638,7 @@ function SavedReceipt({ capture, lines }: { capture: Capture; lines: CaptureLine
           )
         })}
       </ul>
-      {canDelete(capture) && (
-        <Button
-          variant="ghost"
-          className="self-start text-expired"
-          onClick={() => void dispatch('capture.delete', { id: capture.id })}
-        >
-          <Trash2 aria-hidden />
-          Delete this receipt
-        </Button>
-      )}
+      {canDelete(capture) && <DeleteReceipt id={capture.id} />}
     </div>
   )
 }

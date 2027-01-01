@@ -17,5 +17,8 @@ export const productId = (lineId: string) => v5('capture.product', lineId)
 /** The barcode link a scanned line makes on commit. */
 export const barcodeId = (lineId: string) => v5('capture.barcode', lineId)
 
+/** The line that takes a line's place when its receipt is undone. */
+export const reopenedId = (lineId: string) => v5('capture.reopen', lineId)
+
 /** The stock event `op` ("add", "split", "undo") writes for an item. */
 export const eventId = (item: string, op: 'add' | 'split' | 'undo') => v5(`capture.${op}`, item)

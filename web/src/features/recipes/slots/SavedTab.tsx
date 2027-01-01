@@ -1,4 +1,4 @@
-import { ChevronRight, Clock, Plus, Users } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import type { Recipe } from '../../../offline/replica'
@@ -126,31 +126,6 @@ export function SavedTab() {
       )}
       {newButton}
     </div>
-  )
-}
-
-export function RecipeMeta({
-  servings,
-  minutes,
-}: {
-  servings: number | null
-  minutes: number | null
-}) {
-  if (!servings && !minutes) return null
-  return (
-    <span className="inline-flex items-center gap-3">
-      {minutes ? (
-        <span className="inline-flex items-center gap-1">
-          <Clock className="size-3.5" aria-hidden /> {formatMinutes(minutes)}
-        </span>
-      ) : null}
-      {servings ? (
-        <span className="inline-flex items-center gap-1">
-          <Users className="size-3.5" aria-hidden /> {servings}{' '}
-          {servings === 1 ? 'portion' : 'portions'}
-        </span>
-      ) : null}
-    </span>
   )
 }
 

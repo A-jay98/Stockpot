@@ -1,11 +1,4 @@
-import {
-  ChefHat,
-  type LucideIcon,
-  Plus,
-  Refrigerator,
-  ShoppingBasket,
-  Sparkles,
-} from 'lucide-react'
+import { CookingPot, List, type LucideIcon, Plus, Refrigerator, Sparkles } from 'lucide-react'
 
 // The one place onboarding content lives. Adding a tip or a What's new entry
 // for a new feature is an edit here (plus <Tip id=… /> on its screen for a
@@ -23,41 +16,42 @@ export type TourCard = {
   body: string
 }
 
+// In tab order (List, Kitchen, +, Cook), with More covered by the first card.
 export const tourCards: TourCard[] = [
   {
     id: 'welcome',
     since: 1,
     icon: Sparkles,
     title: 'Welcome to Stockpot',
-    body: 'Know what’s in your kitchen, shop for what’s missing and cook before things go off. Here’s the quick version.',
+    body: 'Shop together, know what’s in your kitchen and cook before things go off. Invite people, and find receipts and settings, under More.',
+  },
+  {
+    id: 'shopping',
+    since: 1,
+    icon: List,
+    title: 'List: shop together',
+    body: 'One shopping list for the household. Tap Start shopping in the store, tick things off, then Finish trip puts it all in the Kitchen.',
   },
   {
     id: 'inventory',
     since: 1,
     icon: Refrigerator,
-    title: 'Your kitchen',
-    body: 'Everything in the fridge, freezer and pantry, with when it expires. You get a heads-up before food goes off.',
+    title: 'Kitchen: what you have',
+    body: 'Your fridge, freezer and pantry, with what to use soon on top. Fill it shelf by shelf; rough is fine. Swipe something left when it’s low or out and it goes on the List.',
   },
   {
     id: 'add',
     since: 1,
     icon: Plus,
-    title: 'Quick add',
-    body: 'The + button takes a typed or spoken list, a barcode or a receipt photo. You check it before anything is put away.',
-  },
-  {
-    id: 'shopping',
-    since: 1,
-    icon: ShoppingBasket,
-    title: 'Shopping together',
-    body: 'One list for the household. Start shopping in the store, tick things off, and they move into the Kitchen.',
+    title: '+ adds to the tab you’re on',
+    body: 'On Kitchen it adds to the Kitchen, everywhere else to the List; the label under it says which. Type one item, paste a whole list or scan a barcode.',
   },
   {
     id: 'recipes',
     since: 1,
-    icon: ChefHat,
-    title: 'Cook from what you have',
-    body: 'Save or import recipes. Stockpot ranks them by what’s in your kitchen and what needs using first.',
+    icon: CookingPot,
+    title: 'Cook: what to make',
+    body: 'Tonight’s pick uses what needs eating first. Plan the week, save or import recipes, and put what’s missing on the List.',
   },
 ]
 
@@ -156,6 +150,12 @@ export type WhatsNewEntry = {
 
 /** Newest first. New users start with everything here marked read. */
 export const whatsNew: WhatsNewEntry[] = [
+  {
+    id: '2027-01-01-undo-receipt',
+    title: 'Undo a receipt and fix it',
+    body: 'Undo is on every saved receipt now, however old, and next to new ones in More → Receipts. It puts your List, Kitchen and amounts back and opens the receipt with your choices still picked, so you can fix one thing and save again. Anything you already used stays.',
+    link: { to: '/receipts', label: 'Open Receipts' },
+  },
   {
     id: '2026-12-30-see-prices',
     title: 'See what an item costs over time',

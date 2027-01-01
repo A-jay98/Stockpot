@@ -1,6 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../offline/db'
-import type { Capture, CaptureLine, Product, ProductStat, StockItem } from '../../offline/replica'
+import type {
+  Capture,
+  CaptureLine,
+  Product,
+  ProductStat,
+  StockEvent,
+  StockItem,
+} from '../../offline/replica'
 import { type OpenItem, purchases } from './logic'
 import { comparedWith, type PriceHistory, priceHistory } from './prices'
 import '../capture/commands' // registers the optimistic reducers
@@ -27,6 +34,9 @@ export const useOpenItems = (): OpenItem[] =>
 export const useTickedStock = (
   lines: CaptureLine[],
 ): Map<string, StockItem & { changed: boolean }> => {
+  // The amount this receipt set before it was undone.
+  const undone = (e: StockEvent) =>
+    e.captureId === lines[0]?.captureId && (e.reason === 'receipt' || e.reason === 'undo')
   const ids = lines.filter((l) => l.shoppingItemId).flatMap((l) => l.stockItemIds)
   return useLiveQuery(
     async () => {
@@ -35,7 +45,7 @@ export const useTickedStock = (
         const s = await db.stock_item.get(id)
         if (!s) continue
         const events = await db.stock_event.where('stockItemId').equals(id).toArray()
-        out.set(id, { ...s, changed: events.some((e) => e.kind !== 'add') })
+        out.set(id, { ...s, changed: events.some((e) => e.kind !== 'add' && !undone(e)) })
       }
       return out
     },

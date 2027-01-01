@@ -8,6 +8,7 @@ import '../inventory/commands'
 import { learnBarcode } from '../scan/commands'
 import { barcodeId, eventId } from './ids'
 import { commitPlan, type PlanContext, type PlanEntry } from './plan'
+import { reopenReceipt, savedPicks, takeBack, usedStock } from './reopen'
 
 /**
  * Optimistic reducers for the capture commands, mirroring `internal/capture`. The commit runs the
@@ -15,7 +16,7 @@ import { commitPlan, type PlanContext, type PlanEntry } from './plan'
  * the rows the next pull brings. They set fields, so replays after a pull are harmless.
  */
 
-/** Undo is accepted for 24 h after a commit (the server checks too). */
+/** Undo is accepted for 24 h after a commit (the server checks too); any time for a receipt. */
 export const UndoWindowMs = 24 * 60 * 60 * 1000
 
 async function base(db: StockpotDB, id: string, clientTime: string) {
@@ -448,6 +449,7 @@ registerReducer('capture.receipt.save', async (db, p, { clientTime }) => {
     ...c,
     status: 'committed',
     committedAt: clientTime,
+    summary: { ...c.summary, kept: undefined, picks: savedPicks(lines, p.lines) },
     updatedAt: clientTime,
   })
   await refresh(db, c.id, clientTime)
@@ -473,42 +475,24 @@ registerReducer('capture.price.fix', async (db, p, { clientTime }) => {
 registerReducer('capture.undo', async (db, p, { clientTime }) => {
   const c = await db.capture.get(p.id)
   if (c?.status !== 'committed' || c.undoneAt || !c.committedAt) return
+  if (c.kind === 'receipt') {
+    if (await reopenReceipt(db, c, clientTime)) await refresh(db, c.id, clientTime)
+    return
+  }
   if (Date.parse(clientTime) - Date.parse(c.committedAt) > UndoWindowMs) return
   const lines = (await db.capture_line.where('captureId').equals(p.id).toArray()).filter(
     (l) => l.state === 'added',
   )
   const kept: string[] = []
   for (const l of lines) {
-    // A receipt only set the amount of something put away before it: the server gives the old
-    // amount back.
-    const only = l.shoppingItemId ? await db.stock_item.get(l.stockItemIds[0] ?? '') : undefined
-    if (only && only.captureLineId !== l.id) continue
-    const removed: string[] = []
-    for (const id of l.stockItemIds) {
-      const it = await db.stock_item.get(id)
-      if (!it) {
-        kept.push(id) // already gone: the server counts it as kept too
-        continue
-      }
-      const events = await db.stock_event.where('stockItemId').equals(id).toArray()
-      if (events.some((e) => e.captureId !== p.id)) {
-        kept.push(id)
-        continue
-      }
-      await db.stock_item.delete(id)
-      removed.push(id)
-    }
-    if (l.shoppingItemId && removed.length) {
-      const s = await db.shopping_item.get(l.shoppingItemId)
-      if (s?.stockItemId && removed.includes(s.stockItemId))
-        await db.shopping_item.put({
-          ...s,
-          checkedAt: null,
-          checkedBy: null,
-          stockItemId: null,
-          updatedAt: clientTime,
-        })
-    }
+    const used = await usedStock(db, l)
+    kept.push(...used)
+    await takeBack(
+      db,
+      l,
+      l.stockItemIds.filter((id) => !used.includes(id)),
+      clientTime,
+    )
   }
   await db.capture.put({
     ...c,

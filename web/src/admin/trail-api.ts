@@ -5,7 +5,6 @@ import { adminKeys } from './api'
 
 type S = components['schemas']
 export type AuditEvent = S['AdminAuditEvent']
-export type AccessRecord = S['AdminAccessRecord']
 
 type Query<Op extends keyof operations> = Omit<
   NonNullable<operations[Op]['parameters']['query']>,
