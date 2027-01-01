@@ -466,8 +466,11 @@ describe('screens', () => {
     await user.click(await screen.findByRole('button', { name: 'Undo NO FRILLS' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/captures/c1'))
     expect(await screen.findByText(/1 item stays in your Kitchen/)).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Still in your Kitchen' })).toHaveTextContent(
-      'Butter',
+    // Product names load on their own, so the row can show its receipt text first.
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Still in your Kitchen' })).toHaveTextContent(
+        'Butter',
+      ),
     )
     expect(await db.stock_item.get('s-milk')).toMatchObject({ quantity: '1', unit: 'ea' })
     expect(await db.stock_item.get(itemId(chipsLine))).toBeUndefined()
