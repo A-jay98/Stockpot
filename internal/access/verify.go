@@ -52,9 +52,10 @@ var signingAlgs = []string{oidc.RS256, oidc.PS256, oidc.ES256, oidc.ES384}
 // maxToken bounds what is parsed at all.
 const maxToken = 8 << 10
 
-// retryDiscovery is how long a failed discovery is remembered, so requests
-// don't queue up behind a Pocket ID that is down.
-const retryDiscovery = 10 * time.Second
+// askAgain is the least time between two requests to Pocket ID of the same
+// kind, whatever they answered. So neither made-up key ids nor an outage make
+// this server hammer it, and requests don't queue up while it is down.
+const askAgain = 10 * time.Second
 
 func (v *Verifier) clock() time.Time {
 	if v.now != nil {
@@ -79,10 +80,10 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Token, error) {
 	if err != nil {
 		return Token{}, fmt.Errorf("%w (%w)", ErrSignInUnavailable, err)
 	}
-	var fetch fetchFailure
-	idt, err := verifier.Verify(context.WithValue(ctx, fetchKey{}, &fetch), raw)
-	if fetch.err != nil {
-		return Token{}, fmt.Errorf("%w (%w)", ErrSignInUnavailable, fetch.err)
+	var unavailable error
+	idt, err := verifier.Verify(context.WithValue(ctx, unavailableKey{}, &unavailable), raw)
+	if unavailable != nil {
+		return Token{}, fmt.Errorf("%w (%w)", ErrSignInUnavailable, unavailable)
 	}
 	if err != nil {
 		return Token{}, invalid(err)
@@ -136,7 +137,7 @@ func (v *Verifier) load(ctx context.Context) (*oidc.IDTokenVerifier, error) {
 	if v.Issuer == "" {
 		return nil, errors.New("sign-in is not configured")
 	}
-	if !v.failedAt.IsZero() && v.clock().Sub(v.failedAt) < retryDiscovery {
+	if !v.failedAt.IsZero() && v.clock().Sub(v.failedAt) < askAgain {
 		return nil, errors.New("discovery failed a moment ago")
 	}
 	hc := v.HTTPClient
@@ -157,28 +158,8 @@ func (v *Verifier) load(ctx context.Context) (*oidc.IDTokenVerifier, error) {
 		v.failedAt = v.clock()
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
-	v.verifier = oidc.NewVerifier(v.Issuer, keySet{oidc.NewRemoteKeySet(octx, meta.JWKSURL)}, &oidc.Config{
+	v.verifier = oidc.NewVerifier(v.Issuer, &keySet{url: meta.JWKSURL, client: hc, now: v.clock}, &oidc.Config{
 		ClientID: v.Audience, SupportedSigningAlgs: signingAlgs, Now: v.clock,
 	})
 	return v.verifier, nil
-}
-
-type fetchKey struct{}
-
-type fetchFailure struct{ err error }
-
-// keySet tells a failed key download apart from a bad signature, which
-// IDTokenVerifier reports as the same kind of error.
-type keySet struct{ remote *oidc.RemoteKeySet }
-
-func (k keySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
-	payload, err := k.remote.VerifySignature(ctx, jwt)
-	// RemoteKeySet wraps what went wrong with the download; a signature that
-	// doesn't verify is a plain error.
-	if err != nil && errors.Unwrap(err) != nil {
-		if f, ok := ctx.Value(fetchKey{}).(*fetchFailure); ok {
-			f.err = err
-		}
-	}
-	return payload, err
 }

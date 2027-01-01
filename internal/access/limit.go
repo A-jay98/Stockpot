@@ -32,12 +32,7 @@ func newLimiter(now func() time.Time) *limiter {
 
 // take counts one event and reports whether it is within limit, or else how
 // long until the next one is.
-func (l *limiter) take(key string, limit int) (time.Duration, bool) { return l.check(key, limit, 1) }
-
-// peek is take without counting.
-func (l *limiter) peek(key string, limit int) (time.Duration, bool) { return l.check(key, limit, 0) }
-
-func (l *limiter) check(key string, limit, add int) (time.Duration, bool) {
+func (l *limiter) take(key string, limit int) (time.Duration, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -56,10 +51,8 @@ func (l *limiter) check(key string, limit, add int) (time.Duration, bool) {
 	if w.n >= limit {
 		return w.start.Add(limitWindow).Sub(now), false
 	}
-	if add > 0 {
-		w.n += add
-		l.windows[key] = w
-	}
+	w.n++
+	l.windows[key] = w
 	return 0, true
 }
 

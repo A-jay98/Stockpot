@@ -263,7 +263,33 @@ func TestPocketIDDown(t *testing.T) {
 	e.ok(tok)
 	e.idp.FailKeys.Store(true)
 	e.ok(tok) // the keys are cached
+	now = now.Add(11 * time.Second)
 	e.refused("keys down, unknown kid", e.idp.Token(e.sam.Subject, "client-a", listRead, map[string]any{"kid": "k2"}), access.ErrSignInUnavailable)
+	e.ok(tok)
+}
+
+// Made-up key ids must not turn this server against Pocket ID, also when
+// callers hang up or the keys can't be had.
+func TestKeyDownloadsAreRare(t *testing.T) {
+	e := newEnv(t)
+	tok := e.idp.Token(e.sam.Subject, "client-a", listRead)
+	e.ok(tok)
+	now := time.Now()
+	e.svc.SetClock(func() time.Time { return now })
+	for _, down := range []bool{false, true} {
+		now = now.Add(11 * time.Second)
+		e.idp.FailKeys.Store(down)
+		before := e.idp.KeyFetches.Load()
+		for i := range 20 {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, _ = e.svc.Authenticate(ctx, e.idp.Token(e.sam.Subject, "client-a", listRead, map[string]any{"kid": fmt.Sprint("x", i)}))
+		}
+		if n := e.idp.KeyFetches.Load() - before; n != 1 {
+			t.Errorf("down %v: %d downloads", down, n)
+		}
+	}
+	e.ok(tok)
 }
 
 func TestRateLimits(t *testing.T) {
@@ -288,7 +314,7 @@ func TestRateLimits(t *testing.T) {
 	now = now.Add(40 * time.Second)
 	e.ok(key)
 
-	// Made-up tokens from one address stop being checked at all.
+	// Made-up tokens from one address get 429 after a while; good ones don't.
 	for i := range 30 {
 		if _, _, err := e.auth("2001:db8::1", e.idp.Token(e.sam.Subject, "client-a", listRead, map[string]any{"kid": fmt.Sprint("x", i)})); !errors.Is(err, access.ErrInvalidToken) {
 			t.Fatalf("try %d: %v", i, err)
@@ -301,8 +327,8 @@ func TestRateLimits(t *testing.T) {
 	if n := e.idp.KeyFetches.Load(); n != fetched {
 		t.Errorf("keys fetched %d more times", n-fetched)
 	}
-	if _, _, err := e.auth("2001:db8:1::1", other); err != nil {
-		t.Errorf("another address: %v", err)
+	if _, _, err := e.auth("2001:db8::1", other); err != nil {
+		t.Errorf("a good key from that address: %v", err)
 	}
 }
 
@@ -322,8 +348,17 @@ func TestNames(t *testing.T) {
 		}
 	}
 	e.exec(`UPDATE api_access SET name = 'Hallway screen' WHERE client_id = 'abc'`)
-	if g := e.ok(e.idp.Token(kim.Subject, "abc", listRead)); g.Name != "Hallway screen" {
-		t.Errorf("second person's connection is called %q", g.Name)
+	e.exec(`UPDATE api_access SET name = 'Private' WHERE client_id = 'scripts-id'`)
+	if g := e.ok(e.idp.Token(kim.Subject, "abc", listRead)); g.Name != "New app" {
+		t.Errorf("a stranger's connection is called %q", g.Name)
+	}
+	if g := e.ok(e.idp.Token(kim.Subject, "scripts-id", listRead)); g.Name != "Stockpot scripts" {
+		t.Errorf("a stranger's scripts are called %q", g.Name)
+	}
+	lee := accesstest.NewPerson(t, e.pool, "Lee")
+	e.exec(`INSERT INTO membership (user_id, household_id, role) VALUES ($1, $2, 'member')`, lee.ID, e.sam.Household)
+	if g := e.ok(e.idp.Token(lee.Subject, "abc", listRead)); g.Name != "Hallway screen" {
+		t.Errorf("a household member's connection is called %q", g.Name)
 	}
 }
 
@@ -431,6 +466,7 @@ func TestCreateKey(t *testing.T) {
 		"unknown scope": func(k *access.NewKey) { k.Scopes = []string{access.ScopeListRead, "admin"} },
 		"no name":       func(k *access.NewKey) { k.Name = " " },
 		"long name":     func(k *access.NewKey) { k.Name = strings.Repeat("x", 61) },
+		"NUL in name":   func(k *access.NewKey) { k.Name = "a\x00b" },
 		"no expiry":     func(k *access.NewKey) { k.Days = 0 },
 		"too long":      func(k *access.NewKey) { k.Days = 366 },
 	} {

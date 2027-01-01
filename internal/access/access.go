@@ -167,9 +167,10 @@ func (s *Service) SetClock(now func() time.Time) { s.now, s.verifier.now = now, 
 // Enabled reports flag.public_api.
 func (s *Service) Enabled() bool { return FlagPublicAPI.Get(s.settings) }
 
-// maxFailures is how many refused credentials one address may send a minute.
-// Past it nothing is checked, so made-up tokens can't make the server fetch
-// signing keys or query the database over and over.
+// maxFailures is how many refused credentials one address may send a minute
+// before the answer becomes rate_limited. Good credentials from that address
+// still work: a home shares one, and a forgotten script with an old key must
+// not stop the others.
 const maxFailures = 30
 
 // Authenticate verifies a bearer credential (without the "Bearer " prefix)
@@ -183,16 +184,18 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Grant, erro
 	if bearer == "" {
 		return nil, ErrInvalidToken
 	}
-	from := addressOf(ctx)
-	if wait, ok := s.failures.peek(from, maxFailures); !ok {
-		return nil, rateLimited(wait)
-	}
 	g, err := s.authenticate(ctx, bearer)
-	if errors.Is(err, ErrInvalidToken) {
-		s.failures.take(from, maxFailures)
+	if slices.ContainsFunc(anonymous, func(e error) bool { return errors.Is(err, e) }) {
+		if wait, ok := s.failures.take(addressOf(ctx), maxFailures); !ok {
+			return nil, rateLimited(wait)
+		}
 	}
 	return g, err
 }
+
+// anonymous are the refusals that come before there is an app or key to
+// count the request against.
+var anonymous = []error{ErrInvalidToken, ErrPersonRequired, ErrNoAccount, ErrAccountDisabled}
 
 func rateLimited(wait time.Duration) *Error {
 	e := *ErrRateLimited
@@ -297,6 +300,7 @@ func (s *Service) byToken(ctx context.Context, raw string) (accessRow, dbq.AppUs
 		return accessRow{}, dbq.AppUser{}, nil, err
 	}
 	if user.Status != identity.StatusActive {
+		s.mark(ctx, accessRow{}, user)
 		return accessRow{}, user, nil, ErrAccountDisabled
 	}
 	scopes := known(tok.Scopes)
@@ -321,7 +325,7 @@ func (s *Service) connect(ctx context.Context, user uuid.UUID, clientID string, 
 			// join a household starts clean.
 			return ErrHouseholdUnavailable
 		}
-		name, err := s.defaultName(ctx, tx, clientID)
+		name, err := s.defaultName(ctx, tx, user, clientID)
 		if err != nil {
 			return err
 		}
@@ -347,17 +351,9 @@ func (s *Service) connect(ctx context.Context, user uuid.UUID, clientID string, 
 }
 
 // defaultName names a new connection. A token carries only the client id,
-// and Pocket ID has no public endpoint for client names.
-func (s *Service) defaultName(ctx context.Context, tx pgx.Tx, clientID string) (string, error) {
-	var name string
-	err := tx.QueryRow(ctx, `SELECT name FROM api_access WHERE kind = 'oauth' AND client_id = $1
-		ORDER BY created_at DESC, id LIMIT 1`, clientID).Scan(&name)
-	if err == nil {
-		return name, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
-	}
+// and Pocket ID has no public endpoint for client names. A name someone else
+// gave the app is only borrowed within a household: names can be private.
+func (s *Service) defaultName(ctx context.Context, tx pgx.Tx, user uuid.UUID, clientID string) (string, error) {
 	if clientID == SettingScriptClientID.Get(s.settings) {
 		return "Stockpot scripts", nil
 	}
@@ -365,7 +361,15 @@ func (s *Service) defaultName(ctx context.Context, tx pgx.Tx, clientID string) (
 	if u, err := url.Parse(clientID); err == nil && u.Scheme == "https" && u.Hostname() != "" {
 		return truncate(u.Hostname(), maxName), nil
 	}
-	return "New app", nil
+	var name string
+	err := tx.QueryRow(ctx, `SELECT a.name FROM api_access a WHERE a.kind = 'oauth' AND a.client_id = $1
+		AND EXISTS (SELECT 1 FROM membership mine JOIN membership theirs USING (household_id)
+			WHERE mine.user_id = $2 AND theirs.user_id = a.user_id)
+		ORDER BY a.created_at DESC, a.id LIMIT 1`, clientID, user).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "New app", nil
+	}
+	return name, err
 }
 
 // touchEvery throttles last_used_at writes.

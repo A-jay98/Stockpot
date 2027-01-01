@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -385,8 +386,8 @@ func (s *Service) CreateKey(ctx context.Context, in NewKey) (Entry, string, erro
 
 func cleanName(s string) (string, error) {
 	s = strings.Join(strings.Fields(s), " ")
-	if n := utf8.RuneCountInString(s); n == 0 || n > maxName {
-		return "", &identity.ValidationError{Field: "name", Msg: "must be 1 to 60 characters"}
+	if n := utf8.RuneCountInString(s); n == 0 || n > maxName || strings.ContainsFunc(s, unicode.IsControl) {
+		return "", &identity.ValidationError{Field: "name", Msg: "must be 1 to 60 ordinary characters"}
 	}
 	return s, nil
 }
