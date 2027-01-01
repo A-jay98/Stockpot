@@ -36,6 +36,7 @@ import {
   saveText,
   weighed,
 } from './logic'
+import { discounts, paid } from './prices'
 import { ReceiptPhotos } from './ReceiptPhotos'
 import { DeleteReceipt, UndoneNote, UndoReceipt, useUndoReceipt } from './UndoReceipt'
 
@@ -130,6 +131,24 @@ function Section({
   )
 }
 
+/** What was paid; with money off, also the printed price and how much came off. */
+function Paid({ cents, off }: { cents: number; off: number }) {
+  return (
+    <span className="tabular flex shrink-0 flex-col items-end text-[14px] font-semibold">
+      <span className="flex items-baseline gap-1.5">
+        {off > 0 && (
+          <s className="text-[13px] font-normal text-ink-muted">
+            <span className="sr-only">Was </span>
+            {money(cents + off)}
+          </s>
+        )}
+        {money(cents)}
+      </span>
+      {off > 0 && <span className="text-[12.5px] text-fresh">{money(off)} off</span>}
+    </span>
+  )
+}
+
 /** Name, printed text and price of a row; tapping it opens the fix sheet. */
 function RowHead({
   row,
@@ -174,9 +193,7 @@ function RowHead({
             )}
           </span>
         </span>
-        {row.cents != null && (
-          <span className="tabular shrink-0 text-[14px] font-semibold">{money(row.cents)}</span>
-        )}
+        {row.cents != null && <Paid cents={row.cents} off={row.off} />}
       </button>
     </div>
   )
@@ -485,7 +502,10 @@ export function ReceiptReview({
         </Section>
       )}
       {other.length > 0 && (
-        <Section title="Left out" hint="Fees, discounts and things that aren't food.">
+        <Section
+          title="Left out"
+          hint="Fees, things that aren't food, and discounts we couldn't match to an item."
+        >
           {other.map((r) => (
             <li key={r.line.id} className="px-4 py-[11px] opacity-60">
               <RowHead row={r} icon={icon(r)} onOpen={() => setFixing(r.line.id)} />
@@ -553,6 +573,7 @@ function SavedReceipt({ capture, lines }: { capture: Capture; lines: CaptureLine
   const products = useProducts()
   const icons = useIconLookup()
   const byId = new Map(products.map((p) => [p.id, p]))
+  const { off, folded } = discounts(lines)
   const added = lines.filter((l) => l.state === 'added').length
   const kept = capture.summary.kept?.length
   return (
@@ -576,6 +597,8 @@ function SavedReceipt({ capture, lines }: { capture: Capture; lines: CaptureLine
         className="m-0 list-none rounded-lg bg-surface p-0 py-1 shadow-card [&>li+li]:border-t [&>li+li]:border-border"
       >
         {lines.map((l) => {
+          if (folded.has(l.id)) return null // shown on its item
+          const price = paid(l, off)
           const product = l.productId ? byId.get(l.productId) : undefined
           const out = l.state !== 'added' && l.state !== 'recorded'
           const body = (
@@ -594,11 +617,7 @@ function SavedReceipt({ capture, lines }: { capture: Capture; lines: CaptureLine
                     .join(' · ') || <span className="font-mono text-[12.5px]">{l.raw}</span>}
                 </span>
               </span>
-              {l.priceCents != null && (
-                <span className="tabular shrink-0 text-[14px] font-semibold">
-                  {money(l.priceCents)}
-                </span>
-              )}
+              {price.cents != null && <Paid cents={price.cents} off={price.off} />}
             </>
           )
           const cls = 'flex items-center gap-3 px-4 py-[11px] text-ink no-underline'

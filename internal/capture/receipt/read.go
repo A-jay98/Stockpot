@@ -34,9 +34,10 @@ var readSchema = json.RawMessage(`{"type":"object","additionalProperties":false,
   "currency":{"type":"string"},
   "total_cents":{"type":"integer"},
   "lines":{"type":"array","items":{"type":"object","additionalProperties":false,
-   "required":["raw","name","qty","unit","count","price_cents","kind"],
+   "required":["raw","item_no","name","qty","unit","count","price_cents","kind"],
    "properties":{
     "raw":{"type":"string"},
+    "item_no":{"type":"string"},
     "name":{"type":"string"},
     "qty":{"type":"string"},
     "unit":{"type":"string","enum":` + mustJSON(lineUnits) + `},
@@ -51,6 +52,7 @@ const readRules = `Rules:
 - currency: ISO code, usually CAD.
 - lines: one entry per purchased item line, top to bottom, in the order printed.
   - raw: the item text exactly as printed, abbreviations and all, without the price, item code or tax flag ("PC BLK BEANS 540ML").
+  - item_no: the store's item number printed on the item's line, digits only, "" if none. For money off it is the number of the item it is for ("0000123456 / 654321" → "654321", "TPD/654321" → "654321").
   - name: a plain product name a person would write, abbreviations expanded, brand left out, in English ("Black beans, canned"). French items get their English name ("Lait 2%" is "Milk 2%"). "" when you can't tell what it is.
   - qty and unit: the size or weight bought ("540ML" → qty "540", unit "ml"; "1.234 kg @ $8.80/kg" → "1.234", "kg"; "12CT" eggs → "12", "ea"); qty "" and unit "" when not shown. qty is a plain decimal with a dot.
   - count: how many of the item ("2 @ 1.99" → 2), else 1. Fold the "2 @" and weight lines into the item they belong to; they are not lines of their own.
@@ -58,6 +60,7 @@ const readRules = `Rules:
   - kind: food for food and drink; not_food for anything else: bag fees, deposits and eco fees, discounts and coupons, non-food products (soap, paper towels, batteries); unclear when the line can't be read.
 - Items bought several times are printed several times: give every printed line its own entry, never merge them.
 - Money off printed under an item without a name, only numbers ("0000123456 / 654321  2.50-", coupon number / item number), is a discount on the item above: its own entry right after that item, raw as printed without the price, name "Discount", negative price_cents, kind not_food.
+- Keep every discount where it is printed, right after its item. Never collect discounts at the end.
 - Leave out subtotal, tax, total, payment, change, card, approval and loyalty lines entirely.
 - Never output card numbers, account or member numbers, approval codes or loyalty IDs, in any field.
 - total_cents: the receipt's total in cents, 0 if not visible.
@@ -148,6 +151,9 @@ func dropPayment(raw json.RawMessage) json.RawMessage {
 			if IsPayment(text(l["raw"])) || IsPayment(text(l["name"])) {
 				continue
 			}
+			if IsPayment(text(l["item_no"])) {
+				l["item_no"] = json.RawMessage(`""`)
+			}
 			kept = append(kept, l)
 		}
 		if b, err := json.Marshal(kept); err == nil {
@@ -202,6 +208,9 @@ func scrub(r Receipt, now time.Time) Receipt {
 		}
 		if l.Raw == "" {
 			l.Raw = l.Name
+		}
+		if l.ItemNo = strings.TrimSpace(l.ItemNo); !itemNo.MatchString(l.ItemNo) {
+			l.ItemNo = ""
 		}
 		if q, err := units.ParseQuantity(strings.ReplaceAll(l.Qty, ",", ".")); err == nil && q != "0" {
 			l.Qty = q

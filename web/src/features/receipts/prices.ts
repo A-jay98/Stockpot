@@ -12,13 +12,32 @@ import type { Purchase } from './logic'
 const wholeReceipt =
   /\b(order|basket|sub-?total|total|gift|points|coupon book|employee|staff|senior|student)\b/i
 
+/** The item number a discount says it is for: "0000123456 / 654321", "TPD/654321". */
+const forItem = (l: CaptureLine) => /[/|\\]\s*(\d{4,})\b/.exec(l.raw)?.[1]
+
+/** Discounts in a row that name different items: they can't all be for the item above. */
+function collected(sorted: CaptureLine[], at: number) {
+  const mine = forItem(sorted[at] as CaptureLine)
+  if (!mine) return false
+  const differs = (step: 1 | -1) => {
+    for (let i = at + step; (sorted[i]?.priceCents ?? 0) < 0; i += step) {
+      const other = forItem(sorted[i] as CaptureLine)
+      if (other && other !== mine) return true
+    }
+    return false
+  }
+  return differs(-1) || differs(1)
+}
+
 /**
- * Money off printed under an item, by the id of the item's line, as positive cents. A discount
- * belongs to the nearest line above that costs more than it, past other discounts and small fees
- * (a bottle deposit).
+ * Money off printed under an item. `off`: positive cents by the id of the item's line. `folded`:
+ * the ids of the discount lines counted there. A discount belongs to the nearest line above that
+ * costs more than it, past other discounts and small fees (a bottle deposit); the reader has put
+ * those with an item number under their item (internal/capture/receipt/discount.go).
  */
-export function discounts(lines: CaptureLine[]): Map<string, number> {
+export function discounts(lines: CaptureLine[]) {
   const out = new Map<string, number>()
+  const folded = new Set<string>()
   const byReceipt = new Map<string, CaptureLine[]>()
   for (const l of lines) {
     const receipt = byReceipt.get(l.captureId)
@@ -30,17 +49,30 @@ export function discounts(lines: CaptureLine[]): Map<string, number> {
     sorted.forEach((d, i) => {
       const off = -(d.priceCents ?? 0)
       if (off <= 0 || wholeReceipt.test(`${d.raw} ${d.name ?? ''}`)) return
+      if (collected(sorted, i)) return
       for (let j = i - 1; j >= 0; j--) {
         const l = sorted[j] as CaptureLine
         const cents = l.priceCents ?? 0
         if (cents < 0 || (l.kind === 'not_food' && !l.productId && cents <= off)) continue
         const before = out.get(l.id) ?? 0
-        if (cents - before > off) out.set(l.id, before + off)
+        if (cents - before <= off) return
+        out.set(l.id, before + off)
+        folded.add(d.id)
         return
       }
     })
   }
-  return out
+  return { off: out, folded }
+}
+
+/**
+ * What was paid for a line, and the money off in that. A user's correction wins; null where the
+ * receipt reader found no price (it writes 0).
+ */
+export function paid(line: CaptureLine, off: Map<string, number>) {
+  if (line.paidCents != null) return { cents: line.paidCents, off: 0 }
+  const less = off.get(line.id) ?? 0
+  return { cents: line.priceCents ? line.priceCents - less : null, off: less }
 }
 
 export type Price = Purchase & {
